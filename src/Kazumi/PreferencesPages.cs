@@ -59,6 +59,16 @@ public partial class MainWindow
             }
             Group("外观", Setting("显示模式", modes.Gap(t: 15, b: 15), alignTop: true),
                 Setting("强调色", swatches.Gap(t: 6, b: 6)));
+            if (DesktopFrame.SupportsMaterial)
+            {
+                Group("窗口", Switch("侧栏使用系统云母材质", Settings.SystemMaterial, enabled =>
+                {
+                    Settings.SystemMaterial = enabled;
+                    main.ApplyWindowMaterial();
+                    RefreshMaterial();
+                }));
+                Note("系统关闭透明效果、使用高对比度或远程桌面时，侧栏使用纯色背景。");
+            }
             Group("首页", Switch("自动轮播精选推荐", Settings.RotateFeatured, v =>
             {
                 Settings.RotateFeatured = v;

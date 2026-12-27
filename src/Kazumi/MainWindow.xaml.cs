@@ -18,6 +18,7 @@ public partial class MainWindow : Window
         ("heart","我的追番"), ("history","观看历史"), ("drive","本地媒体"), ("setup","设置"), ("star","人气番剧"), ("heart","喜爱"), ("list","片单"), ("star","精选")
     ];
 
+    internal readonly DesktopFrame Desktop;
     private readonly string dataRoot;
     private readonly LibraryStore storage;
     private readonly Library library;
@@ -53,6 +54,7 @@ public partial class MainWindow : Window
         folded = library.SidebarCollapsed;
         SetAppearance(library.Theme, library.Accent);
         InitializeComponent();
+        Desktop = new(this) { Title = Bar, RailTitle = RailHeader };
         AttachHorizontalWheel();
         Scroll.PreviewMouseWheel += (_, _) => ForgetPendingScroll();
         Scroll.PreviewMouseDown += (_, _) => ForgetPendingScroll();
@@ -85,6 +87,7 @@ public partial class MainWindow : Window
         Loaded += (_, _) =>
         {
             ready = true;
+            ApplyWindowMaterial();
             BuildRail();
             Caption();
             Render();
@@ -107,6 +110,12 @@ public partial class MainWindow : Window
         MouseDown += (_, e) => { if (e.ChangedButton == MouseButton.XButton1) Back(); };
     }
 
+    private void ApplyWindowMaterial()
+    {
+        Desktop.UpdateMaterial(library.SystemMaterial);
+        Sidebar.Background = Desktop.SidebarBrush;
+    }
+
     private void Caption()
     {
         Windows.Children.Clear();
@@ -117,6 +126,7 @@ public partial class MainWindow : Window
         {
             button.Width = 42;
             if (details != null) button.Background = Ink(Dark ? "#C7313234" : "#D7FFFFFF");
+            if (Windows.Children.Count == 1) Desktop.Maximize = button;
             Windows.Children.Add(button);
         }
     }

@@ -15,8 +15,17 @@ public partial class MainWindow
 
     private void ThemeChanged(object sender, UserPreferenceChangedEventArgs e)
     {
-        if (IsSystemTheme(library) && !Dispatcher.HasShutdownStarted)
-            Dispatcher.InvokeAsync(() => { if (IsLoaded && IsSystemTheme(library)) ApplyAppearance(); });
+        if (Dispatcher.HasShutdownStarted) return;
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (!IsLoaded) return;
+            if (IsSystemTheme(library)) ApplyAppearance();
+            else
+            {
+                ApplyWindowMaterial();
+                preferences?.RefreshMaterial();
+            }
+        });
     }
 
     private void ApplyAppearance()
@@ -25,6 +34,7 @@ public partial class MainWindow
         appearancePending = false;
         SetAppearance(library.Theme,library.Accent);
         if (!ready) return;
+        ApplyWindowMaterial();
         BuildRail();
         Caption();
         Refresh();

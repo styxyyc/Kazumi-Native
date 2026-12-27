@@ -1,5 +1,11 @@
 # Windows 构建与验收记录
 
+## 0.7.0
+
+Windows 10 x64 build 19045，150% 缩放。通过 `dotnet run --project tests/Kazumi.Smoke -c Release -- --frame` 在独立资料库启动真实主窗和设置。测试期间临时注册 Windows 11 的消息处理，向两个窗口发送 WM_NCHITTEST，核对最大化、两个相邻按钮、主栏与侧栏标题、顶部缩放边界和弹层阻挡。切换设置页并重建按钮后再次检查。另测负屏幕坐标、版本阈值、透明效果、高对比度、远程会话和关闭材质。
+
+Windows 10 正常启动不注册此处理。脚本 `./verify-windows11.ps1` 需要 Windows 11 桌面，实际贴靠菜单、外角和材质效果需按[清单](WINDOWS11.md)复核。
+
 ## 0.6.1
 
 2026-12-27，Windows 10 x64，150% 缩放。主窗口和设置的侧栏与窗口边缘贴合，选中项保留小圆角。浅色、深色与 760 × 520 窄窗截图来自实际 WPF 窗口。对照 [Mac 0.2.2](https://github.com/styxyyc/Kazumi-Native/blob/89caa901c2b876e3f76fd20ceb3d924209bebebe/CHANGELOG.md) 和 [iOS / iPadOS 0.2.2](https://github.com/styxyyc/Kazumi-Native/blob/68e858d62e478cbcd3a22b2b20c5e82229b90bf0/CHANGELOG.md) 的交互变更。

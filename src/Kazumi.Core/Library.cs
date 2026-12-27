@@ -179,6 +179,7 @@ public sealed partial class Library
     public List<Entry> Entries { get; init; } = [];
     public string Theme { get; set; } = "System";
     public string Accent { get; set; } = "Teal";
+    public bool SystemMaterial { get; set; } = true;
     public bool RotateFeatured { get; set; } = true;
     public double SidebarWidth { get; set; } = 212;
     public bool TableView { get; set; }

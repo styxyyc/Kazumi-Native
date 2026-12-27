@@ -2,8 +2,8 @@
   <img src="docs/screenshots/icon.png" width="86" alt="Kazumi 暖霞琥珀图标">
   <h1>Kazumi for Windows</h1>
   <p>在 Windows 上整理动画、匹配分集，接着上次的进度看。</p>
-  <p><strong>0.6.1 预览 · Windows 10 / 11 x64 · 简体中文</strong></p>
-  <p><a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v0.6.1/Kazumi-0.6.1-win-x64.zip"><strong>下载 Windows x64 便携 ZIP</strong></a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v0.6.1">校验值与版本说明</a></p>
+  <p><strong>0.7.0 预览 · Windows 10 / 11 x64 · 简体中文</strong></p>
+  <p><a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v0.7.0/Kazumi-0.7.0-win-x64.zip"><strong>下载 Windows x64 便携 ZIP</strong></a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v0.7.0">校验值与版本说明</a></p>
   <p><a href="https://github.com/styxyyc/Kazumi-Native/tree/main">iPhone 和 iPad</a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/tree/macos">Mac</a>　·　<a href="CHANGELOG.md">Windows 版本记录</a></p>
 </div>
 
@@ -12,15 +12,15 @@
   <img src="docs/screenshots/windows-homeLight.png" alt="Windows 首页，左侧为快速访问，右侧是精选和今日放送">
 </picture>
 
-[首页与片库](docs/LIBRARY.md) · [播放指南](docs/PLAYER.md) · [画面增强、投屏与一起看](docs/ADVANCED.md) · [下载与同步](docs/SYNC.md) · [软件更新](docs/UPDATES.md) · [来源与隐私](docs/SOURCES.md) · [Windows 11 准备与跨端差异](docs/WINDOWS11.md) · [开发计划](docs/PLAN.md) · [76 项功能对照](docs/STATUS.md) · [验收记录](docs/VERIFICATION.md) · [许可](docs/NOTICE.md)
+[首页与片库](docs/LIBRARY.md) · [播放指南](docs/PLAYER.md) · [画面增强、投屏与一起看](docs/ADVANCED.md) · [下载与同步](docs/SYNC.md) · [软件更新](docs/UPDATES.md) · [来源与隐私](docs/SOURCES.md) · [Windows 11 适配与跨端差异](docs/WINDOWS11.md) · [开发计划](docs/PLAN.md) · [76 项功能对照](docs/STATUS.md) · [验收记录](docs/VERIFICATION.md) · [许可](docs/NOTICE.md)
 
-## 0.6.1 新增内容
+## 0.7.0 新增内容
 
-- 离开首页去搜索，再点「首页」回到刚才看的作品。再次点「首页」回到片架顶部。媒体库、时间表和片单也会在当前窗口中分别记住浏览位置。
-- 首页片架可以按整张海报翻页。悬停或用键盘聚焦后，点击两侧箭头，也可按 PgUp / PgDn 翻页、Home / End 跳到首尾。缩窄窗口后，侧栏只显示图标，详情和播放控件根据可用宽度调整。
-- 线上视频卡住时，可以在原进度试播备用线路。确认有连续画面再切换。原线路恢复或手动操作会取消试播。[设置方法和限制](docs/PLAYER.md)。
-- 试播会增加流量，新安装默认关闭，升级沿用已有设置。可在[设置 → 视频源规则](docs/screenshots/windows-sourcePrefs.png)打开「比较候选线路及卡顿时尝试切换」。有记录时可在播放器「更多 → 查看试播结果」查看用时和估算带宽。
-- 修复 2× 画面增强偶尔长时间等待显示缓冲区、提前回到原画的问题。
+- Windows 11 主窗和设置将最大化按钮交给系统识别，支持悬停唤出贴靠布局。拖动空白标题栏可移动窗口，右键打开系统菜单。弹窗打开时不会点到下面的最大化按钮。
+- Windows 11 由系统处理窗口外角。22H2 及以上可在「设置 → 通用」切换侧栏云母材质。内容区保留实色，系统关闭透明效果、高对比度或远程桌面时使用实色侧栏。
+- Windows 10 继续使用贴边直角侧栏。修复播放器最大化和还原后图标可能与窗口状态不一致的问题。
+
+目前在 Windows 10 上完成窗口自动测试。Windows 11 的实际外观与贴靠菜单待真机复核，详见[适配记录](docs/WINDOWS11.md)。
 
 ## 画面增强与共享播放
 
@@ -59,7 +59,7 @@
 
 ## 桌面操作
 
-Ctrl + O 选择视频，Ctrl + K / Ctrl + F 搜索，Ctrl + 1 至 4 切换主入口。Alt + 左方向键或鼠标侧键返回。Ctrl + Shift + O 选择目录，Ctrl + L 打开链接，Ctrl + B 折叠侧栏，Ctrl + J 查看下载，Ctrl + 逗号进入设置。F5 刷新。播放中空格暂停，方向键跳转和调节音量，M 静音，PgUp / PgDn 切集，双击或 F 全屏，Esc 返回，P 迷你置顶，L 锁定，按住右 Shift 临时加速。音轨、字幕或倍速可在底部调整。
+Ctrl + O 选择视频，Ctrl + K / Ctrl + F 搜索，Ctrl + 1 至 4 切换主入口。Alt + 左方向键或鼠标侧键返回。Ctrl + Shift + O 选择目录，Ctrl + L 打开链接，Ctrl + B 折叠侧栏，Ctrl + H 进入观看历史，Ctrl + J 查看下载，Ctrl + 逗号进入设置。F5 刷新。播放中空格暂停，方向键跳转和调节音量，M 静音，PgUp / PgDn 切集，双击或 F 全屏，Esc 返回，P 迷你置顶，L 锁定，按住右 Shift 临时加速。音轨、字幕或倍速可在底部调整。
 
 ## 数据与联网
 

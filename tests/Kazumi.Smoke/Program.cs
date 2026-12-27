@@ -24,7 +24,7 @@ internal static class Program
         var app = new App();
         app.InitializeComponent();
         var sample = Path.Combine(AppContext.BaseDirectory,"Assets","Dusk.mp4");
-        var w = new MainWindow(root,live ? [] : [sample]) { Width = 1180, Height = 780, ShowActivated = false, ShowInTaskbar = false };
+        var w = new MainWindow(root,live || args.Contains("--frame") ? [] : [sample]) { Width = 1180, Height = 780, ShowActivated = false, ShowInTaskbar = false };
         Window scope = w;
         app.MainWindow = w;
         w.Show();
@@ -37,6 +37,12 @@ internal static class Program
             try
             {
                 if (app.Windows.Count != 1 || app.MainWindow != w) throw new Exception("Unexpected window outside isolated smoke");
+                if (args.Contains("--frame"))
+                {
+                    FrameChecks();
+                    status = 0;
+                    return;
+                }
                 if (args.Contains("--player"))
                 {
                     await PlayerSmoke.Run(w, root, sample);
@@ -181,6 +187,7 @@ internal static class Program
                     var detached = store.Load().History.Single().Current!;
                     if (detached.HasSource || detached.Position != progress || !File.Exists(sample)) throw new Exception("Detach");
                     await Shot("offline",650);
+                    FrameChecks();
                 }
                 Click("设置");
                 ChooseSettings();
@@ -294,6 +301,19 @@ internal static class Program
             yield return root;
             for (int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++)
                 foreach (var child in Tree(VisualTreeHelper.GetChild(root,i))) yield return child;
+        }
+        void FrameChecks()
+        {
+            DesktopFrameSmoke.Run(w);
+            Click("设置");
+            ChooseSettings();
+            DesktopFrameSmoke.Settings(scope, Find("最大化"));
+            Click("播放");
+            scope.UpdateLayout();
+            DesktopFrameSmoke.Settings(scope, Find("最大化"));
+            scope.Close();
+            scope = w;
+            Console.WriteLine("Desktop frame, non-client hit regions, occlusion and fallback passed.");
         }
         void ChooseSettings()
         {

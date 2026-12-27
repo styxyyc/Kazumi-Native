@@ -38,6 +38,8 @@ public partial class MainWindow
     private sealed partial class PreferencesWindow : Window
     {
         private readonly MainWindow main;
+        private readonly DesktopFrame desktop;
+        private Border? railSurface;
         private Library Settings => main.library;
         private PreferencePage page;
         private bool collapsed;
@@ -85,12 +87,20 @@ public partial class MainWindow
                 CaptionHeight = 42, ResizeBorderThickness = new(6), CornerRadius = new(0),
                 GlassFrameThickness = new(0), UseAeroCaptionButtons = false
             });
+            desktop = new(this);
+            Loaded += (_, _) => RefreshMaterial();
             PreviewKeyDown += (_, e) =>
             {
                 if (e.Key == Key.Escape) { e.Handled = true; Close(); }
             };
             StateChanged += (_, _) => { if (WindowState != WindowState.Minimized) Render(); };
             Render();
+        }
+
+        internal void RefreshMaterial()
+        {
+            desktop.UpdateMaterial(Settings.SystemMaterial);
+            if (railSurface != null) railSurface.Background = desktop.SidebarBrush;
         }
 
         internal void SelectPage(PreferencePage target)
@@ -105,6 +115,7 @@ public partial class MainWindow
             var focused = IsKeyboardFocusWithin && Keyboard.FocusedElement is Button button
                 ? AutomationProperties.GetName(button) : null;
             Background = Ink(Base);
+            RefreshMaterial();
             Foreground = Ink(Pale);
             var frame = new Grid
             {
@@ -114,7 +125,7 @@ public partial class MainWindow
             frame.ColumnDefinitions.Add(new());
             frame.Children.Add(Sidebar());
 
-            var detail = new DockPanel();
+            var detail = new DockPanel { Background = Ink(Base) };
             Grid.SetColumn(detail, 1);
             frame.Children.Add(detail);
             var title = Caption();
@@ -166,7 +177,8 @@ public partial class MainWindow
 
         private Grid Caption()
         {
-            var bar = new Grid { Height = 42 };
+            var bar = new Grid { Height = 42, Background = Brushes.Transparent };
+            desktop.Title = bar;
             var title = Text(Sections.Single(s => s.Page == page).Title, 15, Muted, true);
             title.HorizontalAlignment = HorizontalAlignment.Center;
             bar.Children.Add(title);
@@ -183,6 +195,7 @@ public partial class MainWindow
             {
                 WindowChrome.SetIsHitTestVisibleInChrome(button, true);
                 button.Width = 42;
+                if (actions.Children.Count == 1) desktop.Maximize = button;
                 actions.Children.Add(button);
             }
             bar.Children.Add(actions.Gap(r: 5));
@@ -192,9 +205,9 @@ public partial class MainWindow
         private Grid Sidebar()
         {
             var shell = new Grid();
-            shell.Children.Add(new Border
+            shell.Children.Add(railSurface = new Border
             {
-                Background = Ink(RailFill), BorderBrush = Ink(Hairline),
+                Background = desktop.SidebarBrush, BorderBrush = Ink(Hairline),
                 BorderThickness = new(0, 0, 1, 0), SnapsToDevicePixels = true
             });
             var nav = new StackPanel().Gap(12, 0, 13);

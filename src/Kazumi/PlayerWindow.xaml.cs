@@ -18,6 +18,7 @@ public partial class PlayerWindow : Window
     private readonly Action save;
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(200) };
     private readonly WindowChrome chrome;
+    private readonly DesktopFrame desktop;
     private Episode episode;
     private LibVLC? engine;
     private MediaPlayer? player;
@@ -50,6 +51,7 @@ public partial class PlayerWindow : Window
         this.save = save;
         sources = new SourcePlayback(library, entry, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Kazumi.Native"));
         InitializeComponent();
+        desktop = new(this, player: true);
         chrome = WindowChrome.GetWindowChrome(this);
         Width = Math.Min(Width, SystemParameters.WorkArea.Width * .92);
         Height = Math.Min(Height, SystemParameters.WorkArea.Height * .92);
@@ -64,7 +66,14 @@ public partial class PlayerWindow : Window
     private void WindowLoaded(object sender, RoutedEventArgs e)
     {
         StartSystemMedia();
-        StateChanged += (_, _) => { if (WindowState == WindowState.Minimized) LeaveSyncplay(); };
+        StateChanged += (_, _) =>
+        {
+            if (WindowState == WindowState.Minimized) LeaveSyncplay();
+            bool max = WindowState == WindowState.Maximized;
+            MaximizeButton.Content = max ? "\uE923" : "\uE922";
+            MaximizeButton.ToolTip = max ? "还原" : "最大化";
+            System.Windows.Automation.AutomationProperties.SetName(MaximizeButton, max ? "还原" : "最大化");
+        };
         timer.Start();
         PlayEpisode(episode);
     }
@@ -615,6 +624,7 @@ public partial class PlayerWindow : Window
             WindowState = beforeFull;
         }
         fullscreen = !fullscreen;
+        desktop.ApplyFrame(fullscreen);
         Frame.Padding = fullscreen ? new Thickness(0) : new Thickness(5, 3, 5, 3);
         MinimizeButton.Visibility = MaximizeButton.Visibility = fullscreen ? Visibility.Collapsed : Visibility.Visible;
         FullSymbol.Data = (System.Windows.Media.Geometry)Resources[fullscreen ? "ExitFull" : "EnterFull"];
@@ -672,8 +682,6 @@ public partial class PlayerWindow : Window
     private void MaximizeClick(object sender, RoutedEventArgs e)
     {
         WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
-        MaximizeButton.Content = WindowState == WindowState.Maximized ? "\uE923" : "\uE922";
-        MaximizeButton.ToolTip = WindowState == WindowState.Maximized ? "还原" : "最大化";
     }
 
     private void PlayClick(object sender, RoutedEventArgs e) => TogglePlay();

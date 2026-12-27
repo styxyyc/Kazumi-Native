@@ -17,7 +17,7 @@
            BorderThickness="0,0,1,0" SnapsToDevicePixels="True">
     <Grid x:Name="RailContent" Margin="12,0,12,0">
      <Grid.RowDefinitions><RowDefinition Height="52"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-     <Grid Background="Transparent" MouseLeftButtonDown="DragTitle">
+     <Grid x:Name="RailHeader" Background="Transparent" MouseLeftButtonDown="DragTitle">
       <Image x:Name="Mark" Width="23" Height="23" Margin="9,0" HorizontalAlignment="Left" RenderOptions.BitmapScalingMode="HighQuality"/>
       <StackPanel x:Name="RailActions" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"/>
      </Grid>
@@ -36,7 +36,7 @@
      </Trigger></ControlTemplate.Triggers>
     </ControlTemplate></Thumb.Template>
    </Thumb>
-   <Grid x:Name="Main" Grid.Column="1">
+   <Grid x:Name="Main" Grid.Column="1" Background="{DynamicResource WindowSurface}">
     <ScrollViewer x:Name="Scroll" Style="{StaticResource PageScroll}" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" ScrollChanged="Scrolled" PanningMode="VerticalOnly">
      <StackPanel x:Name="Page" Margin="0,0,0,40"/>
     </ScrollViewer>
