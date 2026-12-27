@@ -13,7 +13,7 @@ public partial class MainWindow
 {
     private PreferencesWindow? preferences;
 
-    private enum PreferencePage { General, Home, Playback, Subtitles, Danmaku, Rules, Network, Reminders, Data, WebDav, Updates, About }
+    private enum PreferencePage { General, Home, Playback, Subtitles, Danmaku, Rules, Network, Route, Storage, Reminders, Data, WebDav, Updates, About }
 
     private void OpenPreferences() => ShowPreferences(PreferencePage.General);
 
@@ -52,7 +52,9 @@ public partial class MainWindow
             (PreferencePage.Subtitles, "字幕与音轨", "subtitle"),
             (PreferencePage.Danmaku, "弹幕", "danmaku"),
             (PreferencePage.Rules, "视频源规则", "library"),
-            (PreferencePage.Network, "网络与资料", "link"),
+            (PreferencePage.Network, "网络与资料", "info"),
+            (PreferencePage.Route, "代理与图片", "link"),
+            (PreferencePage.Storage, "缓存管理", "trash"),
             (PreferencePage.Reminders, "放送提醒", "bell"),
             (PreferencePage.Data, "账号与数据", "drive"),
             (PreferencePage.WebDav, "WebDAV 同步", "cloud"),
@@ -129,6 +131,8 @@ public partial class MainWindow
                 case PreferencePage.Danmaku: DanmakuSettings(); break;
                 case PreferencePage.Rules: Rules(); break;
                 case PreferencePage.Network: Network(); break;
+                case PreferencePage.Route: NetworkRoute(); break;
+                case PreferencePage.Storage: StorageSettings(); break;
                 case PreferencePage.Data: DataSettings(); break;
                 case PreferencePage.WebDav: WebDavSettings(); break;
                 case PreferencePage.Updates: Updates(); break;

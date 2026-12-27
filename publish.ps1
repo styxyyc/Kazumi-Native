@@ -1,4 +1,4 @@
-param([switch]$SkipArchive)
+param([switch]$SkipArchive, [switch]$NoRestore)
 $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
 try {
@@ -10,9 +10,11 @@ try {
         !(Select-String -LiteralPath 'CHANGELOG.md' -SimpleMatch "## $version " -Quiet)) {
         throw 'Update Windows release notes, README and CHANGELOG before packaging.'
     }
-    dotnet publish src/Kazumi/Kazumi.csproj -c Release -r win-x64 --self-contained true -o $out -p:DebugType=None -p:DebugSymbols=false -p:SatelliteResourceLanguages=zh-Hans
+    [string[]]$restore = @()
+    if ($NoRestore) { $restore = @('--no-restore') }
+    dotnet publish src/Kazumi/Kazumi.csproj @restore -c Release -r win-x64 --self-contained true -o $out -p:DebugType=None -p:DebugSymbols=false -p:SatelliteResourceLanguages=zh-Hans
     if ($LASTEXITCODE -ne 0) { throw 'Publish failed' }
-    foreach ($required in 'Kazumi.exe','Assets/Dusk.mp4','libvlc/win-x64/libvlc.dll','coreclr.dll','PresentationFramework.dll','tesseract55.dll','leptonica-1.87.0.dll','tessdata/chi_sim.traineddata','tessdata/jpn.traineddata','tessdata/eng.traineddata','LICENSE','NOTICE.md','LGPL-2.1.txt') {
+    foreach ($required in 'Kazumi.exe','Assets/Dusk.mp4','libvlc/win-x64/libvlc.dll','coreclr.dll','PresentationFramework.dll','WinRT.Runtime.dll','Microsoft.Windows.SDK.NET.dll','tesseract55.dll','leptonica-1.87.0.dll','tessdata/chi_sim.traineddata','tessdata/jpn.traineddata','tessdata/eng.traineddata','LICENSE','NOTICE.md','LGPL-2.1.txt') {
         if (!(Test-Path -LiteralPath (Join-Path $out $required))) { throw "Missing $required" }
     }
     Copy-Item -LiteralPath 'README.md','CHANGELOG.md' -Destination $out

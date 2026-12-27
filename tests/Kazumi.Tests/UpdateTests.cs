@@ -19,7 +19,7 @@ internal static class UpdateTests
     {
         var handler = new Fixture();
         using var client = new HttpClient(handler);
-        var updates = new GitHubUpdates(client);
+        var updates = new GitHubUpdates(client, retryDelay: TimeSpan.Zero);
         await Metadata(updates, handler);
         var folder = Directory.CreateTempSubdirectory("KazumiUpdate-");
         try { await Packages(updates, handler, folder.FullName); }
@@ -140,12 +140,82 @@ internal static class UpdateTests
         await Reject<OperationCanceledException>(() => updates.DownloadAsync(release, root, stop, cancel.Token));
         Check(!Directory.EnumerateFileSystemEntries(root).Any());
 
+        await Interruptions(release, root);
         var progress = new List<double>();
         string result = await updates.DownloadAsync(release, root, new ProgressSink(progress.Add));
         Check(result == Path.Combine(root, FileName) && File.ReadAllBytes(result).SequenceEqual(Zip));
         Check(progress.Count >= 3 && progress.First() == 0 && progress.Last() == 1 && progress.SequenceEqual(progress.Order()));
         await Reject<IOException>(() => updates.DownloadAsync(release, root));
         Check(Directory.GetFiles(root).Single() == result && File.ReadAllBytes(result).SequenceEqual(Zip));
+    }
+
+    private static async Task Interruptions(AppRelease release, string root)
+    {
+        const int cut = 18000;
+        foreach (var mode in new[] { "resume", "restart", "timeout", "bad-range", "corrupt", "cancel", "exhausted" })
+        {
+            var handler = new Fixture();
+            using var client = new HttpClient(handler);
+            var updates = new GitHubUpdates(client, TimeSpan.FromMilliseconds(200), TimeSpan.Zero);
+            using var stop = new CancellationTokenSource();
+            var reconnect = new List<int>();
+            var offsets = new List<long?>();
+            int cdn = 0;
+            handler.Reply = url =>
+            {
+                if (url == Download + ".sha256") return Body(Manifest);
+                offsets.Add(handler.Offset);
+                if (url == Download) return Redirect(Cdn);
+                Check(url == Cdn);
+                if (cdn++ == 0)
+                {
+                    var broken = new StreamContent(new Interrupted(Zip[..cut], mode == "timeout"));
+                    broken.Headers.ContentLength = Zip.Length;
+                    return new(HttpStatusCode.OK) { Content = broken };
+                }
+                if (mode == "exhausted") return new(HttpStatusCode.BadGateway);
+                if (mode == "restart") return new(HttpStatusCode.OK) { Content = new ByteArrayContent(Zip) };
+                var remainder = Zip[cut..];
+                if (mode == "corrupt") remainder[2] ^= 0x10;
+                var reply = new ByteArrayContent(remainder);
+                reply.Headers.ContentRange = new System.Net.Http.Headers.ContentRangeHeaderValue(
+                    mode == "bad-range" ? cut - 1 : cut, Zip.Length - 1, Zip.Length);
+                return new(HttpStatusCode.PartialContent) { Content = reply };
+            };
+            async Task<string> Run() => await updates.DownloadAsync(release, root, ct: stop.Token, reconnect:
+                new RetrySink(i => { reconnect.Add(i); if (mode == "cancel") stop.Cancel(); }));
+            if (mode is "bad-range" or "corrupt") await Reject<InvalidDataException>(Run);
+            else if (mode == "cancel") await Reject<OperationCanceledException>(Run);
+            else if (mode == "exhausted") await Reject<HttpRequestException>(Run);
+            else
+            {
+                string path = await Run();
+                Check(File.ReadAllBytes(path).SequenceEqual(Zip));
+                File.Delete(path);
+            }
+            Check(!Directory.EnumerateFileSystemEntries(root).Any());
+            Check(mode == "exhausted" ? reconnect.SequenceEqual([1,2,3]) : reconnect.SequenceEqual([1]));
+            Check(offsets.Count == (mode switch { "exhausted" => 8, "cancel" => 2, _ => 4 }));
+            Check(offsets.Take(2).All(x => x == null) && offsets.Skip(2).All(x => x == cut));
+        }
+        Console.WriteLine("Windows update idle timeout, redirected ranges, restart, cancellation and hash mismatch passed.");
+    }
+
+    private sealed class RetrySink(Action<int> report) : IProgress<int>
+    {
+        public void Report(int value) => report(value);
+    }
+
+    private sealed class Interrupted(byte[] prefix, bool stalls) : MemoryStream(prefix)
+    {
+        public override bool CanSeek => false;
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            int read = await base.ReadAsync(buffer, cancellationToken);
+            if (read != 0) return read;
+            if (stalls) await Task.Delay(Timeout.Infinite, cancellationToken);
+            throw new IOException("simulated wire interruption");
+        }
     }
 
     private static JsonObject Release(string version)
@@ -191,6 +261,7 @@ internal static class UpdateTests
 
     private sealed class Fixture : HttpMessageHandler
     {
+        public long? Offset { get; private set; }
         public Func<string, HttpResponseMessage> Reply { get; set; } = _ => throw new Exception("Missing response");
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -198,6 +269,7 @@ internal static class UpdateTests
             Check(request.Method == HttpMethod.Get && request.Headers.UserAgent.Count != 0 && request.Headers.Authorization == null);
             if (request.RequestUri!.AbsoluteUri == Index)
                 Check(request.Headers.GetValues("X-GitHub-Api-Version").Single() == "2026-03-10");
+            Offset = request.Headers.Range?.Ranges.Single().From;
             return Task.FromResult(Reply(request.RequestUri.AbsoluteUri));
         }
     }

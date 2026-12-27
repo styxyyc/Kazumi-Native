@@ -200,7 +200,9 @@ public sealed partial class RuleClient
         try
         {
             using var request = Request(finding, input);
-            using var response = await http.SendAsync(request, ct).ConfigureAwait(false);
+            using var response = ReferenceEquals(http, SharedClient)
+                ? await CatalogNetwork.SendAsync(http, request, PublicRequest.Rule, ct).ConfigureAwait(false)
+                : await http.SendAsync(request, ct).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
             var bytes = await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
             if (bytes.Length > MaxResponse) throw new InvalidDataException("响应超过 2 MiB。");

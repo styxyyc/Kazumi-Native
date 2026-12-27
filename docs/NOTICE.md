@@ -13,3 +13,5 @@
 - 本地文字识别使用 [TesseractOCR 5.5.11](https://www.nuget.org/packages/TesseractOCR/5.5.11) 和简体中文、日语、英语语言包 1.0.0，Apache License 2.0。其原生 Tesseract 与 Leptonica 组件的许可随发行包提供，文件名为 OCR-tesseract.txt 与 OCR-leptonica.txt。[三语模型来源](https://github.com/tesseract-ocr/tessdata_fast)。
 - Microsoft.Extensions.DependencyInjection.Abstractions、Microsoft.Extensions.Logging.Abstractions、Microsoft.Extensions.ObjectPool © Microsoft Corporation 及 .NET Foundation 贡献者，MIT 许可见包内 Microsoft.NETCore.App 许可文件，各自的附加声明随包提供。
 - 用户可选 [trace.moe](https://trace.moe/) 识别预览图、[弹弹play](https://www.dandanplay.com/) 获取授权弹幕、[TMDB](https://www.themoviedb.org/) 获取剧照。This product uses the TMDB API but is not endorsed or certified by TMDB. TMDB 标志取自 Kazumi Native 上游声明。各在线服务及资料归相应权利人。
+- Windows 系统媒体服务通过 [Microsoft.Windows.SDK.NET.Ref](https://www.nuget.org/packages/Microsoft.Windows.SDK.NET.Ref/10.0.19041.57) 和 WinRT.Runtime 接入，© Microsoft Corporation。参见 [Windows SDK 许可](https://aka.ms/WinSDKLicenseURL)。
+- [mpv](https://mpv.io/) 和 [Syncplay](https://syncplay.pl/) 为可选外部程序或服务。本项目提供交接或协议支持，发布包不含这些程序。可选图片加速由 [wsrv.nl](https://wsrv.nl/) 提供。

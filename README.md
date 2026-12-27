@@ -2,8 +2,8 @@
   <img src="docs/screenshots/icon.png" width="86" alt="Kazumi 暖霞琥珀图标">
   <h1>Kazumi for Windows</h1>
   <p>在 Windows 上整理动画、匹配分集，接着上次的进度看。</p>
-  <p><strong>0.5.0 预览 · Windows 10 / 11 x64 · 简体中文</strong></p>
-  <p><a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v0.5.0/Kazumi-0.5.0-win-x64.zip"><strong>下载 Windows x64 便携 ZIP</strong></a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v0.5.0">校验值与版本说明</a></p>
+  <p><strong>0.6.0 预览 · Windows 10 / 11 x64 · 简体中文</strong></p>
+  <p><a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v0.6.0/Kazumi-0.6.0-win-x64.zip"><strong>下载 Windows x64 便携 ZIP</strong></a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v0.6.0">校验值与版本说明</a></p>
   <p><a href="https://github.com/styxyyc/Kazumi-Native/tree/main">iPhone 和 iPad</a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/tree/macos">Mac</a>　·　<a href="CHANGELOG.md">Windows 版本记录</a></p>
 </div>
 
@@ -12,7 +12,16 @@
   <img src="docs/screenshots/windows-homeLight.png" alt="Windows 首页，左侧为快速访问，右侧是精选和今日放送">
 </picture>
 
-[首页与片库](docs/LIBRARY.md) · [播放指南](docs/PLAYER.md) · [下载与同步](docs/SYNC.md) · [软件更新](docs/UPDATES.md) · [来源与隐私](docs/SOURCES.md) · [开发计划](docs/PLAN.md) · [0.1.0 功能基线](docs/Windows-Gaps.md) · [验收记录](docs/VERIFICATION.md) · [许可](docs/NOTICE.md)
+[首页与片库](docs/LIBRARY.md) · [播放指南](docs/PLAYER.md) · [画面增强、投屏与一起看](docs/ADVANCED.md) · [下载与同步](docs/SYNC.md) · [软件更新](docs/UPDATES.md) · [来源与隐私](docs/SOURCES.md) · [开发计划](docs/PLAN.md) · [76 项功能对照](docs/STATUS.md) · [验收记录](docs/VERIFICATION.md) · [许可](docs/NOTICE.md)
+
+## 0.6.0 新增内容
+
+- 播放器的「更多 → 画面与画质」可开启 [2× 画面增强](docs/screenshots/windows-enhanced.png)。限部分本机 SDR H.264 文件，最高约 720p、30 帧。处理速度不足会恢复原画。
+- 从「更多 → 共享与外部播放」打开 DLNA 投屏、Syncplay 一起看或交给本机 mpv。系统媒体键默认可用，显示片名与封面需主动开启。详见[支持范围和隐私](docs/ADVANCED.md)。
+- 新增[公开资料代理和图片加速](docs/screenshots/windows-network.png)、[缓存管理](docs/screenshots/windows-cache-populated.png)与[播放诊断](docs/screenshots/windows-diagnostic.png)。更新器可在下载中断后自动重连。
+- Windows 10 保留贴边直角侧栏。改进[窄窗首页](docs/screenshots/windows-minimum.png)的文字对比度，支持横向滚轮和触控板横滑。修正暂停后立即切换来源的进度偏差。
+
+真实电视、跨设备房间、外部 mpv、Apple 设备与个人账号仍有待验证的场景。参阅[分项状态](docs/STATUS.md)和[测试记录](docs/VERIFICATION.md)。
 
 ## 第一次使用
 
@@ -58,7 +67,7 @@ OCR 需要 x64 Visual C++ 运行库。TMDB 剧照、弹弹play 在线弹幕需�
 
 ## 源码构建与复核
 
-使用 Windows x64、PowerShell 7 和 .NET 10 SDK。首次构建需要连接 NuGet。
+面向 Windows 10 1809 或更高版本的 x64 系统，实机测试环境为 Windows 10。使用 PowerShell 7 和 .NET 10 SDK。首次构建需要连接 NuGet。
 
 ```powershell
 git clone --branch windows --single-branch https://github.com/styxyyc/Kazumi-Native.git
@@ -68,4 +77,4 @@ dotnet run --project src/Kazumi -c Release
 ./verify.ps1 -Package
 ```
 
-窗口测试需要交互桌面，隔离数据位于 `.builds`。传 `-Online` 可附加公开资料回归。只打包可运行 `./publish.ps1`。发布目录、便携 ZIP 和 SHA-256 文件生成在 `out`，不进入 Git。
+窗口测试需要交互桌面，隔离数据位于 `.builds`。传 `-Online` 可附加公开资料回归。依赖已还原时可加 `-Offline` 跳过还原。只打包可运行 `./publish.ps1`。发布目录、便携 ZIP 和 SHA-256 文件生成在 `out`，不进入 Git。

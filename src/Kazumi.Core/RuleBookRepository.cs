@@ -85,7 +85,9 @@ public sealed class RuleBookRepository
         var url = new Uri(Root,file);
         using var request = new HttpRequestMessage(HttpMethod.Get,url);
         request.Headers.UserAgent.ParseAdd("Kazumi-Windows/0.2");
-        using var response = await client.SendAsync(request,token).ConfigureAwait(false);
+        using var response = ReferenceEquals(client, Transport.Value)
+            ? await CatalogNetwork.SendAsync(client, request, PublicRequest.Rule, token).ConfigureAwait(false)
+            : await client.SendAsync(request, token).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         var data = await response.Content.ReadAsByteArrayAsync(token).ConfigureAwait(false);
         if (data.Length > RuleDraft.MaxInputBytes) throw new InvalidDataException("仓库文件超过 2 MiB。");

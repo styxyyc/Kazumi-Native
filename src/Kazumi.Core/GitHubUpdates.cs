@@ -25,9 +25,16 @@ public sealed class GitHubUpdates
         ConnectTimeout = TimeSpan.FromSeconds(12), PooledConnectionLifetime = TimeSpan.FromMinutes(5)
     }) { Timeout = Timeout.InfiniteTimeSpan };
     private readonly HttpClient http;
+    private readonly TimeSpan inactivity;
+    private readonly TimeSpan retryDelay;
 
     public GitHubUpdates() : this(Shared) { }
-    internal GitHubUpdates(HttpClient client) => http = client;
+    internal GitHubUpdates(HttpClient client, TimeSpan? inactivity = null, TimeSpan? retryDelay = null)
+    {
+        http = client;
+        this.inactivity = inactivity ?? TimeSpan.FromSeconds(45);
+        this.retryDelay = retryDelay ?? TimeSpan.FromSeconds(1);
+    }
 
     public Task<AppRelease?> LatestAsync(bool includePreviews, CancellationToken ct = default) =>
         WithTimeout(async token =>
@@ -113,7 +120,7 @@ public sealed class GitHubUpdates
     }
 
     public Task<string> DownloadAsync(AppRelease release, string directory, IProgress<double>? progress = null,
-        CancellationToken ct = default) => WithTimeout(async token =>
+        CancellationToken ct = default, IProgress<int>? reconnect = null) => WithTimeout(async token =>
     {
         // AppRelease is a public value. Rebuild and pin the two asset URLs before making any request.
         string file = PackageName(release.Version);
@@ -133,11 +140,6 @@ public sealed class GitHubUpdates
         string destination = Path.Combine(Path.GetFullPath(directory), file);
         string temporary = destination + "." + Guid.NewGuid().ToString("N") + ".partial";
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-        using var response = await SendAsync(new Uri(expected), token).ConfigureAwait(false);
-        if (response.Content.Headers.ContentLength is long length && length != release.Size)
-            throw new InvalidDataException("安装包大小与 GitHub 发布信息不一致。");
-        await using var source = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         bool created = false;
         try
         {
@@ -145,21 +147,7 @@ public sealed class GitHubUpdates
                 81920, FileOptions.Asynchronous | FileOptions.SequentialScan))
             {
                 created = true;
-                var buffer = new byte[81920];
-                long received = 0;
-                double last = 0;
-                int read;
-                while ((read = await source.ReadAsync(buffer, token).ConfigureAwait(false)) > 0)
-                {
-                    received += read;
-                    if (received > release.Size) throw new InvalidDataException("安装包超出声明大小。");
-                    hash.AppendData(buffer, 0, read);
-                    await output.WriteAsync(buffer.AsMemory(0, read), token).ConfigureAwait(false);
-                    double ratio = (double)received / release.Size;
-                    if (ratio < 1 && ratio - last >= .002) progress?.Report(last = ratio);
-                }
-                if (received != release.Size || !Convert.ToHexString(hash.GetHashAndReset()).Equals(release.Sha256, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException("安装包不完整或 SHA-256 校验失败，请重新下载。");
+                await CopyPackageAsync(release, output, progress, reconnect, token).ConfigureAwait(false);
             }
             token.ThrowIfCancellationRequested();
             File.Move(temporary, destination);
@@ -172,6 +160,71 @@ public sealed class GitHubUpdates
         progress?.Report(1);
         return destination;
     }, TimeSpan.FromMinutes(30), ct);
+
+    private async Task CopyPackageAsync(AppRelease release, FileStream output, IProgress<double>? progress,
+        IProgress<int>? reconnect, CancellationToken token)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buffer = new byte[81920];
+        long received = 0;
+        double last = 0;
+        for (int attempt = 0; ; attempt++)
+        {
+            // Return to the pinned release URL on each attempt. Never persist a temporary CDN URL.
+            using var idle = CancellationTokenSource.CreateLinkedTokenSource(token);
+            bool reading = true;
+            try
+            {
+                idle.CancelAfter(inactivity);
+                using var response = await SendAsync(release.Download, idle.Token, received).ConfigureAwait(false);
+                var headers = response.Content.Headers;
+                if (response.StatusCode == HttpStatusCode.PartialContent)
+                {
+                    if (headers.ContentRange is not { Unit: "bytes" } range || range.From != received ||
+                        range.Length != release.Size || range.To != release.Size - 1)
+                        throw new InvalidDataException("下载续传位置不一致，已停止下载。");
+                }
+                else if (received > 0)
+                {
+                    // A server may decline a range and return the whole package. Start at byte zero.
+                    reading = false;
+                    output.SetLength(0);
+                    output.Position = received = 0;
+                    hash.GetHashAndReset();
+                    progress?.Report(last = 0);
+                    reading = true;
+                }
+                if (headers.ContentLength is long length && length != release.Size - received)
+                    throw new InvalidDataException("安装包大小与 GitHub 发布信息不一致。");
+                await using var source = await response.Content.ReadAsStreamAsync(idle.Token).ConfigureAwait(false);
+                while (true)
+                {
+                    idle.CancelAfter(inactivity);
+                    int read = await source.ReadAsync(buffer, idle.Token).ConfigureAwait(false);
+                    if (read == 0) break;
+                    if (received + read > release.Size) throw new InvalidDataException("安装包超出声明大小。");
+                    reading = false;
+                    await output.WriteAsync(buffer.AsMemory(0, read), token).ConfigureAwait(false);
+                    hash.AppendData(buffer, 0, read);
+                    received += read;
+                    double ratio = (double)received / release.Size;
+                    if (ratio < 1 && ratio - last >= .002) progress?.Report(last = ratio);
+                    reading = true;
+                }
+                if (received < release.Size && attempt < 3) throw new EndOfStreamException();
+                if (received != release.Size || !Convert.ToHexString(hash.GetHashAndReset()).Equals(release.Sha256, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("安装包不完整或 SHA-256 校验失败，请重新下载。");
+                return;
+            }
+            catch (Exception e) when (reading && attempt < 3 && !token.IsCancellationRequested && received < release.Size &&
+                e is OperationCanceledException or IOException or HttpRequestException
+                    { StatusCode: null or HttpStatusCode.RequestTimeout or HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable or HttpStatusCode.GatewayTimeout })
+            {
+                reconnect?.Report(attempt + 1);
+                await Task.Delay(retryDelay * (1 << attempt), token).ConfigureAwait(false);
+            }
+        }
+    }
 
     private async Task<byte[]> ReadSmallAsync(Uri url, int limit, CancellationToken ct)
     {
@@ -189,20 +242,22 @@ public sealed class GitHubUpdates
         return bytes.ToArray();
     }
 
-    private async Task<HttpResponseMessage> SendAsync(Uri url, CancellationToken ct)
+    private async Task<HttpResponseMessage> SendAsync(Uri url, CancellationToken ct, long offset = 0)
     {
         bool metadata = url == Index;
         for (int hop = 0; ; hop++)
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
             request.Headers.UserAgent.ParseAdd(BuildInfo.UserAgent);
+            if (offset > 0) request.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(offset, null);
             if (metadata)
             {
                 request.Headers.Accept.ParseAdd("application/vnd.github+json");
                 request.Headers.Add("X-GitHub-Api-Version", "2026-03-10");
             }
             var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-            if (response.StatusCode == HttpStatusCode.OK) return response;
+            if (response.StatusCode == HttpStatusCode.OK || offset > 0 && response.StatusCode == HttpStatusCode.PartialContent)
+                return response;
             using (response)
             {
                 if (response.StatusCode is not (HttpStatusCode.MovedPermanently or HttpStatusCode.Found or

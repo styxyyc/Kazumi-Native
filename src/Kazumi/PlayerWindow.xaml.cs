@@ -62,14 +62,23 @@ public partial class PlayerWindow : Window
 
     private void WindowLoaded(object sender, RoutedEventArgs e)
     {
+        StartSystemMedia();
+        StateChanged += (_, _) => { if (WindowState == WindowState.Minimized) LeaveSyncplay(); };
         timer.Start();
         PlayEpisode(episode);
     }
 
-    private void PlayEpisode(Episode target, PlaySource? preferred = null)
+    private void PlayEpisode(Episode target, PlaySource? preferred = null, ScalePlan? enhancement = null)
     {
+        nextEnhancement = enhancement != null && chosen != null ? (enhancement, chosen.Playable) : null;
+        openSharingOnReady = false;
         bool same = target == episode && (retryPlayback || preferred != null && (ready && !stopped || switching));
         retryPlayback = false;
+        // A switch often follows Pause before the next UI tick. Snapshot the decoder's
+        // final position, except while a seek is still reporting the old frame.
+        if (same && ready && !dragging && player is { Time: var actual } && actual >= 0 &&
+            (Now >= seekUntil || Math.Abs(actual - position) < 1200))
+            position = actual;
         long point = same && ready ? position : resumeAt;
         long previous = same && ready ? duration : resumeDuration;
         pauseAfterSwitch = same && (pauseAfterSwitch || pausedIntent || player?.State == VLCState.Paused);
@@ -150,10 +159,10 @@ public partial class PlayerWindow : Window
         {
             engine ??= CreateSubtitleEngine();
             player = new MediaPlayer(engine) { EnableKeyInput = false, EnableMouseInput = false };
-            Video.MediaPlayer = player;
             activeMedia = new Media(engine, new Uri(choice.Playable, UriKind.Absolute));
             if (library.MaxStreamHeight > 0) activeMedia.AddOption($":adaptive-maxheight={library.MaxStreamHeight}");
             PrepareSubtitles(activeMedia, target);
+            ConnectVideo(player, activeMedia, choice);
             player.Volume = pauseAfterSwitch ? 0 : library.Volume;
             if (!player.Play(activeMedia)) Failed();
         }
@@ -166,10 +175,12 @@ public partial class PlayerWindow : Window
     // Keep native calls on the UI thread, outside libVLC callbacks. Stop joins the decoder threads.
     private void Tick(object? sender, EventArgs e)
     {
+        RefreshSystemMedia();
         if (Now >= toastUntil) Toast.Visibility = Visibility.Collapsed;
-        if (stopped || closing) return;
+        if (stopped || closing || RendererActive || ExternalActive) return;
         if (!ready) ShowWait();
         if (player == null) return;
+        if (CheckEnhancedVideo()) return;
         var state = player.State;
         if (state == VLCState.Error || (ready && state == VLCState.Stopped) || (!ready && Now >= waitDeadline))
         {
@@ -235,6 +246,11 @@ public partial class PlayerWindow : Window
             TransportReady();
             FromStart = false;
             UpdateCrop();
+            if (openSharingOnReady)
+            {
+                openSharingOnReady = false;
+                ShareMenu();
+            }
         }
         ApplyTrackPreferences();
         var playbackState = player.State;
@@ -268,6 +284,7 @@ public partial class PlayerWindow : Window
 
     private void Failed(string? message = null)
     {
+        if (RestoreOriginal("增强播放失败，正在恢复原画")) return;
         var hadPlayback = ready;
         if (!ready && switching) retryPlayback = true;
         SaveProgress();
@@ -309,10 +326,14 @@ public partial class PlayerWindow : Window
 
     private void ReleasePlayer()
     {
+        LeaveSyncplay();
+        CloseRenderer();
+        CloseExternal();
         if (player == null) return;
         player.Stop();
         Video.MediaPlayer = null;
         player.Dispose();
+        ReleaseEnhancedVideo();
         player = null;
         activeMedia?.Dispose();
         activeMedia = null;
@@ -336,6 +357,7 @@ public partial class PlayerWindow : Window
         if (entry.Show.Id == 0 || !ready || stopped) save();
         if (CanLeave?.Invoke(this) == false) { e.Cancel = true; ManualRequest = null; return; }
         closing = true;
+        StopSystemMedia();
         HideMenu();
         CloseTransport();
         StopDanmaku();
@@ -371,6 +393,7 @@ public partial class PlayerWindow : Window
         // Native position reports lag a seek by a few video frames.
         seekUntil = Now + 650;
         UpdateClock();
+        SyncplayChanged(true);
     }
 
     private void StartSeek(object sender, MouseButtonEventArgs e)
@@ -409,7 +432,11 @@ public partial class PlayerWindow : Window
     {
         if (stopped) { PlayEpisode(episode); return; }
         if (!ready || player == null) return;
-        if (player.CanPause) player.SetPause(pausedIntent = player.IsPlaying);
+        if (player.CanPause)
+        {
+            player.SetPause(pausedIntent = player.IsPlaying);
+            SyncplayChanged(false);
+        }
         else Notify("此来源不支持暂停");
         Reveal();
     }
@@ -527,7 +554,10 @@ public partial class PlayerWindow : Window
         {
             // The first click already toggled playback. Keep the original state on a double click.
             if (playingBeforeClick.HasValue && player?.CanPause == true)
-                player.SetPause(!playingBeforeClick.Value);
+            {
+                player.SetPause(pausedIntent = !playingBeforeClick.Value);
+                SyncplayChanged(false);
+            }
             ToggleFullscreen();
         }
         else
@@ -567,6 +597,8 @@ public partial class PlayerWindow : Window
     private void PlayerKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Handled) return;
+        if (RendererVisible) { RendererKey(e); return; }
+        if (ExternalActive) { e.Handled = true; return; }
         if (Keyboard.FocusedElement is TextBox && e.Key != Key.Escape) return;
         if (HandleTransportKey(e)) return;
         if (openMenu != null)

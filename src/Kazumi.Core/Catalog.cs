@@ -178,7 +178,9 @@ public sealed partial class Catalog(string cacheRoot)
 
         try
         {
-            using var response = await (transport ?? Client).SendAsync(message, ct).ConfigureAwait(false);
+            using var response = transport != null
+                ? await transport.SendAsync(message, ct).ConfigureAwait(false)
+                : await CatalogNetwork.SendAsync(Client, message, PublicRequest.Catalog, ct).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
             var bytes = await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
             var value = Decode(bytes, parse);

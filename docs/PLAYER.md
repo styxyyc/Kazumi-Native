@@ -20,6 +20,8 @@
 
 「画面与画质」显示实际解码尺寸。铺满窗口会居中裁剪，适应窗口保留原画。多档 HLS 上限通过 [LibVLC 自适应播放模块](https://github.com/videolan/vlc/blob/3.0.x/modules/demux/adaptive/PlaylistManager.cpp) 设置，单一清晰度的链接或本地文件保持原始清晰度。
 
+本地视频 2× 增强、系统媒体键、投屏、一起看、交给 mpv 和播放诊断见[进阶指南](ADVANCED.md)。
+
 ## 字幕与音轨
 
 核对导入清单时可逐集选择同名或带语言后缀的字幕，也可关闭自动匹配。播放器底部的字幕菜单可选音轨和内嵌字幕，或载入本地、公开 HTTPS 的 SRT、ASS、SSA、WebVTT 文本，单个文件最多 8 MiB。遇到乱码可指定编码后重新载入。

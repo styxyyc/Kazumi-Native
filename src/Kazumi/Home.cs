@@ -143,12 +143,14 @@ public partial class MainWindow
         double height = Math.Min(large ? 378 : 342, Math.Max(286, ActualHeight * .56));
         var hero = new Grid { Height = height, ClipToBounds = true };
         hero.SizeChanged += (_,_) => hero.Clip = new RectangleGeometry(new(0,0,hero.ActualWidth,hero.ActualHeight),27,27);
-        Backdrop(hero, s);
+        double inset = large ? 36 : 23;
+        double copyWidth = Math.Min(410, Interior * .56);
+        Backdrop(hero, s, (copyWidth + inset) / Interior);
         var hit = ButtonOf("", "查看详情", () => Open(entry));
         hit.Opacity = 0;
         hero.Children.Add(hit);
         var content = new StackPanel { HorizontalAlignment = HorizontalAlignment.Left,
-            VerticalAlignment = VerticalAlignment.Bottom, Width = Math.Min(410, Interior * .68) }.Gap(large ? 36 : 23,0,0,large ? 47 : 39);
+            VerticalAlignment = VerticalAlignment.Bottom, Width = copyWidth }.Gap(inset,0,0,large ? 47 : 39);
         var title = Text(s.Title, large ? 21 : 19, "#FFFFFF",true);
         title.FontWeight = FontWeights.Bold;
         var heading = ButtonOf(title, s.Title, () => Open(entry));
@@ -241,14 +243,18 @@ public partial class MainWindow
 
     private static string Clean(string text) => string.Concat(text.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
 
-    private void Backdrop(Grid box, Show show)
+    private void Backdrop(Grid box, Show show, double textEdge = 0)
     {
         box.Background = Fade(true, (0,"#17171F"), (1,"#3C3442"));
         var artPanel = new Border();
         box.Children.Add(artPanel);
         LoadCover(artPanel, show, true);
-        box.Children.Add(new Border { IsHitTestVisible = false, Background = Fade(true,
-            (0,"#BC08080B"), (.22,"#8909090C"), (.52,"#35090A0D"), (.85,"#05090A10"), (1,"#13090A10")) });
+        // Scale the dark section with the text column, even with the sidebar collapsed.
+        var shade = textEdge > 0
+            ? Fade(true, (0,"#B808080B"), (textEdge * .55,"#9E09090C"), (textEdge,"#81090A0D"),
+                (textEdge + (1 - textEdge) * .55,"#1F090A10"), (.97,"#05090A10"), (1,"#0E090A10"))
+            : Fade(true, (0,"#BC08080B"), (.22,"#8909090C"), (.52,"#35090A0D"), (.85,"#05090A10"), (1,"#13090A10"));
+        box.Children.Add(new Border { IsHitTestVisible = false, Background = shade });
         box.Children.Add(new Border { IsHitTestVisible = false, Background = Fade(false,
             (0,"#0D080910"), (.50,"#0A0D0E13"), (.74,"#47101114"), (1,"#ED030305")) });
     }

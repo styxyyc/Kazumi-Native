@@ -32,6 +32,17 @@ public sealed class ArtworkCache(string cacheRoot)
     private readonly Lock _memory = new();
     private readonly string _directory = Path.Combine(cacheRoot, "artwork");
     private long _used;
+    private long _nextTrim;
+
+    public void ClearMemory()
+    {
+        lock (_memory)
+        {
+            _images.Clear();
+            _lru.Clear();
+            _used = 0;
+        }
+    }
 
     public Task<BitmapSource?> GetAsync(string url, int width)
     {
@@ -74,11 +85,29 @@ public sealed class ArtworkCache(string cacheRoot)
             string path = Path.Combine(_directory, hash + ".img");
             if (ReadFile(path, key, cached: true) is { } cached) return cached;
 
-            var bytes = await Client.GetByteArrayAsync(uri).ConfigureAwait(false);
-            using var source = new MemoryStream(bytes, writable: false);
-            var image = Decode(source, key, bytes.Length);
-            if (image is not null) Save(path, bytes);
-            return image;
+            var mode = CatalogNetwork.Images;
+            var choices = CatalogNetwork.ArtCandidates(uri, mode);
+            foreach (var address in choices)
+            {
+                bool tryOrigin = mode == ImageRoute.Automatic && choices.Length == 2 && address == uri && choices[0] == uri;
+                try
+                {
+                    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(tryOrigin ? 3 : 15));
+                    using var request = new HttpRequestMessage(HttpMethod.Get, address);
+                    using var response = await CatalogNetwork.SendAsync(Client, request, PublicRequest.Artwork, deadline.Token).ConfigureAwait(false);
+                    response.EnsureSuccessStatusCode();
+                    var bytes = await response.Content.ReadAsByteArrayAsync(deadline.Token).ConfigureAwait(false);
+                    using var source = new MemoryStream(bytes, writable: false);
+                    if (Decode(source, key, bytes.Length) is not { } image) continue;
+                    Save(path, bytes);
+                    return image;
+                }
+                catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException or NotSupportedException or FormatException)
+                {
+                    if (tryOrigin) CatalogNetwork.PreferRelayTemporarily();
+                }
+            }
+            return null;
         }
         catch (Exception)
         {
@@ -161,9 +190,12 @@ public sealed class ArtworkCache(string cacheRoot)
                 }
                 finally { File.Delete(temp); }
 
+                // Avoid enumerating and sorting a large directory for every cover on the same shelf.
+                if (Environment.TickCount64 < _nextTrim) return;
+                _nextTrim = Environment.TickCount64 + 15_000;
                 long size = 0;
                 foreach (var file in dir.EnumerateFiles("*.img").OrderByDescending(f => f.LastWriteTimeUtc))
-                    if ((size += file.Length) > MaxDisk) file.Delete();
+                    if (CacheInventory.Managed(CacheArea.Artwork, file) && (size += file.Length) > MaxDisk) file.Delete();
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

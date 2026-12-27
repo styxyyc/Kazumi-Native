@@ -9,7 +9,8 @@ public partial class PlayerWindow
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Kazumi.Native");
     internal bool FromStart { get; set; }
     private CancellationTokenSource? lineLookup;
-    private bool pauseAfterSwitch, pausedIntent, bufferingStatus;
+    private bool AwayFromPlayer => RendererVisible || ExternalActive;
+    private bool pauseAfterSwitch, pausedIntent, bufferingStatus, openSharingOnReady;
     private long waitDeadline, extendUntil, waitBegan;
 
     private void MediaMenu(string heading, Action fill)
@@ -26,10 +27,29 @@ public partial class PlayerWindow
         if (entry.Show.Id != 0) Option("切换来源与线路…", false, ShowSources);
         Option("弹幕…", false, DanmakuMenu);
         Option($"画面与画质    {VideoSize()}", false, ImageMenu);
+        Option(SyncplayActive ? "一起看 · 已连接" : "共享与外部播放…", SyncplayActive, ShareMenu);
+    }
+
+    private void ShareMenu()
+    {
+        if (AwayFromPlayer) return;
+        if (Enhanced != null)
+        {
+            openSharingOnReady = RestoreOriginal("共享播放使用原画");
+            return;
+        }
+        if (SyncplayActive) { SyncplayMenu(); return; }
+        MediaMenu("共享与外部播放", () =>
+        {
+            AddSyncplayOption();
+            Option("DLNA 投屏…", false, ShowRenderer);
+            AddExternalOption();
+        });
     }
 
     private string VideoSize()
     {
+        if (Enhanced is { } scale) return $"{scale.Plan.OutputWidth} × {scale.Plan.OutputHeight}";
         uint w = 0, h = 0;
         if (ready && !stopped) player?.Size(0, ref w, ref h);
         return w > 0 && h > 0 ? $"{w} × {h}" : "";
@@ -37,6 +57,11 @@ public partial class PlayerWindow
 
     private void UpdateCrop()
     {
+        if (Enhanced is { } scale)
+        {
+            scale.View.Stretch = library.FillVideo ? System.Windows.Media.Stretch.UniformToFill : System.Windows.Media.Stretch.Uniform;
+            return;
+        }
         if (!closing && player != null && ready && !stopped)
             player.CropGeometry = PlaybackImage.Crop(library.FillVideo, Video.ActualWidth, Video.ActualHeight) ?? "";
     }
@@ -50,11 +75,15 @@ public partial class PlayerWindow
                 UpdateCrop();
                 save();
             });
+        if (chosen?.Source.Online == false && !Path.GetExtension(chosen.Playable).Equals(".m3u8", StringComparison.OrdinalIgnoreCase))
+            AddEnhancementOptions();
+        if (chosen?.Source.Online != true) return;
         Heading("自适应流画质上限");
         foreach (int height in PlaybackImage.Heights)
             Option(PlaybackImage.HeightLabel(height), library.MaxStreamHeight == height, () =>
             {
                 if (library.MaxStreamHeight == height) return;
+                if (SyncplayActive) { Notify("请先退出一起看，再切换清晰度"); return; }
                 library.MaxStreamHeight = height;
                 save();
                 if (ready && !stopped && chosen is { Source.Online: true } selected && player?.IsSeekable == true)

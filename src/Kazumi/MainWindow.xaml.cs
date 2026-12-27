@@ -46,6 +46,7 @@ public partial class MainWindow : Window
         dataRoot = root;
         storage = new LibraryStore(root);
         library = storage.Load();
+        CatalogNetwork.Configure(library.PublicProxy, library.Images);
         catalog = new Catalog(root);
         art = new ArtworkCache(root);
         demo = new Entry(new Show(0, "暮色湖畔", Image: Asset("Dusk.png"), Banner: Asset("Dusk.png"),
@@ -54,6 +55,7 @@ public partial class MainWindow : Window
         folded = library.SidebarCollapsed;
         SetAppearance(library.Theme, library.Accent);
         InitializeComponent();
+        AttachHorizontalWheel();
         SystemEvents.UserPreferenceChanged += ThemeChanged;
         Icon = new System.Windows.Media.Imaging.BitmapImage(new Uri(Asset("AppIcon.png")));
         Mark.Source = Icon;

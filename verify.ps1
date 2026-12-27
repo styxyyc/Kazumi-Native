@@ -2,7 +2,8 @@ param([switch]$Offline, [switch]$Online, [switch]$Package)
 $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
 try {
-    $restore = if ($Offline) { @('--no-restore') } else { @() }
+    [string[]]$restore = @()
+    if ($Offline) { $restore = @('--no-restore') }
     dotnet build Kazumi.slnx -c Release --nologo @restore
     if ($LASTEXITCODE) { throw 'Release build failed' }
     dotnet run --project tests/Kazumi.Tests --no-build -c Release
@@ -14,7 +15,7 @@ try {
         if ($LASTEXITCODE) { throw 'Online catalogue verification failed' }
     }
     if ($Package) {
-        & "$PSScriptRoot/publish.ps1"
+        & "$PSScriptRoot/publish.ps1" -NoRestore:$Offline
         $version = ([xml](Get-Content -Raw 'Directory.Build.props')).Project.PropertyGroup.Version
         $name = "Kazumi-$version-win-x64"
         $directory = (Resolve-Path -LiteralPath "out/$name").Path

@@ -110,6 +110,27 @@ public static class WebMediaResolver
                 ".mp4" or ".m4v" or ".mkv" or ".webm" or ".mov" or ".m3u8" or ".mpd");
     }
 
+    public static async Task ClearSessionAsync(string root)
+    {
+        string path = Path.GetFullPath(Path.Combine(root, "WebMedia"));
+        if (!Directory.Exists(path)) return;
+        if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) throw new IOException("不能清理链接。");
+        var environment = await CoreWebView2Environment.CreateAsync(userDataFolder: path);
+        var options = environment.CreateCoreWebView2ControllerOptions();
+        options.ProfileName = "KazumiMedia";
+        options.IsInPrivateModeEnabled = true;
+        using var host = new HwndSource(new HwndSourceParameters("Kazumi.ClearMedia") { WindowStyle = 0, Width = 16, Height = 16 });
+        var controller = await environment.CreateCoreWebView2ControllerAsync(host.Handle, options);
+        try
+        {
+            controller.IsVisible = false;
+            var profile = controller.CoreWebView2.Profile;
+            if (!profile.IsInPrivateModeEnabled) throw new InvalidDataException("未打开专用会话。");
+            await profile.ClearBrowsingDataAsync();
+        }
+        finally { controller.Close(); }
+    }
+
     private static async Task<string[]> InspectAsync(byte[] html, string root, CancellationToken ct)
     {
         var environment = await CoreWebView2Environment.CreateAsync(

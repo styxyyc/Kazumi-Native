@@ -18,8 +18,12 @@
 
 每版更新 README、版本记录和实测结果。以 Git 提交为版本边界，在 `windows` 分支同步。0.2.1 起发布独立 Windows 预发行 ZIP 和 SHA-256，使用 `windows-v` 标签。私有运行数据、下载目录、账号凭据和编译产物不入库。
 
+## 当前进度
+
+0.1.0 至 0.6.0 已按顺序完成 Windows 开发与本机测试。查看[逐项对照](STATUS.md)、[进阶功能](ADVANCED.md)与[验证范围](VERIFICATION.md)。后续优先实机互通、低功耗设备性能、Windows 11 与发布签名，保留独立 Windows 发行渠道。
+
 ## 工程决策
 
-- 首先面向本机 Windows 10 x64。用 .NET 10、[WPF](https://learn.microsoft.com/dotnet/desktop/wpf/overview/) 和 Windows 窗口合成，系统文件选择器、DPI 感知、拖放和键盘优先。WinUI 3 也适用，当前阶段自绘片架不依赖额外的 Windows App SDK，WPF 可直接接入已有视频控件。
+- 首先面向 Windows 10 1809 及以上的 x64 设备。用 .NET 10、[WPF](https://learn.microsoft.com/dotnet/desktop/wpf/overview/) 和 Windows 窗口合成，系统文件选择器、DPI 感知、拖放和键盘优先。WinUI 3 也适用，当前阶段自绘片架不依赖额外的 Windows App SDK，WPF 可直接接入已有视频控件。
 - 解码、音轨、字幕、HLS 交给 [LibVLC](https://docs.videolan.me/libvlcsharp/docs/getting_started.html)。C# 服务库独立于 UI，Rust 会增加构建、互操作和分发成本，等实测大规模索引或独立跨平台模块需要再决定。
-- 本地媒体只保存引用。将本地条目、公开元数据、来源和播放进度区分保存。首版用原子替换的 JSON 和上一版备份，大规模媒体库再用压力测试评估 SQLite。首版不接账号服务。
+- 本地媒体只保存引用。将本地条目、公开元数据、来源和播放进度区分保存。首版用原子替换的 JSON 和上一版备份，大规模媒体库再用压力测试评估 SQLite。0.5.0 开始提供可选账号与手动同步。

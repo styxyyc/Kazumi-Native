@@ -123,7 +123,13 @@ public partial class MainWindow
                     PlaybackImage.HeightLabel, v => Settings.MaxStreamHeight = v, "画质")),
                 Switch("画面铺满窗口", Settings.FillVideo, v => Settings.FillVideo = v));
             Note("按住右 Shift 临时加速。画质上限用于支持自适应的多档视频，下次打开视频生效。也可以在播放窗口中即时切换。");
-            Group("播放测试", Link("播放测试片", "暮色湖畔 · 40 秒", () =>
+            Group("Windows 媒体控制",
+                Switch("响应系统媒体键", Settings.SystemMediaControls, v => Settings.SystemMediaControls = v),
+                Switch("向系统显示片名和封面", Settings.ShowSystemMediaInfo, v => Settings.ShowSystemMediaInfo = v));
+            Note("隐私选项默认关闭。开启后系统媒体面板可能显示作品资料，个人作品仍使用通用标题。");
+            Group("播放测试",
+                Link("播放诊断", "自动检查三项", () => { Close(); main.RunPlaybackCheck(); }),
+                Link("播放测试片", "暮色湖畔 · 40 秒", () =>
             {
                 Close();
                 main.Play(main.demo);
@@ -187,6 +193,9 @@ public partial class MainWindow
                 main.Refresh();
             }));
             Note("番剧资料和播出时间表来自 Bangumi，部分横幅来自 AniList。关闭后仍可查看本地视频和观看记录。");
+            Group("连接与存储",
+                Link("代理与图片加速", Settings.PublicProxy?.Label ?? "默认连接", () => SelectPage(PreferencePage.Route)),
+                Link("管理缓存", "清理与重置", () => SelectPage(PreferencePage.Storage)));
             Group("剧集图片", Link("TMDB 分集剧照", "连接与设置", () =>
             {
                 Close();

@@ -148,6 +148,7 @@ public partial class PlayerWindow
     {
         HideMenu();
         if (fullscreen) ToggleFullscreen();
+        if (!mini && Enhanced != null) RestoreOriginal("迷你播放使用原画");
         if (!mini)
         {
             previousState = WindowState;

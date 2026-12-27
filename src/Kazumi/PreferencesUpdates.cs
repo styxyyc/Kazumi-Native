@@ -78,15 +78,29 @@ public partial class MainWindow
         updateMessage = "正在下载并核对 SHA-256…";
         receiveProgress = 0;
         RefreshPreferences();
+        bool reconnecting = false;
         var meter = new Progress<double>(value =>
         {
             if (ct.IsCancellationRequested || updateWork?.Token != ct) return;
+            if (reconnecting)
+            {
+                reconnecting = false;
+                updateMessage = "连接已恢复，正在下载并核对 SHA-256…";
+                RefreshPreferences();
+            }
             receiveProgress = Math.Clamp(value,0,1);
             preferences?.ShowProgress(receiveProgress);
         });
         try
         {
-            var path = await updates.DownloadAsync(next,folder,meter,ct);
+            var reconnect = new Progress<int>(attempt =>
+            {
+                if (ct.IsCancellationRequested || updateWork?.Token != ct) return;
+                reconnecting = true;
+                updateMessage = $"网络中断，正在重新连接 GitHub（{attempt}/3）。服务器支持时将继续下载。";
+                RefreshPreferences();
+            });
+            var path = await updates.DownloadAsync(next,folder,meter,ct,reconnect);
             ct.ThrowIfCancellationRequested();
             downloaded = (id,path);
             updateMessage = "下载已完成，发布摘要和校验文件均匹配。";

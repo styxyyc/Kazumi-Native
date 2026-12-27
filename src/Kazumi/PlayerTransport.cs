@@ -108,7 +108,7 @@ public partial class PlayerWindow
         overrideOutro = target >= Timing.Transition;
     }
 
-    private bool CanAdvance => library.AutoNext && !stopAfterCurrent && !sleepAtEnd &&
+    private bool CanAdvance => !SyncplayActive && library.AutoNext && !stopAfterCurrent && !sleepAtEnd &&
         entry.Show.Id != 0 && Next is { } next && (next.HasSource || sources.Automatic);
 
     private bool TransportTick(bool playing)
@@ -116,6 +116,7 @@ public partial class PlayerWindow
         if (sleepDeadline.HasValue && Now >= sleepDeadline.Value)
         {
             sleepDeadline = null;
+            LeaveSyncplay();
             if (playing) TogglePlay();
             EndBoost();
             SaveProgress();
@@ -164,6 +165,7 @@ public partial class PlayerWindow
 
     private void TransportRecovery()
     {
+        LeaveSyncplay();
         countdownCard.Visibility = Visibility.Collapsed;
         LockTransport(false);
         EndBoost();
@@ -221,7 +223,7 @@ public partial class PlayerWindow
             e.Handled = true;
             return true;
         }
-        if (e.Key == Key.RightShift && !e.IsRepeat && !boosting && player?.IsPlaying == true && BoostRate > speed)
+        if (!SyncplayActive && e.Key == Key.RightShift && !e.IsRepeat && !boosting && player?.IsPlaying == true && BoostRate > speed)
         {
             if (player.SetRate(BoostRate) == 0)
             {
@@ -282,6 +284,7 @@ public partial class PlayerWindow
 
     private void SpeedClick(object sender, RoutedEventArgs e)
     {
+        if (SyncplayActive) { SyncplayMenu(); return; }
         if (!ToggleMenu(sender)) return;
         EndBoost();
         Heading("播放速度 · 按住右 Shift 临时加速");
