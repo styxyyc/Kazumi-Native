@@ -20,6 +20,7 @@ public partial class PlayerWindow
     private void InitializeSeekPreview()
     {
         seekFrame = new Image { Stretch = Stretch.Uniform, Visibility = Visibility.Collapsed };
+        System.Windows.Automation.AutomationProperties.SetName(seekFrame, "进度预览画面");
         seekText = TransportText("", 13);
         seekText.HorizontalAlignment = HorizontalAlignment.Center;
         seekCard = new Border
@@ -82,7 +83,7 @@ public partial class PlayerWindow
             {
                 Dispatcher.InvokeAsync(() =>
                 {
-                    if (seekCancellation != cancel || !dragging || closing) return;
+                    if (seekCancellation != cancel || (!dragging && !TouchSeeking) || closing) return;
                     seekFrame.Source = image;
                     seekFrame.Visibility = Visibility.Visible;
                 });

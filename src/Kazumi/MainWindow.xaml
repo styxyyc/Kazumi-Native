@@ -55,7 +55,7 @@
      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
      <Grid Margin="0,0,0,15">
       <TextBlock x:Name="SheetTitle" VerticalAlignment="Center" FontSize="21" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,0,38,0"/>
-      <Button Width="32" Height="32" FontFamily="Segoe MDL2 Assets" Content="&#xE711;" ToolTip="关闭" HorizontalAlignment="Right" Click="CloseSheet"/>
+      <Button Width="32" Height="32" FontFamily="Segoe MDL2 Assets" Content="&#xE711;" AutomationProperties.Name="关闭弹窗" ToolTip="关闭" HorizontalAlignment="Right" Click="CloseSheet"/>
      </Grid>
      <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" x:Name="SheetScroll" HorizontalScrollBarVisibility="Disabled">
       <StackPanel x:Name="Dialog"/>

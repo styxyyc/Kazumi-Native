@@ -119,6 +119,11 @@ public partial class MainWindow
             DockPanel.SetDock(add,Dock.Right);
             bottom.Children.Add(add);
         }
+        var commands = Tool("keyboard", "快速命令", OpenCommands, small ? 34 : 30, 18, Amber);
+        commands.ToolTip = "快速命令    Ctrl + Shift + P";
+        System.Windows.Automation.AutomationProperties.SetAcceleratorKey(commands, "Ctrl+Shift+P");
+        DockPanel.SetDock(commands, small ? Dock.Top : Dock.Right);
+        bottom.Children.Add(commands);
         bottom.Children.Add(Item("setup", "设置", OpenPreferences, false, Amber));
         Utilities.Children.Add(bottom);
 
@@ -139,7 +144,7 @@ public partial class MainWindow
                 line.Children.Add(title);
             }
             var b = ButtonOf(line,label,action,active ? Selected : "#00000000");
-            b.Height = small ? 38 : shortWindow ? 29 : 32;
+            b.Height = small ? shortWindow ? (activePlayer == null ? 34 : 30) : 38 : shortWindow ? 29 : 32;
             b.HorizontalContentAlignment = small ? HorizontalAlignment.Center : HorizontalAlignment.Left;
             if (!small) b.Padding = new(10,0,0,0);
             else b.ToolTip = label;

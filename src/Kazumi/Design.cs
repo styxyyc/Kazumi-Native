@@ -108,6 +108,7 @@ internal static class Design
 
     private static readonly Dictionary<string, string> Icons = new()
     {
+        ["keyboard"] = "M4 5 H20 Q22 5 22 7 V17 Q22 19 20 19 H4 Q2 19 2 17 V7 Q2 5 4 5 Z M6 9 h.4 M10 9 h.4 M14 9 h.4 M18 9 h.4 M6 12 h.4 M10 12 h.4 M14 12 h.4 M18 12 h.4 M8 15 H16",
         ["shuffle"] = "M3 6 H5 C10 6 14 18 18 18 H21 M17 14 L21 18 17 22 M3 18 H5 C10 18 14 6 18 6 H21 M17 2 L21 6 17 10",
         ["down"] = "M5 9 L12 16 19 9", ["more"] = "M4 12 h1 M11.5 12 h1 M19 12 h1",
         ["tiles"] = "M3 3 H10 V10 H3 Z M14 3 H21 V10 H14 Z M3 14 H10 V21 H3 Z M14 14 H21 V21 H14 Z",

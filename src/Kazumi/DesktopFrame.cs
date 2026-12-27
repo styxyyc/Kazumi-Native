@@ -36,6 +36,7 @@ internal sealed class DesktopFrame
     {
         this.window = window;
         this.player = player;
+        DesktopPlacement.Attach(window);
         if (!Modern) return;
         var chrome = (WindowChrome)WindowChrome.GetWindowChrome(window).Clone();
         // With zero glass WPF applies a rectangular region, defeating DWM corners.

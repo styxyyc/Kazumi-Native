@@ -43,6 +43,22 @@ internal static class DesktopFrameSmoke
 
     internal static void Run(MainWindow main)
     {
+        int placements = 0;
+        foreach (uint dpi in new uint[] { 96, 120, 144, 192, 240 })
+        foreach (int x in new[] { -3840, 0, 1440 })
+        foreach (int y in new[] { -2160, 0, 300 })
+        foreach (int offset in new[] { -500, 0, 1320, 1950, 2500 })
+        {
+            var area = new DesktopPlacement.Bounds(x, y, 1920, 1032, dpi);
+            var outer = new DesktopPlacement.Bounds(x + offset, y + offset/2, 1420, 750, dpi);
+            var mini = outer.Mini(area);
+            if (mini.X < x || mini.Right > area.Right || mini.Y < y || mini.Bottom > area.Bottom ||
+                Math.Abs(mini.Width * 96d / dpi - 464) > 1 || Math.Abs(mini.Height * 96d / dpi - 261) > 1 ||
+                mini.Inside(area) != mini || outer.Inside(area).Inside(area) != outer.Inside(area))
+                throw new Exception("Mixed DPI placement");
+            ++placements;
+        }
+        Console.WriteLine($"Checked {placements} virtual monitor, scale and placement combinations.");
         if (!DesktopFrame.AllowMaterial(22621, true, true, false, false) ||
             DesktopFrame.AllowMaterial(22000, true, true, false, false) ||
             DesktopFrame.AllowMaterial(22631, false, true, false, false) ||

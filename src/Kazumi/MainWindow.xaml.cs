@@ -174,6 +174,13 @@ public partial class MainWindow : Window
     {
         if (e.Key == Key.Escape) { Back(); e.Handled = true; return; }
         if (Shade.IsVisible) return;
+        if (Keyboard.Modifiers == (ModifierKeys.Shift | ModifierKeys.Control) && e.Key == Key.P)
+        {
+            if (!e.IsRepeat) OpenCommands();
+            e.Handled = true;
+            return;
+        }
+        if (e.OriginalSource is TextBoxBase or PasswordBox && e.Key != Key.F5) return;
         if (Keyboard.Modifiers == (ModifierKeys.Shift | ModifierKeys.Control) && e.Key == Key.O) { PickFolder(null); e.Handled = true; }
         else if (Keyboard.Modifiers == ModifierKeys.Control)
         {

@@ -137,7 +137,8 @@
                 <Grid.Resources>
                     <Style TargetType="TextBlock"/>
                 </Grid.Resources>
-                <Border Background="Transparent" MouseLeftButtonDown="VideoClick" AutomationProperties.Name="视频画面"/>
+                <Border x:Name="VideoPad" Background="Transparent" MouseLeftButtonDown="VideoClick"
+                        Stylus.IsPressAndHoldEnabled="False" Stylus.IsFlicksEnabled="False" AutomationProperties.Name="视频画面"/>
                 <Grid x:Name="TopBar" VerticalAlignment="Top" Height="98">
                     <Border IsHitTestVisible="False">
                         <Border.Background>

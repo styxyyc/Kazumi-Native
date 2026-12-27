@@ -14,7 +14,7 @@ public partial class PlayerWindow
     private readonly List<PlaySource> blockedRoutes = [];
     internal bool IsRecovering => recoveryWork != null;
     private bool CanRecover => library.ProbeSources && !closing && !stopped && ready && onlineSlot != null &&
-        !pausedIntent && !dragging && Now >= seekUntil && Now >= extendUntil && !AwayFromPlayer &&
+        !pausedIntent && !dragging && !TouchSeeking && Now >= seekUntil && Now >= extendUntil && !AwayFromPlayer &&
         !SyncplayActive && player?.IsSeekable == true && position >= 0 && duration - position > 2200 &&
         chosen?.Source.Online == true && (episode.Sources.Count > 1 || chosen.Source.Rule != null || sources.Automatic);
 
@@ -38,7 +38,7 @@ public partial class PlayerWindow
     private void CheckOnlineRecovery(VLCState state)
     {
         if (player == null) return;
-        bool sampling = !dragging && Now >= seekUntil && !pausedIntent &&
+        bool sampling = !dragging && !TouchSeeking && Now >= seekUntil && !pausedIntent &&
             state is VLCState.Buffering or VLCState.Playing;
         if (!sampling || player.Time != position && player.Time >= 0) lastAdvance = Now;
         bool waiting = sampling && (state == VLCState.Buffering || Now - lastAdvance > 900);

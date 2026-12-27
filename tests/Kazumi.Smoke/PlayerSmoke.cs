@@ -105,9 +105,20 @@ internal static class PlayerSmoke
             Click(window.TracksButton);
             if (window.Options.Children.Count < 3) throw new Exception("Tracks menu");
             Click(window.TracksButton);
+            var normal = DesktopPlacement.Current(window);
             Click(window.MiniButton);
-            if (!window.Topmost) throw new Exception("PiP");
+            await Task.Delay(180);
+            var mini = DesktopPlacement.Current(window);
+            if (!window.Topmost || mini.Inside(DesktopPlacement.Work(mini)) != mini ||
+                Math.Abs(mini.Width * 96d / mini.Dpi - 464) > 1 || Math.Abs(mini.Height * 96d / mini.Dpi - 261) > 1)
+                throw new Exception($"PiP bounds {mini}");
             Click(window.MiniButton);
+            await Task.Delay(180);
+            var restored = DesktopPlacement.Current(window);
+            if (normal.Inside(DesktopPlacement.Work(normal)) != restored)
+                throw new Exception($"Restore bounds {normal} -> {mini} -> {restored}");
+            Console.WriteLine($"Physical bounds at {normal.Dpi} DPI {normal.Width}x{normal.Height} -> {mini.Width}x{mini.Height} -> {restored.Width}x{restored.Height}.");
+            await TouchSmoke.Run(window, library);
             Click(window.PlayButton);
             await Until(() => window.Video.MediaPlayer?.Time > after + 500, "resume");
             Console.WriteLine($"Player switches {before} -> {after} ms paused, crop, PiP, captions, danmaku and resume passed.");

@@ -133,6 +133,10 @@ public partial class MainWindow
                     PlaybackImage.HeightLabel, v => Settings.MaxStreamHeight = v, "画质")),
                 Switch("画面铺满窗口", Settings.FillVideo, v => Settings.FillVideo = v));
             Note("按住右 Shift 临时加速。画质上限用于支持自适应的多档视频，下次打开视频生效。也可以在播放窗口中即时切换。");
+            Group("触屏手势",
+                Switch("横向滑动调整进度", Settings.TouchSwipe, v => Settings.TouchSwipe = v),
+                Switch("长按画面临时加速", Settings.TouchHold, v => Settings.TouchHold = v));
+            Note("轻点显示或隐藏控制栏。双击左侧快退、右侧快进、中间暂停或继续。双指张开铺满窗口，捏合显示完整画面。");
             Group("Windows 媒体控制",
                 Switch("响应系统媒体键", Settings.SystemMediaControls, v => Settings.SystemMediaControls = v),
                 Switch("向系统显示片名和封面", Settings.ShowSystemMediaInfo, v => Settings.ShowSystemMediaInfo = v));

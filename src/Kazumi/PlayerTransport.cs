@@ -79,6 +79,7 @@ public partial class PlayerWindow
 
     private void ResetTransport()
     {
+        CancelTouch();
         EndBoost();
         transportStarted = false;
         if (!switching) stopAfterCurrent = sleepAtEnd = overrideOutro = false;
@@ -127,7 +128,7 @@ public partial class PlayerWindow
         }
         if (boosting && !playing) EndBoost();
         var timing = Timing;
-        bool advance = !dragging && CanAdvance && !overrideOutro && openMenu == null;
+        bool advance = !dragging && !TouchSeeking && CanAdvance && !overrideOutro && openMenu == null;
         if (advance && playing && timing.Transition < duration && position >= timing.Transition)
         {
             AdvanceFromPrompt();
@@ -174,7 +175,12 @@ public partial class PlayerWindow
 
     private void CloseTransport()
     {
-        if (Application.Current != null) Application.Current.Deactivated -= EndBoost;
+        CancelTouch();
+        if (Application.Current != null)
+        {
+            Application.Current.Deactivated -= EndBoost;
+            Application.Current.Deactivated -= CancelTouch;
+        }
         EndBoost();
         EndTransportPreview();
     }
@@ -182,6 +188,7 @@ public partial class PlayerWindow
     private void LockTransport(bool value)
     {
         if (transportLocked == value) return;
+        CancelTouch();
         transportLocked = value;
         unlockTransport.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
         if (value)
@@ -223,18 +230,22 @@ public partial class PlayerWindow
             e.Handled = true;
             return true;
         }
-        if (!SyncplayActive && e.Key == Key.RightShift && !e.IsRepeat && !boosting && player?.IsPlaying == true && BoostRate > speed)
+        if (e.Key == Key.RightShift && !e.IsRepeat && TryBoost())
         {
-            if (player.SetRate(BoostRate) == 0)
-            {
-                boosting = true;
-                SpeedButton.Content = $"{BoostRate:0.##}×";
-                Notify($"临时 {BoostRate:0.##}× · 松开恢复");
-            }
             e.Handled = true;
             return true;
         }
         return false;
+    }
+
+    private bool TryBoost()
+    {
+        if (SyncplayActive || boosting || player?.IsPlaying != true || BoostRate <= speed || player.SetRate(BoostRate) != 0)
+            return false;
+        boosting = true;
+        SpeedButton.Content = $"{BoostRate:0.##}×";
+        Notify($"临时 {BoostRate:0.##}× · 松开恢复");
+        return true;
     }
 
     private void ReleaseBoost(object sender, KeyEventArgs e)

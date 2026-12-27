@@ -60,6 +60,7 @@ public partial class PlayerWindow : Window
         UpdateVolume();
         timer.Tick += Tick;
         InitializeTransport();
+        InitializeTouch();
         Video.SizeChanged += (_, _) => UpdateCrop();
     }
 
@@ -68,7 +69,7 @@ public partial class PlayerWindow : Window
         StartSystemMedia();
         StateChanged += (_, _) =>
         {
-            if (WindowState == WindowState.Minimized) LeaveSyncplay();
+            if (WindowState == WindowState.Minimized) { CancelTouch(); LeaveSyncplay(); }
             bool max = WindowState == WindowState.Maximized;
             MaximizeButton.Content = max ? "\uE923" : "\uE922";
             MaximizeButton.ToolTip = max ? "还原" : "最大化";
@@ -274,7 +275,7 @@ public partial class PlayerWindow : Window
         }
         UpdateDanmaku();
         if (TransportTick(playing)) return;
-        if (playing && !dragging && openMenu == null && Now - lastInput > 2800 &&
+        if (playing && !dragging && contacts.Count == 0 && openMenu == null && Now - lastInput > 2800 &&
             !TopBar.IsMouseOver && !BottomBar.IsMouseOver)
         {
             ShowControls(false);
@@ -509,6 +510,7 @@ public partial class PlayerWindow : Window
 
     private bool ToggleMenu(object sender)
     {
+        CancelTouch();
         var previous = openMenu;
         HideMenu();
         if (previous == sender) return false;
@@ -585,6 +587,7 @@ public partial class PlayerWindow : Window
 
     private void VideoClick(object sender, MouseButtonEventArgs e)
     {
+        if (e.StylusDevice?.TabletDevice.Type == TabletDeviceType.Touch) { e.Handled = true; return; }
         Overlay.Focus();
         if (openMenu != null) { HideMenu(); playingBeforeClick = null; }
         else if (e.ClickCount == 2)
@@ -606,6 +609,7 @@ public partial class PlayerWindow : Window
 
     private void ToggleFullscreen()
     {
+        CancelTouch();
         HideMenu();
         if (mini) ToggleMini();
         if (!fullscreen)

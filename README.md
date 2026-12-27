@@ -2,8 +2,8 @@
   <img src="docs/screenshots/icon.png" width="86" alt="Kazumi 暖霞琥珀图标">
   <h1>Kazumi for Windows</h1>
   <p>在 Windows 上整理动画、匹配分集，接着上次的进度看。</p>
-  <p><strong>0.7.0 预览 · Windows 10 / 11 x64 · 简体中文</strong></p>
-  <p><a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v0.7.0/Kazumi-0.7.0-win-x64.zip"><strong>下载 Windows x64 便携 ZIP</strong></a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v0.7.0">校验值与版本说明</a></p>
+  <p><strong>0.7.1 预览 · Windows 10 / 11 x64 · 简体中文</strong></p>
+  <p><a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v0.7.1/Kazumi-0.7.1-win-x64.zip"><strong>下载 Windows x64 便携 ZIP</strong></a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v0.7.1">校验值与版本说明</a></p>
   <p><a href="https://github.com/styxyyc/Kazumi-Native/tree/main">iPhone 和 iPad</a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/tree/macos">Mac</a>　·　<a href="CHANGELOG.md">Windows 版本记录</a></p>
 </div>
 
@@ -14,13 +14,13 @@
 
 [首页与片库](docs/LIBRARY.md) · [播放指南](docs/PLAYER.md) · [画面增强、投屏与一起看](docs/ADVANCED.md) · [下载与同步](docs/SYNC.md) · [软件更新](docs/UPDATES.md) · [来源与隐私](docs/SOURCES.md) · [Windows 11 适配与跨端差异](docs/WINDOWS11.md) · [开发计划](docs/PLAN.md) · [76 项功能对照](docs/STATUS.md) · [验收记录](docs/VERIFICATION.md) · [许可](docs/NOTICE.md)
 
-## 0.7.0 新增内容
+## 0.7.1 新增内容
 
-- Windows 11 主窗和设置将最大化按钮交给系统识别，支持悬停唤出贴靠布局。拖动空白标题栏可移动窗口，右键打开系统菜单。弹窗打开时不会点到下面的最大化按钮。
-- Windows 11 由系统处理窗口外角。22H2 及以上可在「设置 → 通用」切换侧栏云母材质。内容区保留实色，系统关闭透明效果、高对比度或远程桌面时使用实色侧栏。
-- Windows 10 继续使用贴边直角侧栏。修复播放器最大化和还原后图标可能与窗口状态不一致的问题。
+- 按 Ctrl + Shift + P 或点击侧栏底部的键盘图标，按名称或快捷键查找常用命令。上下键选择，回车执行，Esc 关闭。
+- 触屏轻点显示或隐藏控制，双击左侧快退、右侧快进、中间暂停或继续。横滑松手后跳转，支持的本地视频会显示预览帧。长按加速，双指张开铺满，捏合恢复完整画面。长按和横滑可在「设置 → 播放」分别关闭。
+- 修复不同缩放的显示器之间切换时迷你窗口可能偏移的问题。恢复窗口时重新检查工作区，避免标题栏落在屏幕外。
 
-目前在 Windows 10 上完成窗口自动测试。Windows 11 的实际外观与贴靠菜单待真机复核，详见[适配记录](docs/WINDOWS11.md)。
+[查看快速命令](docs/screenshots/windows-commands.png) · [触屏操作](docs/PLAYER.md#触屏播放)
 
 ## 画面增强与共享播放
 
@@ -59,7 +59,7 @@
 
 ## 桌面操作
 
-Ctrl + O 选择视频，Ctrl + K / Ctrl + F 搜索，Ctrl + 1 至 4 切换主入口。Alt + 左方向键或鼠标侧键返回。Ctrl + Shift + O 选择目录，Ctrl + L 打开链接，Ctrl + B 折叠侧栏，Ctrl + H 进入观看历史，Ctrl + J 查看下载，Ctrl + 逗号进入设置。F5 刷新。播放中空格暂停，方向键跳转和调节音量，M 静音，PgUp / PgDn 切集，双击或 F 全屏，Esc 返回，P 迷你置顶，L 锁定，按住右 Shift 临时加速。音轨、字幕或倍速可在底部调整。
+Ctrl + Shift + P 打开快速命令，Ctrl + O 选择视频，Ctrl + K / Ctrl + F 搜索，Ctrl + 1 至 4 切换主入口。Alt + 左方向键或鼠标侧键返回。Ctrl + Shift + O 选择目录，Ctrl + L 打开链接，Ctrl + B 折叠侧栏，Ctrl + H 进入观看历史，Ctrl + J 查看下载，Ctrl + 逗号进入设置。F5 刷新。播放中空格暂停，方向键跳转和调节音量，M 静音，PgUp / PgDn 切集，双击或 F 全屏，Esc 返回，P 迷你置顶，L 锁定，按住右 Shift 临时加速。音轨、字幕或倍速可在底部调整。
 
 ## 数据与联网
 

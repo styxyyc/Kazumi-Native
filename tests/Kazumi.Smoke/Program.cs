@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Input;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Kazumi;
@@ -39,7 +40,7 @@ internal static class Program
                 if (app.Windows.Count != 1 || app.MainWindow != w) throw new Exception("Unexpected window outside isolated smoke");
                 if (args.Contains("--frame"))
                 {
-                    FrameChecks();
+                    await FrameChecks();
                     status = 0;
                     return;
                 }
@@ -143,6 +144,9 @@ internal static class Program
                     await Shot("compact",750);
                     w.Width = 760; w.Height = 520;
                     await Shot("minimum",400);
+                    var sidebarScroll = Tree(w.Sidebar).OfType<ScrollViewer>().Single();
+                    if (sidebarScroll.ScrollableHeight > 1 || Find("快速命令") == null || Find("管理片单") == null)
+                        throw new Exception($"Collapsed navigation overflow at minimum size: {sidebarScroll.ScrollableHeight}");
                 }
                 else
                 {
@@ -187,7 +191,7 @@ internal static class Program
                     var detached = store.Load().History.Single().Current!;
                     if (detached.HasSource || detached.Position != progress || !File.Exists(sample)) throw new Exception("Detach");
                     await Shot("offline",650);
-                    FrameChecks();
+                    await FrameChecks();
                 }
                 Click("设置");
                 ChooseSettings();
@@ -206,6 +210,12 @@ internal static class Program
                     Click("提高步长");
                     if (store.Load().SkipSeconds != 15) throw new Exception("Skip preference");
                     await Shot("playbackPrefs", 150);
+                    Click("长按画面临时加速");
+                    Click("横向滑动调整进度");
+                    var savedControls = store.Load();
+                    if (savedControls.TouchHold || savedControls.TouchSwipe) throw new Exception("Gesture preferences");
+                    Click("长按画面临时加速");
+                    Click("横向滑动调整进度");
                     Click("字幕与音轨");
                     Click("导入同名字幕");
                     if (store.Load().ImportSubtitles) throw new Exception("Subtitle preference");
@@ -302,9 +312,33 @@ internal static class Program
             for (int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++)
                 foreach (var child in Tree(VisualTreeHelper.GetChild(root,i))) yield return child;
         }
-        void FrameChecks()
+        async Task FrameChecks()
         {
             DesktopFrameSmoke.Run(w);
+            Click("快速命令");
+            await Shot("commands",120);
+            var filter = Field("搜索命令");
+            void CommandKey(Key key)
+            {
+                filter.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(filter), 0, key)
+                    { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+                w.UpdateLayout();
+            }
+            filter.Text = "none-matching";
+            CommandKey(Key.Return);
+            if (!w.Shade.IsVisible) throw new Exception("A missing command should never execute");
+            filter.Text = "Ctrl+H";
+            CommandKey(Key.Down);
+            CommandKey(Key.Return);
+            if (w.Shade.IsVisible || !Tree(w.ToolsLeft).OfType<TextBlock>().Any(t => t.Text == "观看历史"))
+                throw new Exception("Command shortcut search");
+            Click("快速命令");
+            w.UpdateLayout();
+            var search = Field("搜索命令");
+            search.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(search), 0, Key.Escape)
+                { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+            if (w.Shade.IsVisible || !w.Shell.IsEnabled) throw new Exception("Command cancel");
+            Console.WriteLine("Command filter, unmatched Enter, history action and Escape passed.");
             Click("设置");
             ChooseSettings();
             DesktopFrameSmoke.Settings(scope, Find("最大化"));

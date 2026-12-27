@@ -12,7 +12,7 @@ public partial class PlayerWindow
     private static readonly Brush MenuSelection = new SolidColorBrush(Color.FromArgb(44, 255, 255, 255));
     private bool mini;
     private bool controlsShown = true;
-    private Rect previousBounds;
+    private DesktopPlacement.Bounds previousBounds;
     private WindowState previousState;
     private bool previousTopmost;
     private Episode? Previous => entry.Items.FirstOrDefault(item => item.Number == episode.Number - 1);
@@ -146,23 +146,19 @@ public partial class PlayerWindow
     // transfer is needed when switching between a normal and a floating mini window.
     private void ToggleMini()
     {
+        CancelTouch();
         HideMenu();
         if (fullscreen) ToggleFullscreen();
         if (!mini && Enhanced != null) RestoreOriginal("迷你播放使用原画");
         if (!mini)
         {
             previousState = WindowState;
-            previousBounds = RestoreBounds;
             previousTopmost = Topmost;
-            var screenOrigin = PointToScreen(new Point(ActualWidth, ActualHeight));
-            var corner = PresentationSource.FromVisual(this)!.CompositionTarget.TransformFromDevice.Transform(screenOrigin);
             WindowState = WindowState.Normal;
+            previousBounds = DesktopPlacement.Current(this);
             MinWidth = 400;
             MinHeight = 225;
-            Width = 464;
-            Height = 261;
-            Left = corner.X - Width - 18;
-            Top = corner.Y - Height - 18;
+            DesktopPlacement.MakeMini(this, previousBounds);
             Topmost = true;
         }
         else
@@ -171,10 +167,7 @@ public partial class PlayerWindow
             WindowState = WindowState.Normal;
             MinWidth = 650;
             MinHeight = 366;
-            Width = previousBounds.Width;
-            Height = previousBounds.Height;
-            Left = previousBounds.Left;
-            Top = previousBounds.Top;
+            DesktopPlacement.Restore(this, previousBounds);
             WindowState = previousState;
         }
         mini = !mini;
