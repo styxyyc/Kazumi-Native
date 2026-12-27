@@ -39,6 +39,11 @@ class MainActivity : ComponentActivity() {
             session.detail = it.getString("show")?.let { json -> Show.read(JSONObject(json)) }
             session.selected = it.getInt("episode",1)
         }
+        if(savedInstanceState==null && intent.action==android.content.Intent.ACTION_SEND && intent.type?.startsWith("video/")==true){
+            @Suppress("DEPRECATION")
+            val uri=runCatching {intent.getParcelableExtra<android.net.Uri>(android.content.Intent.EXTRA_STREAM)}.getOrNull()
+            if(uri?.scheme=="content" && !uri.authority.isNullOrBlank()) session.privateShow(uri)
+        }
         setContent {
             MaterialTheme(colorScheme = lightColorScheme(
                 background = Color.White, surface = Color.White, primary = Teal,
@@ -88,6 +93,13 @@ class Session(val catalog: Catalog, val library: Library) {
     var dayError by mutableStateOf(false)
     var searchError by mutableStateOf(false)
 
+    var incoming by mutableStateOf<android.net.Uri?>(null)
+    fun privateShow(uri:android.net.Uri?=null){
+        val id=(library.shows.minOfOrNull {it.id} ?: 0).coerceAtMost(0)-1
+        incoming=uri
+        detail=Show(id,"私人作品","","",0,"","","")
+        edit(1)
+    }
     fun open(show: Show, play: Boolean = false) {
         detail = show
         selected = library.latest(show.id)?.episode ?: library.bound(show.id).firstOrNull() ?: 1

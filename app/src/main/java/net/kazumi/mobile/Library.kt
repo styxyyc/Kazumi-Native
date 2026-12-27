@@ -127,6 +127,10 @@ class Library(context: Context) {
         .mapNotNull { it.substringAfterLast(':').toIntOrNull() }.sorted()
     fun history() = shows.mapNotNull { s -> latest(s.id)?.let { s to it } }.sortedByDescending { it.second.updated }
 
+    fun updatePrivate(show:Show) {
+        require(show.id<0 && shows.any { it.id==show.id })
+        remember(show)
+    }
     private fun remember(show: Show) {
         if (shows.firstOrNull { it.id == show.id } == show) return
         prefs.edit().putString("show:" + show.id,show.json().toString()).apply()
@@ -160,7 +164,7 @@ class Library(context: Context) {
         val retained = resolver.persistedUriPermissions.map { it.uri.toString() }.toSet()
         val acquired = mutableListOf<String>()
         try {
-            changes.values.filterNotNull().map { it.uri }.distinct()
+            changes.values.filterNotNull().map { grantKey(it.uri) }.distinct()
                 .filter { it.startsWith("content:") && it !in retained }.forEach {
                     resolver.takePersistableUriPermission(Uri.parse(it),Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     acquired.add(it)
@@ -182,8 +186,9 @@ class Library(context: Context) {
             val (_,i,n)=it.split(":")
             all(i.toInt(),n.toInt()).map {src -> src.uri}
         }.toSet()
+        val permissions=inUse.map(::grantKey).toSet()
         (old-inUse).forEach {
-            if (it.startsWith("content:")) release(it)
+            if (it.startsWith("content:") && grantKey(it) !in permissions) release(grantKey(it))
             if (it.startsWith("file:")) {
                 val file = File(requireNotNull(Uri.parse(it).path))
                 if (file.parentFile == media && file.name.startsWith("video-")) file.delete()

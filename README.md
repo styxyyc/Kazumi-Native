@@ -1,4 +1,6 @@
-# Kazumi Android 0.2.1
+# Kazumi Android 0.3.0
+
+[本地媒体导入与验收](docs/ACCEPTANCE-030.md)
 
 [连续观看功能和测试状态](docs/ACCEPTANCE-021.md)
 

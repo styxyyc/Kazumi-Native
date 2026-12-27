@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 @Composable
 fun DetailPage(s: Session, show: Show) {
@@ -29,11 +30,13 @@ fun DetailPage(s: Session, show: Show) {
     var loading by remember { mutableStateOf(true) }
     var expanded by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(id, refresh) {
+        if(id<0)return@LaunchedEffect
         try { s.detail = s.catalog.info(id) }
         catch(e: CancellationException) { throw e }
         catch(_: Exception) { /* A cached title still permits playback. */ }
     }
     LaunchedEffect(id, refresh) {
+        if(id<0){loading=false;return@LaunchedEffect}
         loading = true
         failed = false
         try {
@@ -90,6 +93,7 @@ fun DetailPage(s: Session, show: Show) {
                     Text("选源")
                 }
             }
+            if(id<0 && s.library.shows.any {it.id==id}) PrivateInfo(s,show)
             if (show.summary.isNotBlank()) {
                 Text(show.summary, Modifier.padding(horizontal=17.dp).clickable { expanded = !expanded },
                     maxLines=if(expanded) Int.MAX_VALUE else 3,overflow=TextOverflow.Ellipsis,fontSize=14.sp,lineHeight=21.sp)
@@ -104,7 +108,7 @@ fun DetailPage(s: Session, show: Show) {
                 Spacer(Modifier.weight(1f))
                 TextButton({s.edit(n)}) { Text("选择视频源") }
             }
-            if (show.count == 0 && published.isEmpty()) {
+            if (id>0 && show.count == 0 && published.isEmpty()) {
                 Text("集数待确认，可在选源时手动指定集号。",Modifier.padding(16.dp,4.dp),color=Muted,fontSize=13.sp)
             }
         }
@@ -144,4 +148,42 @@ fun About(close: () -> Unit) {
         TextButton({license=!license}) {Text(if(license)"返回" else "查看许可")}
     })
 }
-
+@Composable
+private fun PrivateInfo(s:Session,show:Show) {
+    var open by remember {mutableStateOf(false)}
+    TextButton({open=true},Modifier.padding(start=10.dp)){ Text("私人作品 · 编辑与匹配资料") }
+    if(!open)return
+    var word by remember {mutableStateOf(show.title)}
+    var result by remember {mutableStateOf(emptyList<Show>())}
+    var message by remember {mutableStateOf("搜索会发送关键词至 Bangumi。点选结果复制资料，保留本机身份和进度。")}
+    val scope=rememberCoroutineScope()
+    var busy by remember {mutableStateOf(false)}
+    fun applyInfo(work:Show){
+        s.library.updatePrivate(work)
+        s.detail=work
+        open=false
+    }
+    AlertDialog(onDismissRequest={open=false},title={Text("编辑私人作品")},text={
+        Column {
+            OutlinedTextField(word,{word=it.take(100);result=emptyList()},singleLine=true,enabled=!busy)
+            Text(message,fontSize=13.sp)
+            TextButton({
+                scope.launch {
+                    busy=true
+                    try{
+                        result=s.catalog.search(word.trim())
+                        message=if(result.isEmpty()) "未找到匹配" else "点选作品以复制资料"
+                    }catch(e:CancellationException){throw e}
+                    catch(_:Exception){message="无法搜索，仍可本机改名"}
+                    finally{busy=false}
+                }
+            },enabled=!busy && word.isNotBlank()){Text(if(busy)"搜索中…" else "搜索 Bangumi")}
+            LazyColumn(Modifier.heightIn(max=280.dp)){
+                items(result){ match ->
+                    TextButton({applyInfo(match.copy(id=show.id,count=show.count))}){Text(match.title+" · "+match.year)}
+                }
+            }
+        }
+    },confirmButton={TextButton({applyInfo(show.copy(title=word.trim()))},enabled=word.isNotBlank()){Text("仅改名")}},
+        dismissButton={TextButton({open=false}){Text("取消")}})
+}

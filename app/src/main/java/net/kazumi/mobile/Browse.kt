@@ -51,7 +51,7 @@ fun Notice(message: String, label: String = "重试", click: () -> Unit) {
 @Composable
 fun Artwork(show: Show, modifier: Modifier) {
     val palettes = listOf(0xFF216777,0xFF8D6256,0xFF545576,0xFF416957,0xFF995060)
-    val tone = Color(palettes[show.id % palettes.size])
+    val tone = Color(palettes[Math.floorMod(show.id,palettes.size)])
     Box(modifier.background(Brush.linearGradient(listOf(tone,Ink))),contentAlignment=Alignment.Center) {
         Text(show.title.take(1),color=Color.White.copy(alpha=.23f),fontSize=46.sp,fontWeight=FontWeight.Bold)
         if (show.image.isNotBlank()) AsyncImage(show.image,null,Modifier.matchParentSize(),contentScale=ContentScale.Crop)
@@ -148,6 +148,9 @@ fun Home(s: Session) {
             IconButton({ about=true }) { Icon(Icons.Default.Info,"关于与许可",tint=Teal) }
             IconButton({s.tab=3}) { Icon(Icons.Default.Search,"搜索番剧",tint=Teal) }
         } }
+        item { OutlinedButton({s.privateShow()},Modifier.fillMaxWidth().padding(horizontal=16.dp)){
+            Text("打开视频、文件夹或 HTTPS 直链")
+        } }
         item { Hero(s,featured,recent?.second) }
         if(ongoing.size>1) item {
             Column(Modifier.padding(horizontal=16.dp)){
@@ -203,14 +206,16 @@ private fun Grid(s: Session, shows: List<Show>) {
 @Composable
 fun Shelf(s: Session) {
     var local by rememberSaveable { mutableStateOf(false) }
+    var privateOnly by rememberSaveable {mutableStateOf(false)}
     val shows = s.library.shows.filter {
-        if(local) s.library.bound(it.id).isNotEmpty() else it.id.toString() in s.library.favorites
+        if(privateOnly) it.id<0 else if(local) s.library.bound(it.id).isNotEmpty() else it.id.toString() in s.library.favorites
     }
     Column {
         Heading("片库")
         Row(Modifier.padding(horizontal=16.dp),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-            FilterChip(!local,{local=false},{ Text("我的收藏") })
-            FilterChip(local,{local=true},{ Text("已配来源") })
+            FilterChip(!local && !privateOnly,{local=false;privateOnly=false},{ Text("我的收藏") })
+            FilterChip(local && !privateOnly,{local=true;privateOnly=false},{ Text("已配来源") })
+            FilterChip(privateOnly,{privateOnly=true},{Text("私人")})
         }
         if(shows.isEmpty()) Notice(if(local) "在详情页选择视频源后，作品就会出现在这里。" else "轻点作品旁的爱心，将它加入片库。","去搜索") {s.tab=3}
         else Grid(s,shows)
