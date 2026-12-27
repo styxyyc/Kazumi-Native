@@ -1,0 +1,113 @@
+import Foundation
+
+/// An episode number is trustworthy only when it occurs once. Unlabelled lists can use their
+/// natural order. Mixing the two interpretations between lookup and playback shifts the episode.
+struct EpisodeNumbering {
+    let numbers: [Int?]
+    let hasLabels: Bool
+    let uniqueLabels: [Int: Int]
+
+    init(_ episodes: [SourceEpisode]) {
+        numbers = episodes.map(\.number)
+        var seen: [Int: Int] = [:]
+        var repeated = Set<Int>()
+        for (index, number) in numbers.enumerated() {
+            guard let number else { continue }
+            if seen.updateValue(index, forKey: number) != nil { repeated.insert(number) }
+        }
+        hasLabels = !seen.isEmpty
+        for number in repeated { seen[number] = nil }
+        uniqueLabels = seen
+    }
+
+    func index(for number: Int) -> Int? {
+        if hasLabels { return uniqueLabels[number] }
+        guard number > 0, number <= numbers.count else { return nil }
+        return number - 1
+    }
+}
+
+/// Joins one catalog episode to a selection in a provider's response. The resulting numbering
+/// policy travels with the binding and is checked when the provider is queried again.
+public struct SourceLineup: Sendable {
+    public struct Entry: Sendable {
+        public let number: Int
+        public let source: SourceEpisode
+    }
+    public let binding: RuleBinding
+    public let episodes: [Entry]
+    public let initial: Int
+
+    public init(
+        roads: [SourceRoad], binding previous: RuleBinding, episode: Int, selecting explicit: Int? = nil
+    ) throws {
+        let mismatch = MediaError.message("没有找到可确认的第 \(episode) 集，请重新核对视频源的分集编号。")
+        guard (1...100_000).contains(episode), (-100_000...100_000).contains(previous.offset) else {
+            throw mismatch
+        }
+        var updated = previous
+        if let name = previous.roadName,
+            !roads.indices.contains(updated.road) || roads[updated.road].name != name
+        {
+            let positions = roads.indices.filter { roads[$0].name == name }
+            guard positions.count == 1, let found = positions.first else {
+                throw MediaError.message("上次的线路已经变更，请重新选择。")
+            }
+            updated.road = found
+        }
+        guard roads.indices.contains(updated.road) else {
+            throw MediaError.message("上次的线路已失效，请重新选择。")
+        }
+        let road = roads[updated.road]
+        guard !road.episodes.isEmpty, road.episodes.count <= 100_000 else { throw mismatch }
+        updated.roadName = road.name
+        let info = EpisodeNumbering(road.episodes)
+        var mapping: [Int: Int] = [:]
+        if let explicit {
+            guard road.episodes.indices.contains(explicit) else { throw mismatch }
+            updated.requiresExplicitNumbers = nil
+            if !info.hasLabels {
+                updated.numbering = .order
+                updated.offset = explicit + 1 - episode
+            } else if let number = info.numbers[explicit], info.uniqueLabels[number] == explicit {
+                updated.numbering = .labels
+                updated.offset = number - episode
+            } else {
+                updated.offset = 0
+                updated.numbering = .single(number: episode, index: explicit, title: road.episodes[explicit].name)
+            }
+        }
+
+        let mode = updated.numbering ?? (info.hasLabels ? .labels : .order)
+        switch mode {
+        case .labels:
+            guard info.hasLabels else { throw mismatch }
+            for (label, index) in info.uniqueLabels {
+                if updated.requiresExplicitNumbers == true, !road.episodes[index].explicitlyNumbered { continue }
+                mapping[label - updated.offset] = index
+            }
+        case .order:
+            guard !info.hasLabels else { throw mismatch }
+            for index in road.episodes.indices { mapping[index + 1 - updated.offset] = index }
+        case .single(let number, let index, let title):
+            // A special or ambiguous entry is associated with only the episode that was confirmed.
+            guard number == episode, road.episodes.indices.contains(index), road.episodes[index].name == title
+            else {
+                throw mismatch
+            }
+            if explicit == nil, road.episodes.lazy.filter({ $0.name == title }).prefix(2).count != 1 {
+                throw mismatch
+            }
+            mapping[episode] = index
+        }
+        updated.numbering = mode
+        let result = mapping.compactMap { number, index -> Entry? in
+            guard (1...100_000).contains(number) else { return nil }
+            return Entry(number: number, source: road.episodes[index])
+        }.sorted { $0.number < $1.number }
+        guard let start = result.firstIndex(where: { $0.number == episode }) else { throw mismatch }
+        episodes = result
+        initial = start
+        binding = updated
+    }
+}

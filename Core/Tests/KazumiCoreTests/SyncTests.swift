@@ -1,0 +1,138 @@
+import Foundation
+import Testing
+@testable import KazumiCore
+
+private let story = Show(id: 101, title: "星辰")
+private let companion = Show(id: 102, title: "日落")
+private let personal = Show(id: -100, title: "我的私人文件")
+private let provider = RuleBinding(ruleID: "abc", source: "private-link", title: "test", road: 1)
+
+@Test func manualResolutionPreservesDeviceOnlyData() throws {
+    var local = MediaLibrary()
+    local.groups = ["周末"]
+    local.edit(story) {
+        $0.shelf = .watching
+        $0.groups = ["周末"]
+        $0.favorite = true
+        $0.binding = provider
+        $0.record(.init(episode: 1, elapsed: 12, updated: Date(timeIntervalSince1970: 100)))
+        $0.record(.init(episode: 2, elapsed: 5, updated: Date(timeIntervalSince1970: 35)))
+    }
+    local.edit(personal) { $0.shelf = .paused }
+    local.search("private")
+    var server = MediaLibrary()
+    server.groups = ["放松"]
+    server.edit(story) {
+        $0.groups = ["放松"]
+        $0.shelf = .finished
+        $0.intro = 90
+        $0.record(.init(episode: 1, elapsed: 76, updated: Date(timeIntervalSince1970: 50)))
+        $0.record(.init(episode: 2, elapsed: 88, updated: Date(timeIntervalSince1970: 123)))
+    }
+    server.edit(companion) { $0.favorite = true }
+    let check = try LibraryComparison(local: local, incoming: server, catalogOnly: true)
+    #expect(check.conflicts.count == 1)
+    #expect(check.incomingOnly == 1)
+    #expect(check.localOnly == 0)
+    #expect(check.remoteProgress == 1)
+    #expect(check.localProgress == 1)
+    let a = try check.resolving(current: local, preferRemote: [])
+    #expect(a.entries[story.id]?.shelf == .watching)
+    #expect(a.entries[story.id]?.favorite == true)
+    #expect(a.entries[story.id]?.intro == 0)
+    let b = try check.resolving(current: local, preferRemote: [101])
+    #expect(b.entries[story.id]?.shelf == .finished)
+    #expect(b.entries[story.id]?.intro == 90)
+    for result in [a, b] {
+        #expect(result.entries[personal.id]?.shelf == .paused)
+        #expect(result.entries[companion.id]?.favorite == true)
+        #expect(result.entries[story.id]?.progress[1]?.elapsed == 12)
+        #expect(result.entries[story.id]?.progress[2]?.elapsed == 88)
+        #expect(result.entries[story.id]?.groups == ["周末", "放松"])
+        #expect(result.entries[story.id]?.binding == provider)
+        #expect(result.searches == ["private"])
+        let text = try String(decoding: result.export(catalogOnly: true), as: UTF8.self)
+        #expect(!text.contains("private"))
+        #expect(!text.contains(personal.title))
+    }
+    local.edit(story) { $0.shelf = .paused }
+    #expect(throws: MediaError.self) { try check.resolving(current: local, preferRemote: []) }
+}
+
+@Test func invalidIncomingChangesCannotPoisonMerge() throws {
+    var backup = MediaLibrary()
+    backup.groups = ["片单", "片单", " 片单 "]
+    backup.edit(story) { $0.groups = ["自动加入", "自动加入"] }
+    let normalized = try MediaLibrary.importBackup(backup.export())
+    #expect(normalized.groups == ["片单", "自动加入"])
+    #expect(normalized.entries[story.id]?.groups == ["自动加入"])
+    backup.edit(story) { $0.record(.init(episode: 1, elapsed: 15, updated: Date.distantFuture)) }
+    #expect(throws: MediaError.self) { try MediaLibrary.importBackup(backup.export()) }
+}
+
+private let temporaryPassword = UUID().uuidString
+private func example(_ path: String = "https://dav.example.org/path/a") throws -> WebDAVLogin {
+    try WebDAVLogin(directory: path, username: "user", password: temporaryPassword)
+}
+
+@Test func authenticatedWebDAVConditionalUpdates() async throws {
+    for wrong in [
+        "http://dav.test", SyntheticEndpoint.withUserInfo(), "https://dav.example.org/?token=abc", "file:///etc",
+        "https://dav.example.org/test.json",
+    ] {
+        #expect(throws: MediaError.self) { try example(wrong) }
+    }
+    let server = WebDAVStore(login: try example()) { request in
+        #expect(request.url?.absoluteString == "https://dav.example.org/path/a/Kazumi-Library-v1.json")
+        #expect(request.value(forHTTPHeaderField: "Authorization")?.hasPrefix("Basic ") == true)
+        #expect(request.value(forHTTPHeaderField: "Cache-Control") == "no-store")
+        if request.httpMethod == "PUT" {
+            #expect(request.value(forHTTPHeaderField: "If-Match") == "\"123-tag\"")
+            #expect(request.value(forHTTPHeaderField: "If-None-Match") == nil)
+            let content = String(decoding: request.httpBody ?? Data(), as: UTF8.self)
+            #expect(!content.contains("private"))
+            #expect(!content.contains(temporaryPassword))
+            #expect(!content.contains(personal.title))
+            return .init(code: 412, data: Data(), tag: nil)
+        }
+        return .init(code: 200, data: try MediaLibrary().export(), tag: "\"123-tag\"")
+    }
+    let previous = try await server.read()
+    #expect(previous.exists && previous.canWrite)
+    var library = MediaLibrary()
+    library.edit(personal) { $0.favorite = true }
+    library.edit(story) {
+        $0.binding = provider; $0.favorite = true
+    }
+    do {
+        try await server.write(library, replacing: previous)
+        Issue.record("412 应阻止覆盖")
+    } catch { #expect(error.localizedDescription.contains("另一台设备")) }
+}
+
+@Test func webDAVCannotBlindlyReplace() async throws {
+    let first = WebDAVStore(login: try example()) { request in
+        if request.httpMethod == "PUT" {
+            #expect(request.value(forHTTPHeaderField: "If-None-Match") == "*")
+            return .init(code: 201, data: Data(), tag: nil)
+        }
+        return .init(code: 404, data: Data(), tag: nil)
+    }
+    let empty = try await first.read()
+    #expect(!empty.exists && empty.canWrite)
+    try await first.write(MediaLibrary(), replacing: empty)
+    let other = WebDAVStore(login: try example("https://other.example.org/path")) { _ in
+        Issue.record("不应访问另一个服务器")
+        throw MediaError.unexpectedData
+    }
+    await #expect(throws: MediaError.self) { try await other.write(MediaLibrary(), replacing: empty) }
+    for tag in ["", "W/\"33\"", "*", "\"33\"\r\n"] {
+        let server = WebDAVStore(login: try example()) { req in
+            #expect(req.httpMethod == "GET")
+            return .init(code: 200, data: try MediaLibrary().export(), tag: tag)
+        }
+        let result = try await server.read()
+        #expect(result.exists && !result.canWrite)
+        await #expect(throws: MediaError.self) { try await server.write(MediaLibrary(), replacing: result) }
+    }
+}

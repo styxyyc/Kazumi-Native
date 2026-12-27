@@ -1,0 +1,466 @@
+import KazumiCore
+import SwiftUI
+
+struct SourceLookupProgress: View {
+    @Environment(AppModel.self) private var app
+    let lookup: PlaybackLookup
+    @State private var visible = false
+
+    var body: some View {
+        Color.black.opacity(visible ? 0.25 : 0)
+            .ignoresSafeArea()
+            .contentShape(Rectangle())
+            .overlay {
+                if visible {
+                    VStack(spacing: 14) {
+                        ProgressView("正在连接视频源")
+                        Text(lookup.status).font(.subheadline).foregroundStyle(.secondary)
+                            .lineLimit(2).multilineTextAlignment(.center)
+                        HStack(spacing: 16) {
+                            Button("取消", role: .cancel) { app.cancelLookup() }
+                                .accessibilityIdentifier("cancelLookup")
+                            Button("手动选源") { app.chooseSourceInstead() }
+                                .accessibilityIdentifier("chooseSourceInstead")
+                        }
+                        .buttonStyle(.glass)
+                    }
+                    .padding(26).frame(maxWidth: 340)
+                    .glassEffect(.regular, in: .rect(cornerRadius: 30))
+                    .padding()
+                    .accessibilityElement(children: .contain)
+                    .accessibilityAddTraits(.isModal)
+                }
+            }
+            .task(id: ObjectIdentifier(lookup)) {
+                // A fast lookup goes straight to the player without flashing a dialog.
+                visible = false
+                do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+                if !Task.isCancelled { visible = true }
+            }
+    }
+}
+
+struct SourcePicker: View {
+    let request: PlayRequest
+    let choose: (Playlist) -> Void
+    @Environment(AppModel.self) private var app
+    @State private var alias = ""
+    @State private var initialized = false
+    @State private var neededSetup = false
+    @State private var catalog = false
+    private var ruleList: [SourceRule] {
+        var available = app.ruleStore.enabled
+        if let id = app.library.entries[request.show.id]?.binding?.ruleID,
+            let index = available.firstIndex(where: { $0.id == id }), index > 0
+        {
+            let preferred = available.remove(at: index)
+            available.insert(preferred, at: 0)
+        }
+        return available
+    }
+    private var keyword: String { alias.nonEmpty ?? request.show.title }
+
+    var body: some View {
+        let available = ruleList
+        List {
+            Section {
+                HStack(spacing: 14) {
+                    if request.show.image != nil {
+                        Poster(show: request.show, badge: false).frame(width: 56)
+                    }
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(request.show.title).font(.headline).lineLimit(2)
+                        Text(request.episodeLabel(request.number) + "  " + request.title(request.number))
+                            .foregroundStyle(.secondary).font(.subheadline).lineLimit(2)
+                    }
+                }
+                if let description = request.explanation {
+                    Label(description, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(
+                        .secondary)
+                }
+                if neededSetup, !available.isEmpty, app.ruleStore.automaticMatching,
+                    app.sheet?.id == request.id.uuidString, request.show.id > 0,
+                    request.action == .play, keyword == request.show.title
+                {
+                    Button("自动匹配并播放" + request.episodeLabel(request.number), systemImage: "play.fill") {
+                        app.playAfterSetup(request)
+                    }.accessibilityIdentifier("playAfterSourceSetup")
+                }
+            }
+            if keyword == request.show.title {
+                let suggestions = request.suggestions.filter { available.contains($0.rule) }
+                if !suggestions.isEmpty {
+                    Section("请确认匹配的作品") {
+                        ForEach(suggestions) { item in
+                            NavigationLink {
+                                RoadPicker(rule: item.rule, hit: item.hit, request: request, choose: choose)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(item.hit.title).lineLimit(2)
+                                    Text(item.rule.name).font(.footnote).foregroundStyle(.secondary)
+                                }
+                            }.accessibilityIdentifier("confirmSource-\(item.rule.id)")
+                        }
+                    }
+                }
+            }
+            if let entry = app.library.entries[request.show.id] {
+                let file = entry.files[request.number].flatMap(LocalFiles.location)
+                if (file != nil && !request.download) || entry.links[request.number] != nil {
+                    Section("已关联") {
+                        if file != nil && !request.download {
+                            Button("播放本地视频", systemImage: "film") {
+                                if let queue = Playlist.local(entry, request: request, selected: .file) {
+                                    choose(queue)
+                                }
+                            }
+                        }
+                        if let url = entry.links[request.number] {
+                            Button(
+                                (request.download ? "从网址下载 · " : "播放网址 · ") + (url.host() ?? ""),
+                                systemImage: "link"
+                            ) {
+                                if let queue = Playlist.local(entry, request: request, selected: .link) {
+                                    choose(queue)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if !available.isEmpty {
+                Section {
+                    HStack(spacing: 8) {
+                        TextField(request.show.title, text: $alias)
+                            .autocorrectionDisabled()
+                            .preserveCase()
+                            .accessibilityLabel("用于匹配的片名")
+                        if keyword != request.show.title {
+                            Button {
+                                alias = request.show.title
+                            } label: {
+                                Image(systemName: "arrow.uturn.backward")
+                                    .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.borderless).accessibilityLabel("恢复默认片名")
+                        }
+                    }
+                    if let other = request.show.differentTitle, other != keyword {
+                        Button("使用原名 · " + other) { alias = other }.font(.subheadline)
+                    }
+                    if available.count > 1 {
+                        NavigationLink {
+                            RuleSearchPage(rules: available, keyword: keyword, request: request, choose: choose)
+                        } label: {
+                            Label("搜索全部 \(available.count) 个来源", systemImage: "rectangle.stack.badge.play")
+                        }
+                        .accessibilityIdentifier("searchAllSources")
+                    }
+                } header: {
+                    Text("匹配片名")
+                } footer: {
+                    Text("搜索时会将上面的片名发送到你选择的网站。也可以单独选择一个来源。")
+                }
+            }
+            if available.isEmpty {
+                Section {
+                    Button("从规则仓库添加", systemImage: "shippingbox") { catalog = true }
+                        .accessibilityIdentifier("browseSourceCatalog")
+                    NavigationLink {
+                        RuleManager()
+                    } label: {
+                        Label(
+                            app.ruleStore.rules.isEmpty ? "导入或创建规则" : "管理已停用的规则", systemImage: "slider.horizontal.3"
+                        )
+                    }.accessibilityIdentifier("manageSources")
+                } header: {
+                    Text("添加视频源")
+                } footer: {
+                    Text("Bangumi 提供番剧资料。请选择你有权使用的视频源，或打开自己的视频。")
+                }
+            }
+            Section {
+                NavigationLink {
+                    OpenMediaView(request: request, choose: choose)
+                } label: {
+                    Label(
+                        request.download ? "输入下载网址" : "选取文件或输入网址", systemImage: request.download ? "link" : "folder"
+                    )
+                }.accessibilityIdentifier("linkOwnMedia")
+            }
+            if !available.isEmpty {
+                Section("已启用的视频源") {
+                    ForEach(available) { rule in
+                        NavigationLink {
+                            RuleSearchPage(rules: [rule], keyword: keyword, request: request, choose: choose)
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(rule.name)
+                                    Text(rule.base.host() ?? "").font(.footnote).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                if app.library.entries[request.show.id]?.binding?.ruleID == rule.id {
+                                    Text("上次使用").font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .onAppear {
+            if !initialized {
+                neededSetup = available.isEmpty
+                alias = request.show.title
+                initialized = true
+            }
+        }
+        .navigationDestination(isPresented: $catalog) { RuleCatalogPage(returnToSource: true) }
+        .toolbar {
+            if !available.isEmpty {
+                ToolbarItem(placement: .appAction) {
+                    NavigationLink {
+                        RuleManager()
+                    } label: {
+                        Label("管理视频源", systemImage: "slider.horizontal.3")
+                    }.accessibilityIdentifier("manageSources")
+                }
+            }
+        }
+        .navigationTitle(request.download ? "选择下载来源" : "选择视频源")
+        .inlineTitle()
+    }
+}
+
+struct RuleSearchPage: View {
+    @Environment(AppModel.self) private var app
+    let rules: [SourceRule]
+    let request: PlayRequest?
+    let choose: ((Playlist) -> Void)?
+    @State private var input: String
+    @State private var search = SourceSearch()
+    @State private var expanded = false
+    @FocusState private var typing: Bool
+
+    init(
+        rules: [SourceRule], keyword: String = "", request: PlayRequest? = nil, choose: ((Playlist) -> Void)? = nil
+    ) {
+        self.rules = rules
+        self.request = request
+        self.choose = choose
+        _input = State(initialValue: keyword)
+    }
+
+    var body: some View {
+        List {
+            Section {
+                HStack {
+                    TextField("输入搜索词", text: $input)
+                        .submitLabel(.search).onSubmit { submit() }.autocorrectionDisabled()
+                        .focused($typing).accessibilityIdentifier("providerKeyword")
+                    Button("搜索") { submit() }
+                        .disabled(input.trimmed.isEmpty || (search.running && input.trimmed == search.query))
+                }
+            } footer: {
+                if request == nil { Text("测试会请求所选规则的搜索地址，选中结果后继续测试分集解析。") }
+            }
+            if !search.results.isEmpty {
+                if search.running || !search.pending.isEmpty || search.query != input.trimmed { progress }
+                ForEach(search.matches) { group in
+                    Section(group.provider.name) {
+                        ForEach(group.hits) { hit in
+                            NavigationLink {
+                                RoadPicker(rule: group.provider, hit: hit, request: request, choose: choose)
+                            } label: {
+                                Text(hit.title).lineLimit(3)
+                            }
+                        }
+                    }
+                }
+                if !search.missing.isEmpty {
+                    Section {
+                        if !search.running && !search.failed.isEmpty && search.results.count > 1 {
+                            Button("重试 \(search.failed.count) 个失败的来源", systemImage: "arrow.clockwise") {
+                                search.retry(transport: app.ruleTransport)
+                            }.accessibilityIdentifier("retrySourceSearch")
+                        }
+                        if search.matches.isEmpty && !search.running {
+                            failures
+                        } else {
+                            DisclosureGroup(isExpanded: $expanded) {
+                                failures
+                            } label: {
+                                Text("未匹配的来源 · \(search.missing.count)")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle(request == nil ? "测试规则" : "匹配作品")
+        .inlineTitle()
+        .scrollDismissesKeyboard(.interactively)
+        .onAppear { search.open(input, providers: rules, transport: app.ruleTransport) }
+        .onDisappear { search.cancel() }
+    }
+
+    @ViewBuilder private var progress: some View {
+        let count = search.results.count
+        let pending = search.pending.count
+        Section {
+            if search.running {
+                HStack {
+                    ProgressView(value: Double(count - pending), total: Double(count))
+                    Text("\(count - pending)/\(count)").monospacedDigit().foregroundStyle(.secondary)
+                    Button("停止") { search.cancel() }.buttonStyle(.borderless)
+                        .accessibilityIdentifier("cancelSourceSearch")
+                }.accessibilityElement(children: .contain)
+            } else if pending > 0 {
+                Button("继续搜索其余 \(pending) 个来源", systemImage: "play.circle") {
+                    search.resume(transport: app.ruleTransport)
+                }.accessibilityIdentifier("resumeSourceSearch")
+            }
+        } header: {
+            Text("搜索“\(search.query)”")
+        }
+    }
+
+    @ViewBuilder private var failures: some View {
+        ForEach(search.missing) { item in
+            HStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(item.provider.name)
+                    Text(item.issue ?? "未找到匹配条目，请尝试其他片名。")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+                if item.issue != nil {
+                    Spacer(minLength: 0)
+                    Button("重试") { search.retry(only: item.id, transport: app.ruleTransport) }
+                        .buttonStyle(.borderless).disabled(search.running)
+                        .accessibilityLabel("重试" + item.provider.name)
+                        .accessibilityIdentifier("retryProvider-\(item.id)")
+                }
+            }
+        }
+    }
+
+    private func submit() {
+        guard let text = input.nonEmpty else { return }
+        typing = false
+        expanded = false
+        search.search(text, providers: rules, transport: app.ruleTransport)
+    }
+}
+
+private struct RoadPicker: View {
+    @Environment(AppModel.self) private var app
+    let rule: SourceRule
+    let hit: RuleHit
+    let request: PlayRequest?
+    let choose: ((Playlist) -> Void)?
+    @State private var roads: [SourceRoad] = []
+    @State private var selection = 0
+    @State private var loading = true
+    @State private var issue: String?
+    @State private var failure: String?
+    @State private var revision = 0
+
+    var body: some View {
+        Group {
+            if let failure {
+                LoadProblem(message: failure) { revision += 1 }
+            } else if loading {
+                ProgressView("正在读取线路")
+            } else if roads.indices.contains(selection) {
+                let road = roads[selection]
+                let suggested = request.flatMap { road.index(for: $0.number) }
+                List {
+                    Section {
+                        Picker("播放线路", selection: $selection) {
+                            ForEach(roads.indices, id: \.self) { i in
+                                Text(roads[i].name + " · \(roads[i].episodes.count) 项").tag(i)
+                            }
+                        }.accessibilityIdentifier("sourceRoad")
+                        if let request {
+                            if let index = suggested {
+                                Button(
+                                    request.action == .chooseDownloads
+                                        ? "选择下载集数" : (request.download ? "下载" : "播放") + request.episodeLabel(request.number),
+                                    systemImage: request.download ? "arrow.down.circle" : "play.fill"
+                                ) { play(index, request) }
+                                .accessibilityIdentifier("playMatchedEpisode")
+                                if request.action != .chooseDownloads, road.episodes.count > 1 {
+                                    NavigationLink {
+                                        if let queue = try? matched(index, request) {
+                                            DownloadSelection(queue: queue)
+                                        } else {
+                                            ContentUnavailableView(
+                                                "无法确认集号", systemImage: "exclamationmark.triangle",
+                                                description: Text("请返回选择其他线路，或手动确认本集。"))
+                                        }
+                                    } label: {
+                                        Label("选集下载", systemImage: "arrow.down.circle")
+                                    }
+                                    .accessibilityIdentifier("downloadFromSource")
+                                }
+                            } else {
+                                Label("没有找到唯一的\(request.episodeLabel(request.number))，请在下面手动选择。", systemImage: "info.circle")
+                                    .font(.subheadline)
+                            }
+                            Text(
+                                request.download
+                                    ? "请核对分集。仅下载你有权保存的视频，下载进度在媒体库中查看。"
+                                    : "选择的条目会关联到《\(request.show.title)》\(request.episodeLabel(request.number))。可辨认的后续集数自动对应，重复集号和特别篇需单独确认。"
+                            )
+                            .font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                    Section("来源条目 · \(road.episodes.count) 项") {
+                        ForEach(road.episodes.indices, id: \.self) { idx in
+                            let ep = road.episodes[idx]
+                            if let request {
+                                Button {
+                                    play(idx, request)
+                                } label: {
+                                    HStack {
+                                        Text(ep.name).foregroundStyle(.primary)
+                                        Spacer()
+                                        if suggested == idx {
+                                            Image(
+                                                systemName: request.download
+                                                    ? "arrow.down.circle.fill" : "play.circle.fill"
+                                            ).font(.title2)
+                                        }
+                                    }.contentShape(Rectangle())
+                                }.accessibilityIdentifier("sourceEpisode-\(idx)")
+                            } else {
+                                LabeledContent(ep.name, value: ep.url.host() ?? "未识别地址")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle(hit.title)
+        .inlineTitle()
+        .task(id: revision) {
+            if !roads.isEmpty { return }
+            loading = true; failure = nil
+            do { roads = try await rule.roads(source: hit.source, using: app.ruleTransport) } catch {
+                if !Task.isCancelled { failure = readableError(error) }
+            }
+            loading = false
+        }
+        .statusMessage($issue)
+    }
+
+    private func matched(_ index: Int, _ request: PlayRequest) throws -> Playlist {
+        let binding = RuleBinding(ruleID: rule.id, source: hit.source, title: hit.title, road: selection)
+        return try Playlist.provider(request, rule: rule, match: binding, roads: roads, chooseIndex: index)
+    }
+
+    private func play(_ index: Int, _ request: PlayRequest) {
+        do { choose?(try matched(index, request)) } catch { issue = readableError(error) }
+    }
+}

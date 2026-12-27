@@ -1,0 +1,42 @@
+import Foundation
+
+/// Conservative matching for public catalog playback. The manual picker can
+/// still confirm an alias, an offset, a special or a list without labels.
+public enum AutomaticSourceMatch {
+    public static func ordered(_ enabled: [SourceRule], lastSuccessful: String?) -> [SourceRule] {
+        var rules = enabled.unique()
+        if let index = rules.firstIndex(where: { $0.id == lastSuccessful }), index > 0 {
+            let preferred = rules.remove(at: index)
+            rules.insert(preferred, at: 0)
+        }
+        return rules
+    }
+
+    public static func uniqueHit(for show: Show, in hits: [RuleHit]) -> RuleHit? {
+        guard show.id > 0 else { return nil }
+        func key(_ value: String) -> String {
+            value.folding(options: [.caseInsensitive, .widthInsensitive], locale: nil)
+                .filter { !$0.isWhitespace }
+        }
+        let names = Set([show.title, show.original].map(key)).subtracting([""])
+        let exact = hits.filter { names.contains(key($0.title)) }.unique()
+        return exact.count == 1 ? exact.first : nil
+    }
+
+    public static func binding(
+        ruleID: String, hit: RuleHit, roads: [SourceRoad], episode: Int
+    ) -> RuleBinding? {
+        guard (1...100_000).contains(episode) else { return nil }
+        for (index, road) in roads.enumerated() {
+            let numbering = EpisodeNumbering(road.episodes)
+            guard let position = numbering.uniqueLabels[episode],
+                road.episodes[position].explicitlyNumbered
+            else { continue }
+            var binding = RuleBinding(ruleID: ruleID, source: hit.source, title: hit.title, road: index)
+            binding.numbering = .labels
+            binding.requiresExplicitNumbers = true
+            return binding
+        }
+        return nil
+    }
+}

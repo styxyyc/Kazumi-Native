@@ -1,0 +1,416 @@
+import KazumiCore
+import SwiftUI
+
+struct LibraryView: View {
+    @Environment(AppModel.self) private var app
+    #if os(macOS)
+    @Environment(MacWorkspace.self) private var workspace
+    #endif
+    @Environment(\.wideLayout) private var wideLayout
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var filter = "全部"
+    @State private var newGroup = ""
+    @State private var creating = false
+    @State private var removing: String?
+    @State private var nameSort = false
+
+    var body: some View {
+        let inset: CGFloat = wideLayout ? 28 : 20
+        let items = app.library.collected
+        let personal = app.library.entries.values.filter {
+            $0.show.isPersonal && (!$0.files.isEmpty || !$0.links.isEmpty)
+        }
+        .sorted { $0.updated > $1.updated }.map(\.show)
+        let filtered = items.filter { item in
+            filter == "全部" || filter == item.shelf?.title || (filter == "喜爱" && item.favorite)
+        }
+        let visible =
+            nameSort
+            ? filtered.sorted { $0.show.title.localizedStandardCompare($1.show.title) == .orderedAscending }
+            : filtered
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 24) {
+                let shortcuts =
+                    typeSize.isAccessibilitySize && !wideLayout
+                    ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
+                shortcuts {
+                    shortcut(
+                        "观看历史", symbol: "clock.arrow.circlepath", count: app.library.history.count,
+                        destination: .history)
+                    shortcut(
+                        "本地媒体", symbol: "arrow.down.circle",
+                        count: app.library.entries.values.filter { !$0.files.isEmpty || !$0.links.isEmpty }.count,
+                        destination: .storage)
+                }
+                #if os(macOS)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                #else
+                .frame(maxWidth: wideLayout ? 650 : .infinity, alignment: .leading)
+                #endif
+                    .padding(.horizontal, inset)
+                if !app.downloads.jobs.isEmpty {
+                    NavigationLink(value: Destination.storage) {
+                        Label("下载任务 · \(app.downloads.jobs.count)", systemImage: "arrow.down.circle")
+                            .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                    }.padding(.horizontal, inset)
+                }
+                if !personal.isEmpty {
+                    PosterShelf(
+                        title: "我的视频", shows: personal,
+                        width: typeSize.isAccessibilitySize ? 230 : wideLayout ? 157 : 127, inset: inset)
+                }
+                if !app.library.groups.isEmpty {
+                    VStack(alignment: .leading, spacing: 14) {
+                        SectionHeading(title: "我的片单").padding(.horizontal, inset)
+                        ScrollView(.horizontal) {
+                            LazyHStack(spacing: 12) {
+                                ForEach(app.library.groups, id: \.self) { group in
+                                    let list = items.filter { $0.groups.contains(group) }
+                                    NavigationLink(value: Destination.group(group)) {
+                                        HStack(spacing: 13) {
+                                            if let cover = list.first {
+                                                Poster(show: cover.show, badge: false).frame(width: 43)
+                                            } else {
+                                                Image(systemName: "rectangle.stack").font(.title2).foregroundStyle(
+                                                    .tint
+                                                ).frame(width: 43, height: 61)
+                                            }
+                                            VStack(alignment: .leading, spacing: 7) {
+                                                Text(group).font(.headline).lineLimit(1)
+                                                Text("\(list.count) 部").font(.caption).foregroundStyle(.secondary)
+                                            }
+                                            Spacer()
+                                        }.padding(12).frame(width: 206).background(
+                                            Color.tileBackground, in: .rect(cornerRadius: 19))
+                                    }
+                                    .buttonStyle(.plain)
+                                    .contextMenu {
+                                        Button("删除片单", systemImage: "trash", role: .destructive) {
+                                            removing = group
+                                        }
+                                    }
+                                }
+                            }
+                        }.scrollIndicators(.hidden).contentMargins(.horizontal, inset, for: .scrollContent)
+                        #if os(macOS)
+                        .macPaging(step: 218, inset: inset, label: "片单")
+                        #endif
+                    }
+                }
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text("我的追番").font(.title3.bold())
+                        Spacer()
+                        Menu {
+                            Picker("排序", selection: $nameSort) {
+                                Text("最近更新").tag(false)
+                                Text("名称").tag(true)
+                            }
+                            Button("新建片单", systemImage: "folder.badge.plus") { creating = true }
+                        } label: {
+                            Image(systemName: "ellipsis.circle").font(.title3).dynamicTypeSize(
+                                ...DynamicTypeSize.accessibility2
+                            )
+                            .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                        }
+                        #if os(macOS)
+                        .menuStyle(.button).buttonStyle(MacMenuTarget()).menuIndicator(.hidden).fixedSize()
+                        #endif
+                        .accessibilityLabel("片单与排序").accessibilityIdentifier("libraryOptions")
+                    }.padding(.horizontal, inset)
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 8) {
+                            ForEach(["全部", "喜爱"] + Shelf.allCases.map(\.title), id: \.self) { value in
+                                Button {
+                                    filter = value
+                                } label: {
+                                    Text(value).font(.subheadline.weight(.semibold))
+                                        .padding(.horizontal, 16).padding(.vertical, 7).frame(minHeight: 36)
+                                        .foregroundStyle(
+                                            value == filter ? Color.pageBackground : .primary
+                                        )
+                                        .background(
+                                            value == filter
+                                                ? Color.primary : Color.tileBackground,
+                                            in: Capsule()
+                                        )
+                                        .frame(minHeight: 44).contentShape(Rectangle())
+                                }.buttonStyle(.plain).accessibilityAddTraits(value == filter ? .isSelected : [])
+                            }
+                        }
+                    }.scrollIndicators(.hidden).contentMargins(.horizontal, inset, for: .scrollContent)
+                }
+                if visible.isEmpty {
+                    ContentUnavailableView {
+                        Label(items.isEmpty ? "还没有收藏的番剧" : "没有符合条件的番剧", systemImage: "bookmark")
+                    } description: {
+                        #if os(macOS)
+                        Text(items.isEmpty ? "点按海报上的加号加入想看，或右键点按海报加入片单。" : "换一个追番状态看看。")
+                        #else
+                        Text(items.isEmpty ? "轻点作品上的加号加入想看，或长按海报添加到片单。" : "换一个追番状态看看。")
+                        #endif
+                    } actions: {
+                        if items.isEmpty {
+                            Button("浏览番剧") { app.tab = .home }.buttonStyle(.borderedProminent)
+                            #if os(macOS)
+                            Button("打开视频") { workspace.choosingFiles = true }.disabled(!workspace.canOpen)
+                            #else
+                            Button("打开视频") { app.sheet = .open }
+                            #endif
+                        } else {
+                            Button("查看全部") { filter = "全部" }
+                        }
+                    }
+                    #if os(macOS)
+                    .frame(maxWidth: .infinity)
+                    #endif
+                    .padding(.top, 30)
+                } else {
+                    PosterWall(shows: visible.map(\.show)) { show in
+                        let e = app.library.entries[show.id]
+                        return e?.latest.map { $0.completed ? "已看第 \($0.episode) 集" : "看到第 \($0.episode) 集" } ?? e?
+                            .shelf?.title ?? "已收藏"
+                    }
+                }
+            }.padding(.top, 8).padding(.bottom, 30)
+        }
+        .navigationTitle("媒体库")
+        #if os(iOS)
+        .toolbar { AppToolbar() }
+        #endif
+        .alert("新建片单", isPresented: $creating) {
+            TextField("片单名称", text: $newGroup)
+            Button("取消", role: .cancel) { newGroup = "" }
+            Button("创建") {
+                let name = newGroup.trimmed
+                if !name.isEmpty, !app.library.groups.contains(name) {
+                    app.library.groups.append(name); app.persist()
+                }
+                newGroup = ""
+            }.disabled(
+                newGroup.trimmed.isEmpty || newGroup.count > 50 || app.library.groups.contains(newGroup.trimmed))
+        } message: {
+            #if os(macOS)
+            Text("右键点按海报，选择“加入片单”。")
+            #else
+            Text("长按海报可将作品放入片单。")
+            #endif
+        }
+        .confirmationDialog(
+            "删除片单？作品的追番状态与历史会保留。",
+            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button("删除", role: .destructive) {
+                if let removing { app.library.removeGroup(removing); app.persist() }
+            }
+        }
+    }
+
+    private func shortcut(_ title: String, symbol: String, count: Int, destination: Destination) -> some View {
+        NavigationLink(value: destination) {
+            if typeSize.isAccessibilitySize && !wideLayout {
+                HStack(spacing: 10) {
+                    Image(systemName: symbol).font(.title3).dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                        .foregroundStyle(.tint)
+                    Text(title).font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 4)
+                    Text(String(count)).font(.caption.bold().monospacedDigit()).foregroundStyle(.secondary)
+                        .lineLimit(1).minimumScaleFactor(0.75)
+                }
+                .padding(17).background(Color.tileBackground, in: .rect(cornerRadius: 21))
+            } else {
+                VStack(alignment: .leading, spacing: 17) {
+                    HStack {
+                        Image(systemName: symbol).font(.title2.weight(.medium)).foregroundStyle(.tint)
+                        Spacer()
+                        Text(String(count)).font(.headline.monospacedDigit()).foregroundStyle(.secondary)
+                    }
+                    HStack {
+                        Text(title).font(.subheadline.weight(.semibold))
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
+                    }
+                }.padding(17).background(Color.tileBackground, in: .rect(cornerRadius: 21))
+            }
+        }.buttonStyle(.plain).accessibilityIdentifier(destination == .history ? "history" : "storage")
+    }
+}
+
+struct HistoryView: View {
+    @Environment(AppModel.self) private var app
+    @State private var clearing = false
+    var body: some View {
+        List {
+            ForEach(app.library.history) { entry in
+                if let recent = entry.latest {
+                    HStack(spacing: 14) {
+                        NavigationLink(value: Destination.show(entry.show)) {
+                            Poster(show: entry.show, badge: false).frame(width: 65)
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(entry.show.title).font(.headline).lineLimit(2)
+                                Text(
+                                    "第 \(recent.episode) 集 · "
+                                        + (recent.completed ? "已看完" : MediaTime.string(recent.elapsed))
+                                )
+                                .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                                Text(recent.updated, style: .relative).font(.caption).foregroundStyle(.tertiary)
+                            }
+                        }.accessibilityIdentifier("historyDetails-\(entry.id)")
+                        Button {
+                            app.play(entry.show)
+                        } label: {
+                            Image(systemName: "play.circle.fill").font(.title).frame(width: 44, height: 44)
+                        }.buttonStyle(.borderless).accessibilityLabel("继续观看\(entry.show.title)")
+                    }
+                    .rowActions {
+                        Button("移除", role: .destructive) { app.edit(entry.show) { $0.progress = [:] } }
+                    }
+                }
+            }
+        }
+        .overlay { if app.library.history.isEmpty { ContentUnavailableView("暂无观看历史", systemImage: "clock") } }
+        .navigationTitle("观看历史")
+        .toolbar {
+            ToolbarItem(placement: .appAction) {
+                Button("清空", systemImage: "trash") { clearing = true }.disabled(app.library.history.isEmpty)
+            }
+        }
+        .confirmationDialog("清除所有观看进度？收藏和视频文件将保留。", isPresented: $clearing, titleVisibility: .visible) {
+            Button("清空观看历史", role: .destructive) {
+                app.library.clearHistory(); app.persist()
+            }
+        }
+    }
+}
+
+struct MediaStorageView: View {
+    @Environment(AppModel.self) private var app
+    @State private var deletion: MediaCopy?
+    @State private var removing = false
+    @State private var error: String?
+
+    var body: some View {
+        let entries = app.library.entries.values.filter { !$0.files.isEmpty || !$0.links.isEmpty }.sorted {
+            $0.updated > $1.updated
+        }
+        List {
+            if let issue = app.downloads.issue {
+                Label(issue, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+            }
+            if !app.downloads.jobs.isEmpty {
+                Section("下载任务") { ForEach(app.downloads.jobs) { job in DownloadRow(job: job) } }
+            }
+            Section {
+                Button("打开文件或网址", systemImage: "plus.circle") { app.sheet = .open }
+                if entries.contains(where: { !$0.files.isEmpty }) {
+                    NavigationLink {
+                        StorageManager()
+                    } label: {
+                        Label("管理空间", systemImage: "internaldrive")
+                    }.accessibilityIdentifier("manageStorage")
+                }
+            } footer: {
+                Text("在详情的更多菜单或播放选项中选择“选集下载”，也可以从分集菜单下载单集。移除文件仅删除应用副本，播放进度会保留。")
+            }
+            #if DEBUG && targetEnvironment(simulator)
+            if ProcessInfo.processInfo.arguments.contains("-fixtureDownloads"),
+                !ProcessInfo.processInfo.arguments.contains("-fixtureSelection")
+            {
+                DownloadFixtureButtons()
+            }
+            #endif
+            ForEach(entries) { entry in
+                Section {
+                    ForEach(entry.files.keys.sorted(), id: \.self) { number in
+                        if let file = entry.files[number] {
+                            Button {
+                                if let queue = Playlist.local(
+                                    entry, request: PlayRequest(entry.show, number: number), selected: .file),
+                                    queue.tracks[queue.initial].url.isFileURL
+                                {
+                                    app.start(queue)
+                                } else {
+                                    error = "本地副本不可用，请重新导入或下载。"
+                                }
+                            } label: {
+                                Label {
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        Text(file.downloaded ? "第 \(number) 集" : file.displayName).foregroundStyle(
+                                            .primary
+                                        ).lineLimit(1)
+                                        Text(
+                                            (file.downloaded ? "已下载  ·  " : "第 \(number) 集  ·  ")
+                                                + ByteCountFormatter.string(
+                                                    fromByteCount: file.bytes, countStyle: .file)
+                                        )
+                                        .font(.caption).foregroundStyle(.secondary)
+                                    }
+                                } icon: {
+                                    Image(systemName: file.downloaded ? "arrow.down.circle.fill" : "film")
+                                }
+                            }
+                            .accessibilityIdentifier("localFile-\(entry.id)-\(number)")
+                            .rowActions {
+                                Button("删除", role: .destructive) {
+                                    deletion = MediaCopy(showID: entry.id, episode: number, file: file)
+                                }
+                            }
+                        }
+                    }
+                    ForEach(entry.links.keys.sorted(), id: \.self) { number in
+                        if let link = entry.links[number] {
+                            Button {
+                                if let queue = Playlist.local(
+                                    entry, request: PlayRequest(entry.show, number: number), selected: .link)
+                                {
+                                    app.start(queue)
+                                }
+                            } label: {
+                                Label("第 \(number) 集  ·  " + (link.host() ?? "播放网址"), systemImage: "link")
+                            }
+                            .rowActions {
+                                Button("移除网址", role: .destructive) {
+                                    app.edit(entry.show) { $0.links[number] = nil }
+                                }
+                            }
+                        }
+                    }
+                } header: {
+                    HStack {
+                        NavigationLink(value: Destination.show(entry.show)) {
+                            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                                Text(entry.show.title).lineLimit(2)
+                                Image(systemName: "chevron.right").imageScale(.small)
+                            }.frame(minHeight: 44)
+                        }.accessibilityIdentifier("localDetail-\(entry.id)")
+                        Spacer()
+                        if entry.show.isPersonal {
+                            Button("整理", systemImage: "pencil") { app.sheet = .organize(entry.show) }
+                                .frame(minHeight: 44)
+                                .accessibilityIdentifier("organize-\(entry.id)")
+                        }
+                    }
+                    .buttonStyle(.borderless).textCase(nil)
+                }
+            }
+        }
+        .navigationTitle("本地媒体")
+        .disabled(removing)
+        .confirmationDialog(
+            "删除应用中的这个视频文件？", isPresented: Binding(get: { deletion != nil }, set: { if !$0 { deletion = nil } }),
+            titleVisibility: .visible, presenting: deletion
+        ) { item in
+            Button("删除", role: .destructive) {
+                removing = true
+                Task {
+                    defer { removing = false }
+                    do { try await app.removeCopies([item]) } catch { self.error = readableError(error) }
+                }
+            }
+        } message: { item in
+            Text(item.file.displayName + "。原始文件和观看进度会保留。")
+        }
+        .statusMessage($error)
+    }
+}

@@ -1,0 +1,293 @@
+#if DEBUG && (targetEnvironment(simulator) || os(macOS))
+import Foundation
+import KazumiCore
+import XCTest
+@testable import Kazumi
+
+private actor PlaybackProbe: RuleTransport {
+    private(set) var requests: [String] = []
+
+    func load(_ request: URLRequest, for rule: SourceRule) async throws -> Data {
+        let url = try XCTUnwrap(request.url)
+        guard url.host() == PlaybackFixture.host else { throw MediaError.badAddress }
+        requests.append(rule.id + url.path)
+        if rule.id == "慢" { try await Task.sleep(for: .seconds(30)) }
+        if rule.id == "等待" { try await Task.sleep(for: .milliseconds(250)) }
+        if rule.id == "断开" { throw MediaError.status(503) }
+        if url.path == "/search" {
+            guard
+                let name = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                    .queryItems?.first(where: { $0.name == "q" })?.value
+            else { throw MediaError.unexpectedData }
+            let extra = rule.id == "同名" ? "<article><a href='/other'>\(name)</a></article>" : ""
+            let path = rule.id == "跨站" ? "https://outside.example.org/show" : "/show"
+            return Data("<html><article><a href='\(path)'>\(name)</a></article>\(extra)</html>".utf8)
+        }
+        guard url.path == "/show" else { throw MediaError.status(404) }
+        if rule.id == "缺集" {
+            return Data("<html><ul><li><a href='/a/1.mp4'>EP01</a></li></ul></html>".utf8)
+        }
+        return Data(RuleExample.episodes.utf8)
+    }
+}
+
+@MainActor
+final class AutomaticPlaybackTests: XCTestCase {
+    private let folder = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+    private let show = Show(id: 1001, title: "公开番名", episodeCount: 2)
+    private let probe = PlaybackProbe()
+    private var file: URL { folder.appending(path: "rules.json") }
+    private var library: URL { folder.appending(path: "library.json") }
+    private var domain: String { "auto-" + folder.lastPathComponent }
+
+    private func makeApp(_ names: [String]) throws -> AppModel {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: domain))
+        let store = RuleStore(file: file, defaults: defaults)
+        if !names.isEmpty { try store.install(names.map(PlaybackFixture.makeRule)) }
+        return AppModel(store: library, rules: store, transport: probe)
+    }
+
+    private func clean() {
+        UserDefaults.standard.removePersistentDomain(forName: domain)
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    private func wait(_ ready: () async -> Bool) async throws {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+        while !(await ready()) {
+            guard ContinuousClock.now < deadline else { throw MediaError.message("等待播放结果超时") }
+            try await Task.sleep(for: .milliseconds(30))
+        }
+    }
+
+    func testSuccessfulRuleFirstThenEnabledOrderAndNoSpeculativeRequests() async throws {
+        defer { clean() }
+        let app = try makeApp(["停用", "同名", "可用", "缺集", "多余"])
+        try app.ruleStore.enable("停用", false)
+        app.ruleStore.rememberSuccess(try PlaybackFixture.makeRule("缺集"))
+        let restored = try makeApp([])
+        restored.play(show, episode: 2, episodes: [.init(id: 99, number: 2, title: "第二话")], restart: true)
+        try await wait { !restored.resolving }
+        let queue = try XCTUnwrap(restored.playback)
+        XCTAssertTrue(queue.request.restart)
+        XCTAssertEqual(queue.tracks[queue.initial].name, "第二话")
+        XCTAssertEqual(queue.tracks[queue.initial].number, 2)
+        XCTAssertEqual(queue.binding?.ruleID, "可用")
+        XCTAssertNil(restored.sheet)
+        XCTAssertNil(restored.library.entries[show.id])
+        XCTAssertEqual(restored.ruleStore.lastSuccessfulID, "缺集")
+        let events = await probe.requests
+        XCTAssertEqual(events, ["缺集/search", "缺集/show", "同名/search", "可用/search", "可用/show"])
+    }
+
+    func testExistingBindingBeatsRecentProviderAndRetainsLine() async throws {
+        defer { clean() }
+        let app = try makeApp(["热门", "已绑定"])
+        app.ruleStore.rememberSuccess(try PlaybackFixture.makeRule("热门"))
+        app.library.edit(show) {
+            $0.binding = RuleBinding(ruleID: "已绑定", source: "/show", title: "旧别名", road: 1)
+            $0.record(.init(episode: 2, elapsed: 14, duration: 40))
+        }
+        app.play(show)
+        try await wait { !app.resolving }
+        let queue = try XCTUnwrap(app.playback)
+        XCTAssertEqual(queue.binding?.road, 1)
+        XCTAssertEqual(queue.tracks[queue.initial].url.path, "/b/2.m3u8")
+        let events = await probe.requests
+        XCTAssertEqual(events, ["已绑定/show"])
+    }
+
+    func testExistingHistorySeedsFirstLookupAfterUpgrade() async throws {
+        defer { clean() }
+        let app = try makeApp(["其余", "最近使用"])
+        app.library.edit(Show(id: 111, title: "之前看过的作品")) {
+            $0.binding = RuleBinding(ruleID: "最近使用", source: "/show", title: "别名", road: 0)
+            $0.remember(.provider, episode: 1)
+            $0.record(.init(episode: 1, elapsed: 9, duration: 40))
+            $0.remember(.file, episode: 2)
+            $0.record(.init(episode: 2, elapsed: 3, duration: 40))
+        }
+        app.play(show)
+        try await wait { !app.resolving }
+        XCTAssertEqual(app.playback?.binding?.ruleID, "最近使用")
+        let events = await probe.requests
+        XCTAssertEqual(events, ["最近使用/search", "最近使用/show"])
+    }
+
+    func testFirstSetupKeepsRequestUntilPickerCloses() async throws {
+        defer { clean() }
+        let app = try makeApp([])
+        app.play(show, episode: 2, restart: true)
+        guard case .sources(let request) = app.sheet else { return XCTFail("应提供安装入口") }
+        try app.ruleStore.install([PlaybackFixture.makeRule("首选")])
+        app.playAfterSetup(request)
+        XCTAssertNil(app.sheet)
+        XCTAssertNil(app.playback)
+        XCTAssertFalse(app.resolving)
+        app.sheetClosed()
+        try await wait { !app.resolving }
+        let queue = try XCTUnwrap(app.playback)
+        XCTAssertEqual(queue.request.number, 2)
+        XCTAssertTrue(queue.request.restart)
+        XCTAssertEqual(queue.binding?.ruleID, "首选")
+    }
+
+    func testManualAndPrivatePathsNeverSearchAndPreferencesSurviveRelaunch() async throws {
+        defer { clean() }
+        let app = try makeApp(["可用"])
+        app.play(.personal(title: "私人文件名"))
+        XCTAssertNotNil(app.sheet)
+        app.sheet = nil
+        app.play(show, action: .chooseDownloads)
+        XCTAssertNotNil(app.sheet)
+        app.sheet = nil
+        app.play(show, action: .download)
+        XCTAssertNotNil(app.sheet)
+        app.sheet = nil
+        let saved = try WebAddress.checked("https://example.org/direct.mp4")
+        app.library.edit(show) { $0.links[1] = saved }
+        app.play(show)
+        XCTAssertEqual(app.playback?.tracks.first?.url, saved)
+        app.ruleStore.automaticMatching = false
+        let restored = try makeApp([])
+        XCTAssertFalse(restored.ruleStore.automaticMatching)
+        restored.play(show)
+        XCTAssertNotNil(restored.sheet)
+        XCTAssertFalse(restored.resolving)
+        let events = await probe.requests
+        XCTAssertTrue(events.isEmpty)
+    }
+
+    func testAmbiguousMissesReturnSuggestionsWithoutOverwritingHistory() async throws {
+        defer { clean() }
+        let app = try makeApp(["断开", "同名", "跨站", "缺集"])
+        app.library.edit(show) {
+            $0.binding = .init(ruleID: "断开", source: "/show", title: show.title, road: 0)
+            $0.record(.init(episode: 2, elapsed: 14, duration: 40))
+        }
+        app.play(show)
+        try await wait { !app.resolving }
+        guard case .sources(let request) = app.sheet else { return XCTFail("应回到手动确认") }
+        XCTAssertEqual(request.number, 2)
+        XCTAssertEqual(request.suggestions.filter { $0.rule.id == "同名" }.count, 2)
+        XCTAssertNotNil(request.explanation)
+        XCTAssertNil(app.playback)
+        XCTAssertEqual(app.library.entries[show.id]?.binding?.ruleID, "断开")
+        XCTAssertEqual(app.library.entries[show.id]?.progress[2]?.elapsed, 14)
+        let events = await probe.requests
+        XCTAssertEqual(events, ["断开/show", "同名/search", "跨站/search", "缺集/search", "缺集/show"])
+    }
+
+    func testSlowFirstSourceDoesNotBlockFastMatch() async throws {
+        defer { clean() }
+        let app = try makeApp(["慢", "可用"])
+        let start = ContinuousClock.now
+        app.play(show)
+        try await wait { !app.resolving }
+        XCTAssertEqual(app.playback?.binding?.ruleID, "可用")
+        XCTAssertLessThan(start.duration(to: .now), .seconds(3))
+    }
+
+    func testCancellationManualOverrideAndTimeout() async throws {
+        defer { clean() }
+        let app = try makeApp(["慢", "可用"])
+        app.play(show, episode: 2)
+        try await wait { await self.probe.requests.count == 1 }
+        app.chooseSourceInstead()
+        guard case .sources(let request) = app.sheet else { return XCTFail("应保留集号") }
+        XCTAssertEqual(request.number, 2)
+        app.sheet = nil
+        app.play(show)
+        try await wait { await self.probe.requests.count == 2 }
+        app.cancelLookup()
+        XCTAssertFalse(app.resolving)
+        let search = PlaybackLookup(
+            request: .init(show), binding: nil, store: app.ruleStore, transport: probe, lastSuccessful: nil,
+            timeout: .milliseconds(120))
+        let found = try await search.next()
+        XCTAssertEqual(found?.binding?.ruleID, "可用")
+        let events = await probe.requests
+        XCTAssertEqual(events, ["慢/search", "慢/search", "慢/search", "可用/search", "可用/show"])
+        XCTAssertNil(app.sheet)
+        XCTAssertNil(app.playback)
+    }
+
+    func testDisablingAutomaticMatchingWhileSearchingStopsFurtherRequests() async throws {
+        defer { clean() }
+        let app = try makeApp(["等待", "可用"])
+        app.play(show)
+        try await wait { await self.probe.requests.count == 1 }
+        app.ruleStore.automaticMatching = false
+        try await wait { !app.resolving }
+        XCTAssertNil(app.playback)
+        guard case .sources(let request) = app.sheet else { return XCTFail("应返回手动选源") }
+        XCTAssertTrue(request.suggestions.isEmpty)
+        let events = await probe.requests
+        XCTAssertEqual(events, ["等待/search"])
+    }
+
+    func testLastFailedVideoKeepsMatchesForManualRetryAndDoesNotChangeHistory() async throws {
+        defer { clean() }
+        let app = try makeApp(["甲", "乙"])
+        app.library.edit(show) { $0.record(.init(episode: 2, elapsed: 14, duration: 40)) }
+        app.resolveTrack = { _ in throw MediaError.badAddress }
+        app.play(show)
+        try await wait { !app.resolving }
+        let session = PlaybackSession(queue: try XCTUnwrap(app.playback))
+        defer { session.stop() }
+        session.start(app)
+        try await wait { session.issue != nil }
+        XCTAssertEqual(session.request.number, 2)
+        XCTAssertEqual(session.request.suggestions.map(\.rule.id), ["甲", "乙"])
+        XCTAssertNil(app.ruleStore.lastSuccessfulID)
+        XCTAssertNil(app.library.entries[show.id]?.binding)
+        XCTAssertEqual(app.library.entries[show.id]?.progress[2]?.elapsed, 14)
+        let events = await probe.requests
+        XCTAssertEqual(events, ["甲/search", "甲/show", "乙/search", "乙/show"])
+    }
+
+    func testFirstMediaAndResolverFailBeforeRealPlayerSucceedsAndRemembers() async throws {
+        defer { clean() }
+        let app = try makeApp(["坏地址", "坏视频", "可用", "不请求"])
+        let clip = try XCTUnwrap(Bundle.main.url(forResource: "Dusk", withExtension: "mp4"))
+        let missing = folder.appending(path: "missing.mp4")
+        app.library.edit(show) {
+            $0.record(.init(episode: 2, elapsed: 14, duration: 40))
+        }
+        app.resolveTrack = { track in
+            switch track.rule?.id {
+            case "坏地址": throw MediaError.badAddress
+            case "坏视频": return missing
+            case "可用": return clip
+            default: throw MediaError.unexpectedData
+            }
+        }
+        app.play(show)
+        try await wait { !app.resolving }
+        let session = PlaybackSession(queue: try XCTUnwrap(app.playback))
+        defer { session.stop() }
+        session.start(app)
+        session.play(false)
+        try await wait { session.engine.ready || session.issue != nil }
+        XCTAssertNil(session.issue)
+        XCTAssertEqual(session.track.rule?.id, "可用")
+        XCTAssertEqual(session.track.number, 2)
+        XCTAssertEqual(session.engine.position, 14, accuracy: 0.5)
+        XCTAssertFalse(session.engine.intendsPlayback)
+        XCTAssertEqual(app.ruleStore.lastSuccessfulID, "可用")
+        XCTAssertEqual(app.library.entries[show.id]?.binding?.ruleID, "可用")
+        session.stop()
+        let other = try makeApp([])
+        other.play(Show(id: 1002, title: "下一部"))
+        try await wait { !other.resolving }
+        XCTAssertEqual(other.playback?.binding?.ruleID, "可用")
+        let events = await probe.requests
+        XCTAssertEqual(
+            events,
+            [
+                "坏地址/search", "坏地址/show", "坏视频/search", "坏视频/show",
+                "可用/search", "可用/show", "可用/search", "可用/show",
+            ])
+    }
+}
+#endif

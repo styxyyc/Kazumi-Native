@@ -1,0 +1,67 @@
+import Foundation
+import KazumiCore
+
+/// A fresh snapshot is checked again when the user confirms. The library and
+/// other transfers may have changed while the list was on screen.
+struct OfflineEpisodes {
+    enum Availability: Equatable {
+        case available, retry, local, queued, unavailable
+        var canSelect: Bool { self == .available || self == .retry }
+    }
+
+    private let files: Set<Int>
+    private var waiting = Set<Int>()
+    private var failures = Set<Int>()
+
+    init(showID: Int, library: MediaLibrary, jobs: [DownloadJob]) {
+        files = Set(library.entries[showID]?.files.keys.map { $0 } ?? [])
+        for job in jobs where job.show.id == showID {
+            if job.state == .failed { failures.insert(job.number) } else { waiting.insert(job.number) }
+        }
+    }
+
+    func availability(_ track: PlayTrack) -> Availability {
+        let number = track.number
+        guard (1...100_000).contains(number) else { return .unavailable }
+        if files.contains(number) || track.url.isFileURL { return .local }
+        if waiting.contains(number) { return .queued }
+        if !WebAddress.allowed(track.url) { return .unavailable }
+        return failures.contains(number) ? .retry : .available
+    }
+
+    func eligible(_ tracks: [PlayTrack]) -> [PlayTrack] {
+        var unique = Set<Int>()
+        return tracks.filter { availability($0).canSelect && unique.insert($0.number).inserted }
+    }
+}
+
+/// Resolving a source may start a WKWebView. Keep a small FIFO for this work.
+/// Once a URL is handed to the system, URLSession manages the transfer itself.
+@MainActor
+final class DownloadPreparation {
+    typealias Operation = @MainActor () async -> Void
+    private var waiting: [(UUID, Operation)] = []
+    private var running: [UUID: Task<Void, Never>] = [:]
+    private let limit = 2
+
+    func add(_ id: UUID, operation: @escaping Operation) {
+        waiting.append((id, operation))
+        drain()
+    }
+
+    func cancel(_ id: UUID) {
+        waiting.removeAll { $0.0 == id }
+        running[id]?.cancel()
+    }
+
+    private func drain() {
+        while running.count < limit, !waiting.isEmpty {
+            let (id, operation) = waiting.removeFirst()
+            running[id] = Task { [weak self] in
+                if !Task.isCancelled { await operation() }
+                self?.running[id] = nil
+                self?.drain()
+            }
+        }
+    }
+}

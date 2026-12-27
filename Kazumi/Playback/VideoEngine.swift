@@ -1,0 +1,297 @@
+import AVFoundation
+import AVKit
+import KazumiCore
+import SwiftUI
+
+@MainActor
+protocol VideoEngine: AnyObject {
+    var position: Double { get }
+    var duration: Double { get }
+    var playing: Bool { get }
+    func load(_ url: URL, userAgent: String?, referer: String?, resumeAt seconds: Double)
+    func setPlaying(_ enabled: Bool)
+    func seek(_ value: Double)
+    func stop()
+}
+
+@MainActor @Observable
+final class AppleEngine: VideoEngine {
+    let player = AVPlayer()
+    let resolution = ResolutionControl()
+    private(set) var position: Double = 0
+    private(set) var duration: Double = 0
+    private(set) var playing = false
+    private(set) var buffering = false
+    private(set) var ready = false
+    private(set) var ended = false
+    private(set) var problem: String?
+    private(set) var buffered: Double = 0
+    private(set) var audio: [String] = []
+    private(set) var subtitles: [String] = []
+    private(set) var audioIndex: Int?
+    private(set) var subtitleIndex: Int?
+    private(set) var videoSize: CGSize = .zero
+    private(set) var hasNetworkStream = false
+    var intendsPlayback: Bool { playing || (buffering && wasPlaying && problem == nil) }
+    private var requiresReferrer = false
+    var speed: Float = 1 {
+        didSet {
+            player.defaultRate = speed
+            if player.rate > 0 { player.rate = speed }
+        }
+    }
+    var heightLimit: Int = 0 { didSet { applyHeightLimit() } }
+    private let preferences: MediaPreferences
+    private(set) var canDisableSubtitles = false
+    private var suspendedSubtitle: Int?
+    var externalCaptions = false {
+        didSet {
+            guard oldValue != externalCaptions, canDisableSubtitles else { return }
+            if externalCaptions {
+                suspendEmbeddedText()
+            } else if let index = suspendedSubtitle {
+                suspendedSubtitle = nil
+                select(index, subtitles: true)
+            }
+        }
+    }
+    @ObservationIgnored var onTick: (() -> Void)?
+    @ObservationIgnored var onEnd: (() -> Void)?
+    @ObservationIgnored var onReady: (() -> Void)?
+    @ObservationIgnored var onPlaybackChange: (() -> Void)?
+    @ObservationIgnored private var observers: [NSKeyValueObservation] = []
+    @ObservationIgnored private var notifications: [NSObjectProtocol] = []
+    @ObservationIgnored private var timer: Any?
+    @ObservationIgnored private var groups: [AVMediaCharacteristic: AVMediaSelectionGroup] = [:]
+    @ObservationIgnored private var selectionTask: Task<Void, Never>?
+    @ObservationIgnored private var generation = UUID()
+    @ObservationIgnored private var pendingSeek: UUID?
+    private var wasPlaying = false
+
+    init(preferences: MediaPreferences = MediaPreferences()) {
+        self.preferences = preferences
+    }
+
+    func load(_ url: URL, userAgent: String? = nil, referer: String? = nil, resumeAt seconds: Double = 0) {
+        stop()
+        let key = UUID()
+        generation = key
+        // Apple's supported AVURLAsset options do not include arbitrary per-segment request headers.
+        requiresReferrer = referer?.nonEmpty != nil
+        let options: [String: Any] = userAgent.map { [AVURLAssetHTTPUserAgentKey: $0] } ?? [:]
+        let asset = AVURLAsset(url: url, options: options)
+        let item = AVPlayerItem(asset: asset)
+        item.audioTimePitchAlgorithm = .timeDomain
+        hasNetworkStream = !url.isFileURL && url.pathExtension.lowercased() == "m3u8"
+        player.allowsExternalPlayback = true
+        player.actionAtItemEnd = .pause
+        buffering = true
+        wasPlaying = true
+        observers.append(
+            item.observe(\.status, options: [.new, .initial]) { [weak self] _, _ in
+                Task { @MainActor in self?.changedStatus(key: key, resumeAt: seconds) }
+            })
+        observers.append(
+            player.observe(\.timeControlStatus, options: [.new]) { [weak self] _, _ in
+                Task { @MainActor in self?.changedTimeControl(key: key) }
+            })
+        let center = NotificationCenter.default
+        notifications.append(
+            center.addObserver(
+                forName: AVPlayerItem.mediaSelectionDidChangeNotification, object: item, queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self, self.generation == key else { return }
+                    self.refreshSelection()
+                }
+            })
+        notifications.append(
+            center.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main) {
+                [weak self] _ in
+                Task { @MainActor in
+                    guard let self, self.generation == key else { return }
+                    self.ended = true
+                    self.playing = false
+                    self.wasPlaying = false
+                    self.onEnd?()
+                }
+            })
+        notifications.append(
+            center.addObserver(forName: AVPlayerItem.failedToPlayToEndTimeNotification, object: item, queue: .main)
+            { [weak self] _ in
+                Task { @MainActor in
+                    guard let self, self.generation == key else { return }
+                    self.fail("媒体传输中断，请检查网络或更换线路。")
+                }
+            })
+        timer = player.addPeriodicTimeObserver(
+            forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tick(key: key) }
+        }
+        player.replaceCurrentItem(with: item)
+        applyHeightLimit()
+    }
+
+    private func changedStatus(key: UUID, resumeAt: Double) {
+        guard key == generation, let item = player.currentItem else { return }
+        switch item.status {
+        case .readyToPlay where !ready:
+            if item.duration.seconds.isFinite { duration = max(0, item.duration.seconds) }
+            ready = true
+            videoSize = item.presentationSize
+            if resumeAt > 0 && (duration == 0 || resumeAt < duration - 0.5) { seek(resumeAt) }
+            if wasPlaying { player.playImmediately(atRate: speed) } else { buffering = false }
+            selectionTask = Task { [weak self] in await self?.loadTracks(key: key) }
+            resolution.inspect(player: player)
+            onReady?()
+        case .failed:
+            let code = (item.error as NSError?)?.code
+            fail("系统无法播放该媒体。请检查格式、网络或更换来源。" + (code.map { "（\($0)）" } ?? ""))
+        default: break
+        }
+    }
+
+    private func changedTimeControl(key: UUID) {
+        guard key == generation, problem == nil else { return }
+        let previous = playing
+        playing = player.timeControlStatus == .playing
+        buffering = !ready || player.timeControlStatus == .waitingToPlayAtSpecifiedRate
+        if previous != playing { onPlaybackChange?() }
+    }
+    private func tick(key: UUID) {
+        guard key == generation, ready, pendingSeek == nil, let item = player.currentItem else { return }
+        let current = item.currentTime().seconds
+        if current.isFinite { position = max(0, current) }
+        if item.duration.seconds.isFinite { duration = max(0, item.duration.seconds) }
+        if let range = item.loadedTimeRanges.last?.timeRangeValue, range.end.seconds.isFinite {
+            buffered = range.end.seconds
+        }
+        if item.presentationSize != .zero { videoSize = item.presentationSize }
+        onTick?()
+    }
+    private func fail(_ message: String) {
+        problem = message + (requiresReferrer ? " 该规则指定了 Referer，系统播放器无法保证传递该请求头。" : ""); buffering = false;
+        playing = false; wasPlaying = false
+        player.pause()
+        onPlaybackChange?()
+    }
+
+    func setPlaying(_ enabled: Bool) {
+        wasPlaying = enabled && problem == nil
+        if wasPlaying {
+            if ended { seek(0) }
+            if ready { player.playImmediately(atRate: speed) }
+        } else {
+            let wasAdvancing = playing
+            playing = false
+            if ready { buffering = false }
+            player.pause()
+            if wasAdvancing { onPlaybackChange?() }
+        }
+    }
+
+    func seek(_ value: Double) {
+        guard value.isFinite else { return }
+        ended = false
+        let time = max(0, duration > 0 ? min(duration, value) : value)
+        position = time
+        let tolerance = CMTime(seconds: 0.1, preferredTimescale: 600)
+        // Keep an old periodic tick from replacing the new position during a seek.
+        let token = UUID()
+        pendingSeek = token
+        player.seek(
+            to: CMTime(seconds: time, preferredTimescale: 600), toleranceBefore: tolerance,
+            toleranceAfter: tolerance
+        ) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.pendingSeek == token else { return }
+                self.pendingSeek = nil
+                self.tick(key: self.generation)
+            }
+        }
+    }
+    private func applyHeightLimit() {
+        guard let item = player.currentItem else { return }
+        item.preferredMaximumResolution =
+            heightLimit > 0 ? CGSize(width: heightLimit * 2, height: heightLimit) : .zero
+    }
+
+    private func loadTracks(key: UUID) async {
+        guard let item = player.currentItem else { return }
+        for kind in [AVMediaCharacteristic.audible, .legible] {
+            guard let group = try? await item.asset.loadMediaSelectionGroup(for: kind) else { continue }
+            guard generation == key, !Task.isCancelled else { return }
+            groups[kind] = group
+            let names = group.options.map(\.displayName)
+            let isText = kind == .legible
+            if isText {
+                subtitles = names
+                canDisableSubtitles = group.allowsEmptySelection
+            } else {
+                audio = names
+            }
+            let preference = isText ? preferences.subtitles : preferences.audio
+            let current = item.currentMediaSelection.selectedMediaOption(in: group)
+            if isText && preference == .off {
+                select(nil, subtitles: true)
+            } else if let index = preference.match(in: group, current: current) {
+                select(index, subtitles: isText)
+            } else {
+                refreshSelection()
+            }
+            if isText && externalCaptions { suspendEmbeddedText() }
+        }
+    }
+
+    private func selectedIndex(in group: AVMediaSelectionGroup, item: AVPlayerItem) -> Int? {
+        item.currentMediaSelection.selectedMediaOption(in: group).flatMap { group.options.firstIndex(of: $0) }
+    }
+
+    private func refreshSelection() {
+        guard let item = player.currentItem else { return }
+        if let group = groups[.audible] { audioIndex = selectedIndex(in: group, item: item) }
+        if let group = groups[.legible] { subtitleIndex = selectedIndex(in: group, item: item) }
+    }
+
+    private func suspendEmbeddedText() {
+        guard canDisableSubtitles else { return }
+        suspendedSubtitle = subtitleIndex
+        select(nil, subtitles: true)
+    }
+
+    func select(_ index: Int?, subtitles: Bool) {
+        let key: AVMediaCharacteristic = subtitles ? .legible : .audible
+        guard let item = player.currentItem, let group = groups[key] else { return }
+        if let index {
+            guard group.options.indices.contains(index), group.options[index].isPlayable else { return }
+            item.select(group.options[index], in: group)
+        } else {
+            guard subtitles && group.allowsEmptySelection else { return }
+            item.select(nil, in: group)
+        }
+        refreshSelection()
+    }
+
+    isolated deinit { stop() }
+
+    func stop() {
+        generation = UUID()
+        pendingSeek = nil
+        observers.removeAll()
+        for token in notifications { NotificationCenter.default.removeObserver(token) }
+        notifications.removeAll()
+        if let timer { player.removeTimeObserver(timer); self.timer = nil }
+        selectionTask?.cancel()
+        selectionTask = nil
+        player.pause()
+        resolution.detach()
+        player.replaceCurrentItem(with: nil)
+        groups = [:]
+        audio = []; subtitles = []; audioIndex = nil; subtitleIndex = nil
+        suspendedSubtitle = nil; canDisableSubtitles = false
+        ready = false; playing = false; ended = false; problem = nil
+        wasPlaying = false; hasNetworkStream = false
+        duration = 0; position = 0; buffered = 0; buffering = false; videoSize = .zero
+    }
+}

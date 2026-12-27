@@ -1,0 +1,59 @@
+#!/bin/bash
+# Run without starting Kazumi, the XCTest host, or any UI automation.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+if [[ $# -gt 1 ]]; then
+    echo 'Usage: bash Scripts/CheckMac.sh [path/to/Kazumi.app]' >&2
+    exit 2
+fi
+if [[ $# -eq 1 && ! -d "$1/Contents" ]]; then
+    echo "找不到 Mac 应用包 $1" >&2
+    exit 2
+fi
+
+work="$PWD/.builds/mac-background"
+mkdir -p "$work"
+unset KAZUMI_NETWORK_TESTS
+if [[ -z "${KAZUMI_RULES_DIR:-}" && -d .reference/KazumiRules ]]; then
+    export KAZUMI_RULES_DIR="$PWD/.reference/KazumiRules"
+fi
+nice -n 15 xcrun swift test --package-path Core --scratch-path "$work/Core" --jobs 2
+
+# Keep UI automation out of the normal Test action even if the schemes change.
+python3 - <<'PY'
+from pathlib import Path
+from xml.etree import ElementTree
+
+for scheme, target in (("KazumiMac", "KazumiMacTests"), ("KazumiMacUI-Foreground", "KazumiMacUITests")):
+    root = ElementTree.parse(Path("Kazumi.xcodeproj/xcshareddata/xcschemes") / (scheme + ".xcscheme"))
+    tests = root.findall("./TestAction/Testables/TestableReference/BuildableReference")
+    if [test.get("BlueprintName") for test in tests] != [target]:
+        raise SystemExit(f"请检查 {scheme} 的测试目标，预期只有 {target}")
+PY
+
+if [[ $# -eq 1 ]]; then
+    app="$1"
+    codesign --verify --deep --strict "$app"
+    for arch in arm64 x86_64; do
+        xcrun lipo "$app/Contents/MacOS/Kazumi" -verify_arch "$arch"
+    done
+    echo "发布应用签名及 arm64、x86_64 两种架构检查通过。"
+else
+    # Compile only. Never run an application, test runner or GUI.
+    nice -n 15 xcodebuild -quiet -project Kazumi.xcodeproj -scheme KazumiMac \
+        -configuration Debug -destination "platform=macOS,arch=$(uname -m)" \
+        -derivedDataPath "$work/DerivedData" -jobs 2 -disableAutomaticPackageResolution \
+        CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build-for-testing
+    app="$work/DerivedData/Build/Products/Debug/KazumiMac.app"
+    echo "Mac 应用与宿主测试目标编译完成，未启动测试宿主和界面自动化。"
+fi
+test "$(plutil -extract DTPlatformName raw "$app/Contents/Info.plist")" = macosx
+for file in Dusk.mp4 Kazumi.icns Assets.car PrivacyInfo.xcprivacy; do
+    if [[ ! -s "$app/Contents/Resources/$file" ]]; then
+        echo "应用缺少资源 $file" >&2
+        exit 1
+    fi
+done
+movie="$app/Contents/Resources/Dusk.mp4"
+cmp Kazumi/Resources/Dusk.mp4 "$movie"
+nice -n 15 xcrun swift Scripts/VerifyMacSample.swift "$movie"
