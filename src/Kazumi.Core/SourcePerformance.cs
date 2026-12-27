@@ -2,6 +2,7 @@ namespace Kazumi.Core;
 
 public sealed record SourcePerformance(double FirstFrameSeconds, double DownloadBps, double VideoBps)
 {
+    public long MeasuredPosition { get; init; }
     public bool HasSample => DownloadBps > 0 && double.IsFinite(DownloadBps);
     public bool Shortfall(double speed) => HasSample && VideoBps > 0 && VideoBps * speed > DownloadBps;
     public double Cost(double speed)

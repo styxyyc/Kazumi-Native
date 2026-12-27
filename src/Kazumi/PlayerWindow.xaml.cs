@@ -67,9 +67,17 @@ public partial class PlayerWindow : Window
     private void WindowLoaded(object sender, RoutedEventArgs e)
     {
         StartSystemMedia();
+        bool wasMinimized = WindowState == WindowState.Minimized;
         StateChanged += (_, _) =>
         {
-            if (WindowState == WindowState.Minimized) { CancelTouch(); LeaveSyncplay(); }
+            if (wasMinimized != (WindowState == WindowState.Minimized)) StopTrials();
+            wasMinimized = WindowState == WindowState.Minimized;
+            if (wasMinimized)
+            {
+                CancelTouch();
+                LeaveSyncplay();
+            }
+            RefreshBackgroundPlayback();
             bool max = WindowState == WindowState.Maximized;
             MaximizeButton.Content = max ? "\uE923" : "\uE922";
             MaximizeButton.ToolTip = max ? "还原" : "最大化";
@@ -104,7 +112,7 @@ public partial class PlayerWindow : Window
         if (!same) pausedIntent = false;
         triedAgain = false;
         resumeAt = same ? point : library.Resume && !FromStart ? target.Resume : 0;
-        resumeDuration = same ? previous : 0;
+        resumeDuration = same ? previous : resumeAt > 0 ? target.Duration : 0;
         episode = target;
         ResetTransport();
         StartDanmaku();
@@ -120,7 +128,8 @@ public partial class PlayerWindow : Window
         Message.Text = "正在打开视频";
         Status.Visibility = Visibility.Visible;
         ChooseSource.Visibility = entry.Show.Id == 0 ? Visibility.Collapsed : Visibility.Visible;
-        run = new CandidateRun(sources, target, speed, text => { if (!closing) Message.Text = text; }, preferred);
+        run = new CandidateRun(sources, target, speed, text => { if (!closing) Message.Text = text; },
+            preferred, resumeAt, resumeDuration, () => ForegroundTrials);
         Advance(run);
     }
 
@@ -135,7 +144,7 @@ public partial class PlayerWindow : Window
         {
             var option = await pending.NextAsync();
             if (pending != run || closing) return;
-            if (option == null)
+            if (option == null || (triedAgain && (!ForegroundTrials || !sources.AllowProbe(option.Source))))
             {
                 stopped = true;
                 if (!episode.HasSource && !switching) { Manual(); return; }
@@ -180,7 +189,8 @@ public partial class PlayerWindow : Window
                 onlineSlot = NativeVideoSlot.Create(player.Hwnd, player);
                 onlineSlot?.Fit(true);
             }
-            player.Volume = pauseAfterSwitch ? 0 : library.Volume;
+            backgroundMuted = false;
+            player.Volume = pauseAfterSwitch || PauseInBackground ? 0 : library.Volume;
             if (!player.Play(activeMedia)) Failed();
         }
         catch (Exception ex) when (ex is VLCException or DllNotFoundException or BadImageFormatException or UriFormatException)
@@ -192,6 +202,7 @@ public partial class PlayerWindow : Window
     // Keep native calls on the UI thread, outside libVLC callbacks. Stop joins the decoder threads.
     private void Tick(object? sender, EventArgs e)
     {
+        RefreshBackgroundPlayback();
         RefreshSystemMedia();
         if (Now >= toastUntil) Toast.Visibility = Visibility.Collapsed;
         if (stopped || closing || RendererActive || ExternalActive) return;
@@ -228,7 +239,7 @@ public partial class PlayerWindow : Window
         if (!ready)
         {
             if (activeMedia == null || activeMedia.Statistics.DecodedVideo <= 0 && (player.VoutCount == 0 || player.Time <= 0)) return;
-            if (switching && resumeAt > 0 && (!player.IsSeekable || !SourcePerformance.Compatible(resumeAt, duration, resumeDuration)))
+            if ((switching || chosen?.Source.CanProbe == true) && resumeAt > 0 && (!player.IsSeekable || !SourcePerformance.Compatible(resumeAt, duration, resumeDuration)))
             {
                 Failed("备选视频时长不同，已保留原进度。");
                 return;
@@ -244,7 +255,7 @@ public partial class PlayerWindow : Window
             TracksButton.IsEnabled = SpeedButton.IsEnabled = PlayButton.IsEnabled = true;
             if (pauseAfterSwitch && player.CanPause) player.SetPause(true);
             pauseAfterSwitch = false;
-            player.Volume = library.Volume;
+            player.Volume = PauseInBackground || backgroundMuted ? 0 : library.Volume;
             if (speed != 1) player.SetRate(speed);
             if (resumeAt > 0 && player.IsSeekable && (duration == 0 || resumeAt < duration))
             {
@@ -254,6 +265,8 @@ public partial class PlayerWindow : Window
             TransportReady();
             FromStart = false;
             UpdateCrop();
+            RefreshBackgroundPlayback();
+            if (player == null || stopped) return;
             if (openSharingOnReady)
             {
                 openSharingOnReady = false;
@@ -319,9 +332,17 @@ public partial class PlayerWindow : Window
         }
         stopped = true;
         message ??= chosen?.Source.Online == true ? "无法播放，请检查网络或更换来源。" : "无法解码视频，请检查文件是否完整。";
-        if (run != null && (!hadPlayback || (chosen?.Source.Online == true && !triedAgain && library.ProbeSources)))
+        bool retryAutomatic = hadPlayback && !triedAgain && ForegroundTrials && sources.AllowProbe(chosen?.Source);
+        if (retryAutomatic)
         {
-            if (hadPlayback) triedAgain = true;
+            triedAgain = true;
+            run?.Cancel();
+            // Never consume an already-queued explicit source after an automatic route fails mid-episode.
+            run = new CandidateRun(sources, episode, speed, text => { if (!closing) Message.Text = text; },
+                excluded: blockedRoutes.Append(chosen!.Source).ToArray());
+        }
+        if (run != null && (!hadPlayback || retryAutomatic))
+        {
             ready = false;
             var next = run;
             Dispatcher.InvokeAsync(() => { if (!closing && next == run) Advance(next, message); });
@@ -482,7 +503,7 @@ public partial class PlayerWindow : Window
     private void UpdateVolume()
     {
         library.Volume = (int)Math.Round(Volume.Value);
-        if (player != null) player.Volume = library.Volume;
+        if (player != null) player.Volume = PauseInBackground || backgroundMuted ? 0 : library.Volume;
         SoundWave.Visibility = library.Volume == 0 ? Visibility.Hidden : Visibility.Visible;
         SoundOff.Visibility = library.Volume == 0 ? Visibility.Visible : Visibility.Hidden;
         SoundButton.ToolTip = library.Volume == 0 ? "取消静音  M" : "静音  M";

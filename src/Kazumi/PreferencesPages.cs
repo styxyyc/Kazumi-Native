@@ -123,7 +123,13 @@ public partial class MainWindow
         {
             Group("播放行为",
                 Switch("退出后继续上次进度", Settings.Resume, v => Settings.Resume = v),
-                Switch("自动播放下一集", Settings.AutoNext, v => Settings.AutoNext = v));
+                Switch("自动播放下一集", Settings.AutoNext, v => Settings.AutoNext = v),
+                Switch("最小化播放器后继续播放", Settings.BackgroundAudio, v =>
+                {
+                    Settings.BackgroundAudio = v;
+                    main.activePlayer?.RefreshBackgroundPlayback();
+                }));
+            Note("关闭后最小化会暂停，还原窗口时手动继续。不支持暂停的直播会停止。");
             Group("播放控制",
                 Setting("快进与快退", Stepper(new[] { 5, 10, 15, 30 }, Settings.SkipSeconds,
                     v => $"{v} 秒", v => Settings.SkipSeconds = v, "步长")),
@@ -192,9 +198,9 @@ public partial class MainWindow
             }));
             Note("导入或编辑规则、调整搜索顺序，也可以从仓库安装和更新。");
             Group("自动匹配",
-                Switch("播放公开条目时自动匹配来源", Settings.AutoMatch, v => Settings.AutoMatch = v),
-                Switch("比较候选线路及卡顿时尝试切换", Settings.ProbeSources, v => Settings.ProbeSources = v));
-            Note("自动匹配会将公开片名发给已启用的网站。本地作品不会自动搜索。试播比较会增加流量，新安装时默认关闭。开启后，卡顿时会在原进度静音试播备用线路。原画恢复、暂停或拖动时取消试播。");
+                Switch("播放公开条目时自动匹配来源", Settings.AutoMatch, v => { Settings.AutoMatch = v; main.activePlayer?.StopTrials(); }),
+                Switch("比较候选线路及卡顿时尝试切换", Settings.ProbeSources, v => { Settings.ProbeSources = v; main.activePlayer?.StopTrials(); }));
+            Note("自动匹配会将公开片名发给已启用的网站。本地作品不会自动搜索。试播比较会增加流量，默认关闭。仅对自动匹配的线路在续播点试播，手选线路和已存直链不会参与。暂停、拖动、迷你播放或最小化会取消接管。");
         }
 
         private void Network()

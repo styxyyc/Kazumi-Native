@@ -14,7 +14,7 @@ internal static class Program
     [STAThread]
     static int Main(string[] args)
     {
-        if (args.Contains("--recovery")) return HlsRecoverySmoke.Run();
+        if (args is ["--recovery", .. var scenarios]) return HlsRecoverySmoke.Run(scenarios);
         bool live = args.Contains("--online");
         string output = Path.GetFullPath(".builds/screens");
         string root = Path.GetFullPath(live ? ".builds/live" : ".builds/offline");
@@ -41,6 +41,12 @@ internal static class Program
                 if (args.Contains("--frame"))
                 {
                     await FrameChecks();
+                    status = 0;
+                    return;
+                }
+                if (args.Contains("--probes"))
+                {
+                    await ProbeSmoke.Run(w, root, sample);
                     status = 0;
                     return;
                 }
@@ -210,6 +216,9 @@ internal static class Program
                     Click("提高步长");
                     if (store.Load().SkipSeconds != 15) throw new Exception("Skip preference");
                     await Shot("playbackPrefs", 150);
+                    Click("最小化播放器后继续播放");
+                    if (store.Load().BackgroundAudio) throw new Exception("Background audio preference");
+                    Click("最小化播放器后继续播放");
                     Click("长按画面临时加速");
                     Click("横向滑动调整进度");
                     var savedControls = store.Load();
@@ -291,6 +300,7 @@ internal static class Program
                     player.Close();
                     if (fallbacks.Current!.Source != sample || fallbacks.Current.Position < 500) throw new Exception("Before-ready fallback");
                     Console.WriteLine("Fallback from unavailable preferred source passed.");
+                    await ProbeSmoke.Run(w, root, sample);
                     await RecognitionSmoke(root);
                     PlayerSmoke.TemporaryCredential();
                     await PlayerSmoke.Run(w, root, sample);

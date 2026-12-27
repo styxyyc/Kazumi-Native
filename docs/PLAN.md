@@ -30,7 +30,7 @@
 
 ## 当前进度
 
-0.1.0 至 0.7.1 已按顺序完成 Windows 开发与本机测试。查看[逐项对照](STATUS.md)、[进阶功能](ADVANCED.md)与[验证范围](VERIFICATION.md)。后续优先实机互通、低功耗设备性能、Windows 11 与发布签名，保留独立 Windows 发行渠道。
+0.1.0 至 0.8.0 已按顺序完成 Windows 开发与本机测试。查看[逐项对照](STATUS.md)、[进阶功能](ADVANCED.md)与[验证范围](VERIFICATION.md)。后续优先实机互通、低功耗设备性能、Windows 11 与发布签名，保留独立 Windows 发行渠道。
 
 ## 工程决策
 

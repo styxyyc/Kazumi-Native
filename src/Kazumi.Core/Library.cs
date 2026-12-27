@@ -8,6 +8,10 @@ public sealed record RuleBinding(string Name, string Host, string Key, string Li
 
 public sealed record PlaySource(string Address, string Label, RuleBinding? Rule = null)
 {
+    // Legacy bindings do not retain how a route was chosen. Keep them explicit by default.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool AutoMatched { get; init; }
+    [JsonIgnore] public bool CanProbe => AutoMatched && Online && Rule is { Manual: false, Number: > 0 };
     [JsonIgnore] public bool Online => Address.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
     [JsonIgnore] public string Description => Rule != null ? $"{Rule.Name} · {Rule.Line}" :
         Online && Uri.TryCreate(Address, UriKind.Absolute, out var uri) ? uri.IdnHost : Path.GetFileName(Address);
@@ -55,6 +59,7 @@ public sealed partial class Episode
         int index = Sources.FindIndex(source.SameAs);
         if (index >= 0)
         {
+            if (!prefer && source.AutoMatched && !Sources[index].AutoMatched) return;
             if (!prefer) { Sources[index] = source; return; }
             Sources.RemoveAt(index);
         }

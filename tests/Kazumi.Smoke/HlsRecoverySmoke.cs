@@ -12,7 +12,7 @@ internal static class HlsRecoverySmoke
 {
     private const string Primary = "https://fixture-a.invalid/dusk/playlist.m3u8";
     private const string Backup = "https://fixture-b.invalid/dusk/playlist.m3u8";
-    private enum Scenario { Takeover, Resume, Pause, Wait, Close, Seek }
+    private enum Scenario { Takeover, Resume, Pause, Wait, Close, Seek, Mini, Minimize, Direct, Pinned }
     private sealed class Failure(string message) : Exception(message);
 
     [DllImport("user32.dll")]
@@ -21,8 +21,9 @@ internal static class HlsRecoverySmoke
     private static extern nint GetParent(nint handle);
 
     // Run on the existing STA entry thread, before the normal application or its data directory is opened.
-    internal static int Run()
+    internal static int Run(string[] names)
     {
+        var scenarios = names.Length == 0 ? Enum.GetValues<Scenario>() : names.Select(name => Enum.Parse<Scenario>(name, true)).ToArray();
         DirectoryInfo? temp = null;
         int result = 1;
         try
@@ -33,16 +34,17 @@ internal static class HlsRecoverySmoke
             var app = new App();
             app.InitializeComponent();
             app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
-            var first = new Trial(Scenario.Takeover, temp.FullName);
+            var first = new Trial(scenarios[0], temp.FullName);
             app.MainWindow = first.Window;
             app.Dispatcher.InvokeAsync(async () =>
             {
                 int failed = 0;
-                foreach (var scenario in Enum.GetValues<Scenario>())
+                for (int i = 0; i < scenarios.Length; i++)
                 {
+                    var scenario = scenarios[i];
                     try
                     {
-                        var trial = scenario == Scenario.Takeover ? first : new Trial(scenario, temp.FullName);
+                        var trial = i == 0 ? first : new Trial(scenario, temp.FullName);
                         app.MainWindow = trial.Window;
                         await trial.RunAsync();
                     }
@@ -90,6 +92,13 @@ internal static class HlsRecoverySmoke
     {
         internal int BackupAttempts { get; private set; }
 
+        internal override Task<List<SourceLine>> FetchLines(RuleClient client, string key, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (key is not ("A" or "B")) throw new Failure("Unexpected fixture key.");
+            return Task.FromResult<List<SourceLine>>([new(key, [new("第 1 集", key == "A" ? Primary : Backup)])]);
+        }
+
         internal override Task<string?> Address(PlaySource source, CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
@@ -128,11 +137,22 @@ internal static class HlsRecoverySmoke
             store = new(data);
             var library = new Library
             {
-                Online = false, ProbeSources = true, AutoMatch = false, AutoNext = false,
+                Online = false, ProbeSources = true, AutoMatch = true, AutoNext = false,
                 DefaultSpeed = 1, Volume = 0, Resume = false, SystemMediaControls = false
             };
-            item = new Entry(new Show(-71, "Dusk"));
-            episode = new Episode { Number = 1, Name = "1", Sources = [new(Primary, "A"), new(Backup, "B")] };
+            var fixtureRule = RuleBookSamples.Template.Replace("video.example.invalid", "video.example.com");
+            var client = new RuleClient(fixtureRule);
+            library.Rules.Items.Add(new() { Name = client.Name, Json = fixtureRule, Enabled = true });
+            item = new Entry(new Show(71, "Dusk"));
+            PlaySource Route(string name, string address) => new(address, name,
+                new(client.Name, client.Host, name, name, 1, "第 1 集", false)) { AutoMatched = true };
+            var first = scenario switch
+            {
+                Scenario.Direct => new PlaySource(Primary, "A"),
+                Scenario.Pinned => Route("A", Primary) with { AutoMatched = false },
+                _ => Route("A", Primary)
+            };
+            episode = new Episode { Number = 1, Name = "1", Sources = [first, Route("B", Backup)] };
             item.Bind([episode], "HLS");
             library.Store(item);
             store.Save(library);
@@ -177,13 +197,21 @@ internal static class HlsRecoverySmoke
         private void Click(Button button)
         {
             Require(button.IsEnabled && button.IsVisible, "Control unavailable: " + button.Name);
+            long before = timer.ElapsedMilliseconds;
             button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            long elapsed = timer.ElapsedMilliseconds - before;
+            if (scenario == Scenario.Mini)
+                Require(elapsed < 1000, "A mini-window change stalled the dispatcher for at least one second");
+            if (elapsed >= 200 || scenario == Scenario.Mini)
+                Console.WriteLine($"HLS {scenario} {button.Name} handler {elapsed} ms at {before} ms.");
         }
 
         private void Beat(object? sender, EventArgs e)
         {
             long now = timer.ElapsedMilliseconds;
-            worstGap = Math.Max(worstGap, now - Interlocked.Exchange(ref beat, now));
+            long gap = now - Interlocked.Exchange(ref beat, now);
+            worstGap = Math.Max(worstGap, gap);
+            if (gap >= 300) Console.WriteLine($"HLS {scenario} dispatcher gap {gap} ms, ended at {now} ms.");
         }
 
         // A synchronous VLC Stop() on a blocked segment can stall the dispatcher indefinitely.
@@ -216,13 +244,27 @@ internal static class HlsRecoverySmoke
                 beat = timer.ElapsedMilliseconds;
                 pulse.Start();
                 watchdog.Change(100, 100);
-                await Until(() => Window.IsRecovering, "Standby did not start", 22000);
-                CheckPrimary();
-                anchor = original.Time;
-                Require(fixture.PrimaryBlocked && anchor > 1500, "No mid-stream stall");
-                await Until(() => fixture.BackupStarted, "Standby media was not requested");
-                if (scenario == Scenario.Takeover) await Takeover();
-                else await Cancel();
+                if (scenario is Scenario.Direct or Scenario.Pinned)
+                {
+                    await Until(() => fixture.PrimaryBlocked && original.Time > 4200, "No protected stream stall", 14000);
+                    anchor = original.Time;
+                    await Task.Delay(6200);
+                    CheckPrimary();
+                    Require(!Window.IsRecovering && !fixture.BackupStarted && sources.BackupAttempts == 0 &&
+                        sources.Trials.Count == 0, "Explicit source triggered trial");
+                    fixture.ReleasePrimary();
+                    await Until(() => original.Time > anchor + 480, "Explicit source did not recover");
+                }
+                else
+                {
+                    await Until(() => Window.IsRecovering, "Standby did not start", 22000);
+                    CheckPrimary();
+                    anchor = original.Time;
+                    Require(fixture.PrimaryBlocked && anchor > 1500, "No mid-stream stall");
+                    await Until(() => fixture.BackupStarted, "Standby media was not requested");
+                    if (scenario == Scenario.Takeover) await Takeover();
+                    else await Cancel();
+                }
                 Require(Volatile.Read(ref forcedRelease) == 0, "UI thread blocked during native Stop");
                 Require(ReferenceEquals(item.Current, episode) && episode.Sources.Count == 2, "Episode or sources lost");
             }
@@ -285,6 +327,8 @@ internal static class HlsRecoverySmoke
                     return;
                 case Scenario.Pause: Click(Window.PlayButton); break;
                 case Scenario.Wait: Click(Window.WaitLonger); break;
+                case Scenario.Mini: Click(Window.MiniButton); break;
+                case Scenario.Minimize: Window.WindowState = WindowState.Minimized; break;
                 case Scenario.Seek: Click(Window.ForwardButton); break;
                 case Scenario.Resume:
                     fixture.ReleasePrimary();
@@ -296,6 +340,13 @@ internal static class HlsRecoverySmoke
             CheckPrimary();
             int attempts = sources.BackupAttempts;
             fixture.ReleaseBackup();
+            if (scenario is Scenario.Mini or Scenario.Minimize)
+            {
+                await Task.Delay(6800);
+                Require(!Window.IsRecovering && attempts == sources.BackupAttempts, "Restarted in mini or background");
+                if (scenario == Scenario.Mini) Click(Window.MiniButton);
+                else Window.WindowState = WindowState.Normal;
+            }
             if (scenario == Scenario.Wait)
             {
                 Require(Window.WaitLonger.Visibility == Visibility.Collapsed, "Wait button still visible");

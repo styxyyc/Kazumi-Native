@@ -13,10 +13,9 @@ public partial class PlayerWindow
     private int retiringSlots;
     private readonly List<PlaySource> blockedRoutes = [];
     internal bool IsRecovering => recoveryWork != null;
-    private bool CanRecover => library.ProbeSources && !closing && !stopped && ready && onlineSlot != null &&
-        !pausedIntent && !dragging && !TouchSeeking && Now >= seekUntil && Now >= extendUntil && !AwayFromPlayer &&
-        !SyncplayActive && player?.IsSeekable == true && position >= 0 && duration - position > 2200 &&
-        chosen?.Source.Online == true && (episode.Sources.Count > 1 || chosen.Source.Rule != null || sources.Automatic);
+    private bool CanRecover => ForegroundTrials && sources.AllowProbe(chosen?.Source) &&
+        !stopped && ready && onlineSlot != null && !pausedIntent && !dragging && !TouchSeeking &&
+        Now >= seekUntil && Now >= extendUntil && player?.IsSeekable == true && position >= 0 && duration - position > 2200;
 
     private async void RetireSlot(NativeVideoSlot slot, LibVLC owner, MediaPlayer old, Media media)
     {
@@ -38,7 +37,10 @@ public partial class PlayerWindow
     private void CheckOnlineRecovery(VLCState state)
     {
         if (player == null) return;
-        bool sampling = !dragging && !TouchSeeking && Now >= seekUntil && !pausedIntent &&
+        // Time spent in a floating window, minimized, or on another device is not evidence
+        // that a visible primary stream is still stalled when the user returns.
+        bool sampling = !mini && WindowState != WindowState.Minimized && !AwayFromPlayer &&
+            !SyncplayActive && !dragging && !TouchSeeking && Now >= seekUntil && !pausedIntent &&
             state is VLCState.Buffering or VLCState.Playing;
         if (!sampling || player.Time != position && player.Time >= 0) lastAdvance = Now;
         bool waiting = sampling && (state == VLCState.Buffering || Now - lastAdvance > 900);
@@ -72,7 +74,7 @@ public partial class PlayerWindow
             await foreach (var backup in sources.Options(episode, speed, _ => { }, null, work.Token, excluded))
             {
                 if (!StillStalled(work, original, target) || attempt >= 3 || retiringSlots >= 3) break;
-                if (backup.Playable == original.Playable || excluded.Any(s => RecoveryGate.SameRoute(s, backup.Source))) continue;
+                if (!sources.AllowProbe(backup.Source) || backup.Playable == original.Playable || excluded.Any(s => RecoveryGate.SameRoute(s, backup.Source))) continue;
                 if (!backup.Source.Online && !File.Exists(backup.Playable)) continue;
                 attempt++;
                 if (await TryReplacement(work, original, backup, target, previousDuration, host)) return;

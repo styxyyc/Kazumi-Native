@@ -6,6 +6,7 @@ namespace Kazumi.Core;
 
 public sealed partial class Library
 {
+    public bool BackgroundAudio { get; set; } = true;
     public bool TouchHold { get; set; } = true;
     public bool TouchSwipe { get; set; } = true;
 

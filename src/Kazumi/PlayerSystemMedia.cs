@@ -21,7 +21,7 @@ public partial class PlayerWindow
     private State systemStatus = State.Closed;
 
     private bool SystemActionsAvailable => !closing && library.SystemMediaControls && !transportLocked &&
-        !AwayFromPlayer && !ExternalActive && !dragging && !stopped && ready &&
+        !AwayFromPlayer && !PauseInBackground && !backgroundMuted && !ExternalActive && !dragging && !stopped && ready &&
         player != null && Keyboard.FocusedElement is not System.Windows.Controls.TextBox;
 
     private bool SystemCanOpen(Episode? target) => target != null &&

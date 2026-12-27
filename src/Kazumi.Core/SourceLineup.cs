@@ -8,7 +8,7 @@ public sealed record SourceMapping(int Number, LineItem Item);
 public sealed record RuleHit(RuleClient Client, MatchResult Match);
 public sealed record ResolvedLine(RuleHit Hit, SourceLineup Line, IReadOnlyList<SourceMapping> Map)
 {
-    public List<Episode> Episodes()
+    public List<Episode> Episodes(bool automatic = false)
     {
         var rule = Hit.Client;
         var result = new List<Episode>();
@@ -18,7 +18,7 @@ public sealed record ResolvedLine(RuleHit Hit, SourceLineup Line, IReadOnlyList<
             var link = new RuleBinding(rule.Name, rule.Host, Hit.Match.Key, Line.Name, label,
                 item.Source.Title, rule.UseWebView, (label ?? item.Index + 1) - number, !Line.IsUnique(item));
             var ep = new Episode(number, item.Source.Title, "");
-            ep.Add(new(item.Source.Url, rule.Name, link), true);
+            ep.Add(new(item.Source.Url, rule.Name, link) { AutoMatched = automatic }, true);
             result.Add(ep);
         }
         return result;

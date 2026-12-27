@@ -2,8 +2,8 @@
   <img src="docs/screenshots/icon.png" width="86" alt="Kazumi 暖霞琥珀图标">
   <h1>Kazumi for Windows</h1>
   <p>在 Windows 上整理动画、匹配分集，接着上次的进度看。</p>
-  <p><strong>0.7.1 预览 · Windows 10 / 11 x64 · 简体中文</strong></p>
-  <p><a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v0.7.1/Kazumi-0.7.1-win-x64.zip"><strong>下载 Windows x64 便携 ZIP</strong></a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v0.7.1">校验值与版本说明</a></p>
+  <p><strong>0.8.0 预览 · Windows 10 / 11 x64 · 简体中文</strong></p>
+  <p><a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v0.8.0/Kazumi-0.8.0-win-x64.zip"><strong>下载 Windows x64 便携 ZIP</strong></a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v0.8.0">校验值与版本说明</a></p>
   <p><a href="https://github.com/styxyyc/Kazumi-Native/tree/main">iPhone 和 iPad</a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/tree/macos">Mac</a>　·　<a href="CHANGELOG.md">Windows 版本记录</a></p>
 </div>
 
@@ -14,13 +14,14 @@
 
 [首页与片库](docs/LIBRARY.md) · [播放指南](docs/PLAYER.md) · [画面增强、投屏与一起看](docs/ADVANCED.md) · [下载与同步](docs/SYNC.md) · [软件更新](docs/UPDATES.md) · [来源与隐私](docs/SOURCES.md) · [Windows 11 适配与跨端差异](docs/WINDOWS11.md) · [开发计划](docs/PLAN.md) · [76 项功能对照](docs/STATUS.md) · [验收记录](docs/VERIFICATION.md) · [许可](docs/NOTICE.md)
 
-## 0.7.1 新增内容
+## 0.8.0 新增内容
 
-- 按 Ctrl + Shift + P 或点击侧栏底部的键盘图标，按名称或快捷键查找常用命令。上下键选择，回车执行，Esc 关闭。
-- 触屏轻点显示或隐藏控制，双击左侧快退、右侧快进、中间暂停或继续。横滑松手后跳转，支持的本地视频会显示预览帧。长按加速，双指张开铺满，捏合恢复完整画面。长按和横滑可在「设置 → 播放」分别关闭。
-- 修复不同缩放的显示器之间切换时迷你窗口可能偏移的问题。恢复窗口时重新检查工作区，避免标题栏落在屏幕外。
+- 开启自动匹配和线路比较后，在上次看到的位置静音比较同集候选。检查可跳转性、片长和实际出画时间，保留试播结果供查看。比较会增加流量，默认关闭。
+- 已保存直链、手选线路、本地文件和下载不参加试播。旧版本未记录选择方式的规则按手选处理，可在播放器的来源菜单允许本集自动试播。首帧前无法打开仍按顺序尝试其他已保存来源。
+- 进入迷你窗口或最小化立即取消自动接管。恢复后重新计算等待时间。
+- 「设置 → 播放」新增「最小化播放器后继续播放」，默认开启。关闭后最小化会保存进度并暂停，还原后手动继续。
 
-[查看快速命令](docs/screenshots/windows-commands.png) · [触屏操作](docs/PLAYER.md#触屏播放)
+[试播设置](docs/screenshots/windows-sourcePrefs.png) · [换线条件与限制](docs/PLAYER.md#卡顿时如何切换)
 
 ## 画面增强与共享播放
 
@@ -71,7 +72,7 @@ Ctrl + Shift + P 打开快速命令，Ctrl + O 选择视频，Ctrl + K / Ctrl + 
 
 OCR 需要 x64 Visual C++ 运行库。TMDB 剧照、弹弹play 在线弹幕需用户自行提供获批凭据。放送提醒在应用运行时工作，当天再次打开可补发。详见[首页、搜索与媒体库](docs/LIBRARY.md)。
 
-默认获取 Bangumi 资料及 AniList 横幅。启用规则后，自动匹配可发送公开片名，手动搜索发送确认的关键词。联网资料和自动匹配分别开关。多线路试播产生额外流量。静态网页解析需要 WebView2 Runtime。
+默认获取 Bangumi 资料及 AniList 横幅。启用规则后，自动匹配可发送公开片名，手动搜索发送确认的关键词。联网资料和自动匹配分别开关。多线路试播产生额外流量，仅在自动匹配与比较均开启时工作。静态网页解析需要 WebView2 Runtime。
 
 ## 源码构建与复核
 

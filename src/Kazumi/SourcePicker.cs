@@ -49,7 +49,14 @@ public partial class MainWindow
             var choice = Choice(source.Online ? "link" : "file", source.Description,
                 source == ep.Primary ? "首选 · 继续播放" : "设为首选并播放", () =>
                 {
-                    ep.Add(source, true);
+                    if (activePlayer?.IsPlayingEntry(entry, ep.Number) == true)
+                    {
+                        Dismiss();
+                        activePlayer.ChooseSourceManually(source);
+                        RevealPlayer();
+                        return;
+                    }
+                    ep.Add(source with { AutoMatched = false }, true);
                     Save();
                     Play(entry, ep);
                 });

@@ -150,6 +150,7 @@ public partial class PlayerWindow
         CancelTouch();
         HideMenu();
         if (fullscreen) ToggleFullscreen();
+        StopTrials();
         if (!mini && Enhanced != null) RestoreOriginal("迷你播放使用原画");
         if (!mini)
         {
@@ -166,9 +167,11 @@ public partial class PlayerWindow
         {
             Topmost = previousTopmost;
             WindowState = WindowState.Normal;
+            // Apply the final rectangle before raising either constraint. Otherwise WPF
+            // resizes the video surface three times while the input can be blocked.
+            DesktopPlacement.Restore(this, previousBounds);
             MinWidth = 650;
             MinHeight = 366;
-            DesktopPlacement.Restore(this, previousBounds);
             WindowState = previousState;
         }
         mini = !mini;

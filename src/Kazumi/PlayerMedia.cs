@@ -119,18 +119,47 @@ public partial class PlayerWindow
         Option("返回播放", false, () => { });
     });
 
+    internal void ChooseSourceManually(PlaySource source)
+    {
+        if (closing) return;
+        StopTrials();
+        var selected = source with { AutoMatched = false };
+        if (ready && !stopped && chosen != null && chosen.Source.SameAs(selected))
+        {
+            episode.Add(selected, true);
+            chosen = chosen with { Source = selected };
+            save();
+            return;
+        }
+        PlayEpisode(episode, selected);
+    }
+
     private void ShowSources()
     {
         CancelRecovery();
         if (openMenu == SourceButton) { HideMenu(); return; }
         if (!ToggleMenu(SourceButton)) return;
         Heading($"第 {episode.Number} 集 · 保留当前进度");
+        if (chosen?.Source is { Online: true, Rule: { Manual: false, Number: > 0 } } selectedRoute &&
+            ready && !stopped && sources.Automatic && library.ProbeSources)
+        {
+            Option(selectedRoute.CanProbe ? "保留当前线路，关闭本集试播" : "允许本集自动试播和换线", false, () =>
+            {
+                if (chosen == null || chosen.Source != selectedRoute) return;
+                StopTrials();
+                var updated = selectedRoute with { AutoMatched = !selectedRoute.CanProbe };
+                episode.Add(updated, true);
+                chosen = chosen with { Source = updated };
+                save();
+                Notify(updated.CanProbe ? "本集允许自动试播" : "本集保留指定线路");
+            });
+        }
         foreach (var source in episode.Sources)
         {
             bool selected = ready && !stopped && chosen?.Source.SameAs(source) == true;
             Option((selected ? "正在使用 · " : "") + source.Description, selected, () =>
             {
-                if (!selected) PlayEpisode(episode, source);
+                if (!selected) ChooseSourceManually(source);
             });
         }
         foreach (var source in episode.Sources.Where(x => x.Rule != null).DistinctBy(x => (x.Rule!.Name, x.Rule.Key)))
@@ -157,7 +186,7 @@ public partial class PlayerWindow
             MediaMenu(variants.Count == 0 ? "没有其他可确认集号的线路" : $"可用线路 · 第 {current.Number} 集", () =>
             {
                 foreach (var variant in variants)
-                    Option(variant.Description, false, () => PlayEpisode(current, variant));
+                    Option(variant.Description, false, () => ChooseSourceManually(variant));
                 Option("返回来源", false, ShowSources);
             });
         }

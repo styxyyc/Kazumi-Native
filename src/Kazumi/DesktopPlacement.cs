@@ -28,7 +28,7 @@ internal static class DesktopPlacement
         }
     }
 
-    private const uint Nearest = 2, NoZOrder = 4, NoActivate = 16, NoOwnerZOrder = 512;
+    private const uint Nearest = 2, NoZOrder = 4, NoActivate = 16, NoCopyBits = 256, NoOwnerZOrder = 512;
     private static int Scale(double value, uint dpi) => (int)Math.Round(value * dpi / 96d);
     private static nint Handle(Window window) => new WindowInteropHelper(window).Handle;
 
@@ -52,7 +52,9 @@ internal static class DesktopPlacement
     private static void Move(Window window, Bounds to)
     {
         if (to.Width < 1 || to.Height < 1) return;
-        SetWindowPos(Handle(window), 0, to.X, to.Y, to.Width, to.Height, NoZOrder | NoActivate | NoOwnerZOrder);
+        // WPF and the native video surface both repaint after resizing. Copying old
+        // pixels can synchronously wait for a stalled Direct3D surface.
+        SetWindowPos(Handle(window), 0, to.X, to.Y, to.Width, to.Height, NoZOrder | NoActivate | NoOwnerZOrder | NoCopyBits);
     }
 
     internal static void MakeMini(Window window, Bounds from) => Move(window, from.Mini(Work(from)));
