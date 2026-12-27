@@ -78,6 +78,8 @@ class Session(val catalog: Catalog, val library: Library) {
     var tab by mutableIntStateOf(0)
     var detail by mutableStateOf<Show?>(null)
     var selected by mutableIntStateOf(1)
+    var rulePage by mutableStateOf("")
+    var requested by mutableStateOf<Source?>(null)
     var sourceDialog by mutableStateOf(false)
     var playing by mutableStateOf(false)
     var query by mutableStateOf("")
@@ -91,10 +93,12 @@ class Session(val catalog: Catalog, val library: Library) {
         selected = library.latest(show.id)?.episode ?: library.bound(show.id).firstOrNull() ?: 1
         if (play) play(selected)
     }
-    fun play(n: Int) {
+    fun play(n: Int, choice:Source?=null) {
+        requested=choice
         selected = n
         playing = library.source(requireNotNull(detail).id,n) != null
         sourceDialog = !playing
+        rulePage=if(!playing && library.auto && library.rules.any {it.enabled}) "auto" else ""
     }
     fun edit(n: Int) {
         selected = n
@@ -107,6 +111,7 @@ class Session(val catalog: Catalog, val library: Library) {
 private fun App(s: Session, activity: MainActivity) {
     val saved = rememberSaveableStateHolder()
     val show = s.detail
+    if(s.rulePage.isNotEmpty()) RulePanel(s)
     BackHandler(!s.playing && (show != null || s.tab != 0)) {
         if (show != null) s.detail = null else s.tab = 0
     }
@@ -115,7 +120,7 @@ private fun App(s: Session, activity: MainActivity) {
             PlayerPage(s,show,activity)
         } else {
             saved.SaveableStateProvider("detail-" + show.id) { DetailPage(s,show) }
-            if (s.sourceDialog) Sources(s,show)
+            if (s.sourceDialog && s.rulePage.isEmpty()) Sources(s,show)
         }
     } else {
         val pages = listOf("首页","片库","历史","搜索")

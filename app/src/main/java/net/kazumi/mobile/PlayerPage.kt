@@ -37,7 +37,11 @@ fun PlayerPage(s: Session, show: Show, activity: MainActivity) {
     val horizontal = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val full = forced ?: horizontal
     val n = s.selected
-    val source = s.library.source(show.id,n) ?: return
+    val options=remember(n,s.requested) {
+        (listOfNotNull(s.requested)+s.library.active(show.id,n)).distinctBy {it.uri}
+    }
+    var index by remember(n) {mutableIntStateOf(0)}
+    val source=options.getOrNull(index) ?: return
     var attempt by remember(n) {mutableIntStateOf(0)}
     fun back() {
         if (full) forced = false else s.playing = false
@@ -49,7 +53,7 @@ fun PlayerPage(s: Session, show: Show, activity: MainActivity) {
     DisposableEffect(Unit) { onDispose {activity.display(false,false)} }
     val bound = remember(show.id) { s.library.bound(show.id) }
     val max = maxOf(show.count,n,bound.maxOrNull() ?: 1,s.library.directory(show.id).maxOfOrNull {it.number} ?: 1)
-    key(n,attempt) {
+    key(n,attempt,index) {
         val player = remember {
             ExoPlayer.Builder(activity).build().apply {
                 setAudioAttributes(AudioAttributes.DEFAULT,true)
@@ -67,6 +71,10 @@ fun PlayerPage(s: Session, show: Show, activity: MainActivity) {
         var dragging by remember { mutableStateOf<Long?>(null) }
         var controls by remember { mutableStateOf(true) }
         var interaction by remember { mutableIntStateOf(0) }
+        var diagnostic by remember {mutableStateOf(false)}
+        var resolved by remember {mutableStateOf(false)}
+        var rendered by remember {mutableStateOf(false)}
+        var failure by remember {mutableStateOf("媒体连接失败")}
         var stalled by remember { mutableStateOf(false) }
         LaunchedEffect(buffering) {
             if (buffering) {
@@ -79,8 +87,20 @@ fun PlayerPage(s: Session, show: Show, activity: MainActivity) {
         }
         val failed = error || stalled
 
+        LaunchedEffect(failed) {
+            if(failed && !rendered && index+1<options.size) index++
+        }
+        LaunchedEffect(source) {
+            val url=try { s.library.resolve(source) }
+            catch(e:kotlinx.coroutines.CancellationException){throw e}
+            catch(_:Exception){failure="线路解析失败，请重新搜源";error=true;return@LaunchedEffect}
+            resolved=true
+            player.setMediaItem(MediaItem.fromUri(url),time)
+            player.prepare()
+            player.playWhenReady=lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        }
         fun persist() {
-            if (!ready || error) return
+            if (!ready || error || !rendered) return
             time = player.currentPosition
             s.library.save(show,n,time,total,ended)
         }
@@ -100,16 +120,25 @@ fun PlayerPage(s: Session, show: Show, activity: MainActivity) {
                     running = isPlaying
                     if (!isPlaying) { controls=true; persist() }
                 }
-                override fun onPlayerError(e: PlaybackException) {error=true; controls=true}
+                override fun onRenderedFirstFrame() {
+                    rendered=true
+                    s.library.prefer(show.id,n,source)
+                    persist()
+                }
+                override fun onPlayerError(e: PlaybackException) {
+                    failure=when(e.errorCode) {
+                        in 3000..3999 -> "媒体格式异常"
+                        in 4000..4999 -> "视频解码失败"
+                        else -> "媒体连接失败"
+                    }+" · "+e.errorCode
+                    error=true; controls=true
+                }
             }
             val observer = LifecycleEventObserver { _, event ->
                 if (event == Lifecycle.Event.ON_PAUSE) {player.pause();persist()}
             }
             lifecycle.addObserver(observer)
             player.addListener(listener)
-            player.setMediaItem(MediaItem.fromUri(source.uri),time)
-            player.prepare()
-            player.playWhenReady = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
             onDispose {
                 persist()
                 lifecycle.removeObserver(observer)
@@ -148,10 +177,10 @@ fun PlayerPage(s: Session, show: Show, activity: MainActivity) {
                 if (buffering && !failed) LinearProgressIndicator(Modifier.align(Alignment.BottomCenter).fillMaxWidth(),color=white)
                 if (failed) {
                     Column(Modifier.align(Alignment.Center).padding(top=24.dp),horizontalAlignment=Alignment.CenterHorizontally) {
-                        Text(if(stalled)"等待视频超时" else "视频无法播放",color=white,fontWeight=FontWeight.Bold)
+                        Text(if(stalled)"等待视频超时" else failure,color=white,fontWeight=FontWeight.Bold)
                         Text("请检查文件权限、链接或视频格式",color=Color.LightGray,fontSize=13.sp)
                         Row {
-                            TextButton({attempt++}) {Text("重试",color=soft)}
+                            TextButton({index=0;attempt++}) {Text("重试",color=soft)}
                             TextButton({s.edit(n)}) {Text("更换来源",color=soft)}
                             TextButton({s.playing=false}) {Text("返回详情",color=soft)}
                         }
@@ -227,7 +256,32 @@ fun PlayerPage(s: Session, show: Show, activity: MainActivity) {
                             }
                         }
                     }
-                    TextButton({s.playing=false},Modifier.padding(top=16.dp)) {Text("返回详情",color=soft)}
+                    Row(Modifier.padding(top=16.dp)) {
+                        TextButton({s.playing=false}) {Text("返回详情",color=soft)}
+                        TextButton({diagnostic=true}) {Text("播放诊断",color=soft)}
+                    }
+                    if(index>0) Text("之前的来源未能出画，已切至备选 "+(index+1),color=soft)
+                    if(diagnostic) {
+                        val state=when {
+                            error->failure
+                            stalled->"等待超时"
+                            !resolved->"正在解析线路"
+                            buffering->"视频缓冲中"
+                            ended->"已播完"
+                            running->"播放中"
+                            else->"已暂停"
+                        }
+                        val kind=when {
+                            source.ref()!=null -> "规则线路"
+                            source.uri.startsWith("https:")->"HTTPS 直链"
+                            else->"本地文件"
+                        }
+                        AlertDialog(onDismissRequest={diagnostic=false},title={Text("播放诊断")},
+                            text={Text("第 $n 集 · "+kind+"\n本次候选 "+(index+1)+" / "+options.size+
+                                "\n状态 · "+state+"\n首帧 · "+(if(rendered)"已出画" else "未出画")+
+                                "\n位置 · "+stamp(time)+" / "+stamp(total))},
+                            confirmButton={TextButton({diagnostic=false}){Text("关闭")}})
+                    }
                 }
             }
         }

@@ -57,9 +57,9 @@ fun Sources(s: Session, show: Show) {
         scope.launch {
             busy=true
             try {
-                if(copy) s.library.importCopies(show,entries) else s.library.bind(show,entries)
+                val saved=if(copy) s.library.importCopies(show,entries) else entries.also {s.library.bind(show,it)}
                 s.sourceDialog=false
-                if (start != null) s.play(start)
+                if (start != null) s.play(start,saved[start])
             } catch (e: Exception) {
                 if(!copy && files.isNotEmpty() && e is SecurityException) {
                     copy=true
@@ -79,7 +79,7 @@ fun Sources(s: Session, show: Show) {
             Text(show.title,maxLines=2,overflow=TextOverflow.Ellipsis)
             Spacer(Modifier.height(8.dp))
             if(review) {
-                Text("按本季集号保存，留空跳过。新文件会替换同集来源，观看进度保留。",color=Muted,fontSize=13.sp)
+                Text("按本季集号保存，留空跳过。旧来源保留为备选，观看进度保留。",color=Muted,fontSize=13.sp)
                 LazyColumn(Modifier.weight(1f,fill=false)) {
                     itemsIndexed(files) { i, file ->
                         Row(Modifier.fillMaxWidth().padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -104,9 +104,10 @@ fun Sources(s: Session, show: Show) {
                 if(!valid) Text("请填写 1 至 5000 之间不重复的集号。",color=Teal,fontSize=13.sp)
             } else {
                 Column(Modifier.weight(1f,fill=false).verticalScroll(rememberScrollState())) {
+                    TextButton({s.rulePage="search"}) {Text("规则搜源与线路管理")}
                     current?.let {
                         Text((if(it.uri.startsWith("file:")) "应用内副本 · " else "已绑定 · ")+it.name,maxLines=3,overflow=TextOverflow.Ellipsis,color=Teal)
-                        TextButton({ bind(mapOf(n to null),null) }) { Text("移除本集来源，保留进度") }
+                        TextButton({ bind(mapOf(n to null),null) }) { Text("移除当前来源，保留进度") }
                     }
                     Text("请选择你有权使用的视频。可多选一季文件，再确认片名和集号。",fontSize=14.sp,color=Muted)
                     Button({

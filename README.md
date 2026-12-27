@@ -1,8 +1,10 @@
-# Kazumi Android 0.1.0
+# Kazumi Android 0.2.0
 
-2026-12-27 · Android 手机首版 · Android 8.0（API 26）及以上。独立 Kotlin 工程，Compose、Media3 与系统文件选择器。独立维护于 android 分支。
+2026-12-27 · Android 手机版 · Android 8.0（API 26）及以上。独立 Kotlin 工程，Compose、Media3 与系统文件选择器。独立维护于 android 分支。
 
 ## 直接使用
+
+首页齿轮可导入并启用规则，详情选源时进入「规则搜源与线路管理」。见[规则说明](docs/SOURCES-020.md)和[本版验收](docs/ACCEPTANCE-020.md)。
 
 按下方步骤构建后，执行 `adb install -r app/build/outputs/apk/debug/app-debug.apk`。调试签名仅供本地试用。
 
@@ -30,7 +32,6 @@ pwsh -NoProfile -File .\build-local.ps1
 
 ## 联网与存储
 
-在线搜索会向 Bangumi 发送关键词，打开详情会请求条目及分集，封面由图片服务提供。网络受限时先检查系统网络，无法刷新会提示重试，仍可查找本机作品和精选索引。日历、搜索和播放没有内置代理。媒体地址及本地引用按集保存在应用私有区，不要粘贴密码或长效令牌。仅使用网络、网络状态和 AndroidX 应用自身的接收器权限，不要求全盘存储、相机、麦克风或账号。
+在线搜索会向 Bangumi 发送关键词，打开详情会请求条目及分集，封面由图片服务提供。网络受限时先检查系统网络，无法刷新会提示重试，仍可查找本机作品和精选索引。可为 Bangumi 资料 API 单独设置 HTTP 代理，封面、规则和播放仍走系统网络。媒体地址及本地引用按集保存在应用私有区，不要粘贴密码或长效令牌。仅使用网络、网络状态和 AndroidX 应用自身的接收器权限，不要求全盘存储、相机、麦克风或账号。
 
-见[iOS 功能对照](docs/IOS-GAPS.md)、[参考与取舍](docs/PORT.md)、[验收记录](docs/ACCEPTANCE.md)、[第三方归属](app/src/main/assets/NOTICE.txt)及 [GPL v3](LICENSE)。本软件按现状提供，不保证外部服务持续可用。
-
+见[开发路线](docs/ROADMAP.md)、[iOS 功能对照](docs/IOS-GAPS.md)、[参考与取舍](docs/PORT.md)、[首版验收记录](docs/ACCEPTANCE.md)、[第三方归属](app/src/main/assets/NOTICE.txt)及 [GPL v3](LICENSE)。本软件按现状提供，不保证外部服务持续可用。

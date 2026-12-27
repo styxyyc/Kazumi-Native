@@ -1,3 +1,5 @@
+> 0.1.0 差异基线。0.2.0 已加入规则管理、自动匹配、集号偏移、多来源恢复、诊断和资料代理。A35、A41 尚待粘贴与跨站验证，A44 仅支持静态解析。见[本版验收](ACCEPTANCE-020.md)。
+
 # Kazumi 手机功能对照
 
 2026-12-27 · [iOS 0.2.2 源码](https://github.com/styxyyc/Kazumi-Native/tree/68e858d62e478cbcd3a22b2b20c5e82229b90bf0/Kazumi) 与 [Android 0.1.0 源码](../app/src/main/java/net/kazumi/mobile)。参考 [iOS 使用说明](https://github.com/styxyyc/Kazumi-Native/blob/68e858d62e478cbcd3a22b2b20c5e82229b90bf0/使用说明.md)、SearchView、ScheduleView、DetailView、LibraryView、RuleManager、PlaybackOptions、SettingsView 和 [Android 验收记录](ACCEPTANCE.md)。

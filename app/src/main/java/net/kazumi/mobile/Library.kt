@@ -21,7 +21,7 @@ class Library(context: Context) {
     private val media = context.filesDir.resolve("imports")
 
     // Some providers grant temporary access only. Never copy without consent.
-    suspend fun importCopies(show: Show, changes: Map<Int,Source?>) {
+    suspend fun importCopies(show: Show, changes: Map<Int,Source?>):Map<Int,Source> {
         val created = mutableListOf<File>()
         try {
             val copies = withContext(Dispatchers.IO) {
@@ -48,6 +48,7 @@ class Library(context: Context) {
                 }
             }
             bind(show,copies)
+            return copies
         } catch (e: Exception) {
             created.forEach { it.delete() }
             throw e
@@ -64,7 +65,64 @@ class Library(context: Context) {
         private set
     fun latest(id: Int) = item("last:$id")?.let(Mark::read)
     fun mark(id: Int, n: Int) = item("mark:$id:$n")?.let(Mark::read)
-    fun source(id: Int, n: Int) = item("source:$id:$n")?.let(Source::read)
+    var rules by mutableStateOf(JSONArray(prefs.getString("rules","[]")).rows().map {
+        StoredRule(it.getString("id"),Rule(it.getJSONObject("rule")),it.getBoolean("enabled"))
+    })
+        private set
+    var auto by mutableStateOf(prefs.getBoolean("auto",false))
+        private set
+    fun automatic(value:Boolean) {
+        auto=value
+        prefs.edit().putBoolean("auto",value).apply()
+    }
+    fun configure(entries:List<StoredRule>) {
+        val array=JSONArray()
+        entries.forEach { array.put(it.json()) }
+        rules=entries
+        val edit=prefs.edit().putString("rules",array.toString())
+        prefs.all.keys.filter { it.startsWith("source:") }.forEach { k ->
+            val (_,i,n)=k.split(":")
+            val keep=all(i.toInt(),n.toInt()).filter { candidate ->
+                val ref=candidate.ref()
+                ref==null || entries.any { it.id==ref.text("id") }
+            }
+            write(edit,k,keep)
+        }
+        edit.apply()
+        revision++
+    }
+    fun all(id:Int,n:Int):List<Source> {
+        val k="source:$id:$n"
+        return listOfNotNull(item(k)?.let(Source::read))+
+            JSONArray(prefs.getString("extra:$k","[]")).rows().map(Source::read)
+    }
+    fun active(id:Int,n:Int)=all(id,n).filter { source ->
+        val ref=source.ref()
+        ref==null || rules.any { it.enabled && it.id==ref.text("id") }
+    }
+    fun source(id:Int,n:Int)=active(id,n).firstOrNull()
+    private fun write(edit:android.content.SharedPreferences.Editor,k:String,entries:List<Source>) {
+        edit.putString(k,entries.firstOrNull()?.json()?.toString())
+        val array=JSONArray()
+        entries.drop(1).forEach {array.put(it.json())}
+        edit.putString("extra:$k",if(array.length()>0) array.toString() else null)
+    }
+    fun prefer(id:Int,n:Int,entry:Source) {
+        val list=all(id,n)
+        if(entry !in list || list.firstOrNull()==entry) return
+        val edit=prefs.edit()
+        write(edit,"source:$id:$n",listOf(entry)+(list-entry))
+        edit.apply()
+        revision++
+    }
+    suspend fun resolve(source:Source):String {
+        val ref=source.ref() ?: return source.uri
+        val rule=rules.single {it.enabled && it.id==ref.text("id")}.rule
+        val clip=rule.clips(ref.text("token")).single {
+            it.road==ref.text("road") && it.label==ref.text("label")
+        }
+        return rule.media(clip)
+    }
     fun bound(id: Int) = prefs.all.keys.filter { it.startsWith("source:$id:") }
         .mapNotNull { it.substringAfterLast(':').toIntOrNull() }.sorted()
     fun history() = shows.mapNotNull { s -> latest(s.id)?.let { s to it } }.sortedByDescending { it.second.updated }
@@ -96,9 +154,9 @@ class Library(context: Context) {
     }
 
     // Retain read access only to the documents confirmed in the preview.
-    fun bind(show: Show, changes: Map<Int,Source?>) {
+    fun bind(show: Show, changes: Map<Int,Source?>, remove:Source?=null) {
         val id = show.id
-        val old = changes.keys.mapNotNull { source(id,it)?.uri }.toSet()
+        val old = changes.keys.flatMap { all(id,it) }.map { it.uri }.toSet()
         val retained = resolver.persistedUriPermissions.map { it.uri.toString() }.toSet()
         val acquired = mutableListOf<String>()
         try {
@@ -113,10 +171,17 @@ class Library(context: Context) {
         }
         remember(show)
         val editor = prefs.edit()
-        changes.forEach { (n,source) -> editor.putString("source:$id:$n",source?.json()?.toString()) }
+        changes.forEach { (n,source) ->
+            val list=all(id,n)
+            val next=if(source==null) list.filterNot {it==(remove ?: this.source(id,n))}
+                else (list+source).distinctBy {it.uri}
+            write(editor,"source:$id:$n",next)
+        }
         editor.apply()
-        val inUse = prefs.all.filterKeys { it.startsWith("source:") }.values
-            .map { JSONObject(it as String).getString("uri") }.toSet()
+        val inUse = prefs.all.keys.filter {it.startsWith("source:")}.flatMap {
+            val (_,i,n)=it.split(":")
+            all(i.toInt(),n.toInt()).map {src -> src.uri}
+        }.toSet()
         (old-inUse).forEach {
             if (it.startsWith("content:")) release(it)
             if (it.startsWith("file:")) {

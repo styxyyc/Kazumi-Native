@@ -137,7 +137,7 @@ fun About(close: () -> Unit) {
     val context = LocalContext.current
     var license by remember { mutableStateOf(false) }
     val content = if(license) remember { listOf("NOTICE.txt","LICENSE","Apache-2.0.txt").joinToString("\n\n") { name -> context.assets.open(name).bufferedReader().use { it.readText() } } }
-        else "Android 0.1.0 · 2026-12-27\n\n基于 Kazumi Native 的独立 Android 实现，与 Kazumi 官方团队无隶属关系。设计与暖霞琥珀图标 © 2026 Kazumi Native 贡献者。\n\nBangumi 提供公开目录与封面。搜索会发送关键词。仅播放你有权使用的文件或 HTTPS 直链。浏览记录、来源和收藏保存在本机。\n\n本软件按 GNU GPL v3 分发，不提供担保。"
+        else "Android 0.2.0 · 2026-12-27\n\n基于 Kazumi Native 的独立 Android 实现，与 Kazumi 官方团队无隶属关系。设计与暖霞琥珀图标 © 2026 Kazumi Native 贡献者。\n\nBangumi 提供公开目录与封面。搜索会发送关键词。仅播放你有权使用的文件或 HTTPS 直链。浏览记录、来源和收藏保存在本机。\n\n本软件按 GNU GPL v3 分发，不提供担保。"
     AlertDialog(onDismissRequest=close,title={Text("关于 Kazumi")},text={
         key(license) {Text(content,Modifier.verticalScroll(rememberScrollState()))}
     },confirmButton={TextButton(close){Text("关闭")}},dismissButton={

@@ -17,13 +17,29 @@ import java.util.concurrent.TimeUnit
 
 class Catalog(context: Context) {
     val selection = context.assets.open("selection.json").bufferedReader().use { JSONArray(it.readText()).shows() }
-    private val http = OkHttpClient.Builder().cache(Cache(context.cacheDir.resolve("catalog"), 16L*1024*1024))
+    private val preferences=context.getSharedPreferences("network",Context.MODE_PRIVATE)
+    var proxy=preferences.getString("api","").orEmpty()
+        private set
+    fun updateProxy(address:String) {
+        val value=address.trim()
+        val configured=if(value.isBlank()) null else {
+            val url=("http://"+value).toHttpUrl()
+            require(value.matches(Regex("[A-Za-z0-9.-]+:[0-9]+")) && url.port>0)
+            java.net.Proxy(java.net.Proxy.Type.HTTP,java.net.InetSocketAddress.createUnresolved(url.host,url.port))
+        }
+        http=direct.newBuilder().proxy(configured).build()
+        proxy=value
+        preferences.edit().putString("api",value).apply()
+    }
+    private val direct = OkHttpClient.Builder().cache(Cache(context.cacheDir.resolve("catalog"), 16L*1024*1024))
         .connectTimeout(5,TimeUnit.SECONDS).callTimeout(10,TimeUnit.SECONDS).build()
+    @Volatile private var http=direct
+    init { runCatching {updateProxy(proxy)} }
     private val base = "https://api.bgm.tv/"
 
     private fun fetch(url: String, payload: JSONObject? = null): String {
         val request = Request.Builder().url(url)
-            .header("User-Agent","Kazumi-Android/0.1 (https://github.com/styxyyc/Kazumi-Native)")
+            .header("User-Agent","Kazumi-Android/0.2 (https://github.com/styxyyc/Kazumi-Native)")
         payload?.let { request.post(it.toString().toRequestBody("application/json".toMediaType())) }
         return http.newCall(request.build()).execute().use {
             if (!it.isSuccessful) throw IOException("HTTP " + it.code)

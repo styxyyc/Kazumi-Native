@@ -143,6 +143,7 @@ fun Home(s: Session) {
     if (about) About { about=false }
     LazyColumn(contentPadding=PaddingValues(bottom=16.dp)) {
         item { Heading("Kazumi") {
+            IconButton({s.rulePage="manage"}) { Icon(Icons.Default.Settings,"视频源规则",tint=Teal) }
             IconButton({ about=true }) { Icon(Icons.Default.Info,"关于与许可",tint=Teal) }
             IconButton({s.tab=3}) { Icon(Icons.Default.Search,"搜索番剧",tint=Teal) }
         } }
