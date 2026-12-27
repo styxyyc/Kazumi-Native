@@ -28,7 +28,7 @@ public static class DetailTests
         var previous = entry.Watched;
         Check(entry.MarkWatched(2, true) && entry.Find(2)?.Finished == true && entry.LastNumber == 2,
             "manual mark without source");
-        Check(!entry.MarkWatched(2, true) && !entry.MarkWatched(0, true) && !entry.MarkWatched(100000, true),
+        Check(!entry.MarkWatched(2, true) && !entry.MarkWatched(0, true) && !entry.MarkWatched(100001, true),
             "reject repeated and invalid marks");
         Check(entry.MarkWatched(2, false) && entry.Find(2) == null && first.Position == 40000 &&
             entry.Watched == previous && entry.LastNumber == 1, "restore previous progress");

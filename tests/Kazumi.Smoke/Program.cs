@@ -19,11 +19,13 @@ internal static class Program
         Directory.CreateDirectory(output);
         var store = new LibraryStore(root);
         store.Save(new Library { Online = live, Theme = "Light", RotateFeatured = false });
+        WindowsCredentialStore.UseTemporaryNamespace();
         var app = new App();
         app.InitializeComponent();
         var sample = Path.Combine(AppContext.BaseDirectory,"Assets","Dusk.mp4");
         var w = new MainWindow(root,live ? [] : [sample]) { Width = 1180, Height = 780, ShowActivated = false, ShowInTaskbar = false };
         Window scope = w;
+        app.MainWindow = w;
         w.Show();
         if (w.Sidebar.CornerRadius != new CornerRadius(0) || w.Sidebar.Margin != new Thickness(0) ||
             w.Sidebar.BorderThickness != new Thickness(0,0,1,0))
@@ -33,6 +35,7 @@ internal static class Program
         {
             try
             {
+                if (app.Windows.Count != 1 || app.MainWindow != w) throw new Exception("Unexpected window outside isolated smoke");
                 if (live)
                 {
                     for (int i = 0; i < 50 && Find("人气番剧") == null; i++) await Task.Delay(300);
@@ -175,6 +178,11 @@ internal static class Program
                     await Shot("subtitlePrefs", 150);
                     Click("弹幕");
                     await Shot("danmakuPrefs", 150);
+                    Click("账号与数据");
+                    await Shot("data", 180);
+                    Click("WebDAV 同步");
+                    await Shot("webdav", 160);
+                    if (Find("连接并预览") != null) throw new Exception("Blank connection form should not be enabled");
                     Click("关于 Kazumi");
                     await Shot("about", 150);
                     Click("视频源规则");
@@ -190,6 +198,14 @@ internal static class Program
                     ChooseSettings();
                     scope.Close();
                     scope = w;
+                    Click("下载管理");
+                    await Shot("downloads", 180);
+                    Click("视频空间管理");
+                    Click("返回下载队列");
+                    Click("完成");
+                    await BackupSmoke();
+                    await TransferSmoke();
+                    await HlsSmoke.Run(root, sample);
                     await WebMediaSmoke.RunAsync(root);
                     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(9));
                     var sampleScore = await Task.Run(() => StreamProbe.Measure(sample, timeout.Token));
@@ -239,6 +255,143 @@ internal static class Program
             var b = Find(name) ?? throw new Exception("Missing action " + name);
             b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             scope.UpdateLayout();
+        }
+        async Task TransferSmoke()
+        {
+            var temp = Path.Combine(root, "transfer");
+            var disk = new LibraryStore(temp);
+            var daylight = new Entry(new Show(77, "暮色湖畔 · 离线试播")) { Status = WatchStatus.Watching };
+            daylight.Bind(Enumerable.Range(1, 4).Select(n => new Episode(n, $"第 {n} 集",
+                $"https://media.example.org/demo-{n}.mp4")), "视频直链");
+            disk.Save(new Library { Entries = [daylight], Online = false, AutoMatch = false, ProbeSources = false, Theme = "Light" });
+            var handler = new SampleStream(sample);
+            using var client = new System.Net.Http.HttpClient(handler);
+            var window = new MainWindow(temp, [])
+            {
+                Width = 1080, Height = 726, ShowActivated = false, ShowInTaskbar = false,
+                OfflineFactory = files => new OfflineTransfer(files, client)
+            };
+            try
+            {
+                scope = window;
+                window.Show();
+                window.UpdateLayout();
+                Click("媒体库");
+                Click(daylight.Show.Title);
+                Click("选集下载");
+                await Shot("download-select", 200);
+                Click("开始下载");
+                if (handler.Requests != 0 || disk.Load().Downloads.Count != 0) throw new Exception("Unconfirmed download");
+                Click("有权保存，加入队列");
+                await handler.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                Click("暂停");
+                await Ready("继续");
+                if (disk.Load().Downloads.Single().State != OfflineState.Paused) throw new Exception("Pause not saved");
+                Click("继续");
+                await Ready("离线播放");
+                var state = disk.Load();
+                var job = state.Downloads.Single();
+                var copy = new OfflineFiles(temp).Inventory(state, job)!;
+                if (handler.Requests != 2 || job.State != OfflineState.Ready || !File.Exists(copy.Path) ||
+                    !File.ReadAllBytes(sample).SequenceEqual(File.ReadAllBytes(copy.Path)) ||
+                    state.Entries.Single().Find(job.Number)?.Source != copy.Path) throw new Exception("Offline validation");
+                await Shot("download-queue", 180);
+                Click("离线播放");
+                await Task.Delay(1900);
+                Click("下载管理");
+                Click("视频空间管理");
+                await Ready("只选已看完");
+                if (Find("选择整部") != null) throw new Exception("Active playback must block removal");
+                Click("返回下载队列");
+                Click("完成");
+                app.Windows.OfType<PlayerWindow>().Single().Close();
+                window.UpdateLayout();
+                if (disk.Load().History.Single().Current?.Position is not > 250) throw new Exception("Offline playback");
+                Click("下载管理");
+                Click("视频空间管理");
+                await Ready("选择整部");
+                Click("选择整部");
+                await Shot("storage", 170);
+                Click("移除所选");
+                Click("确认");
+                var remaining = disk.Load();
+                if (remaining.Downloads.Count != 0 || File.Exists(copy.Path) || !File.Exists(sample) ||
+                    remaining.History.Single().Current?.Primary?.Online != true) throw new Exception("Original source lost");
+                Console.WriteLine("Offline UI: confirmation, pause, resume, decode, play, protect active file and remove passed.");
+            }
+            finally { window.Close(); scope = w; }
+
+            async Task Ready(string label)
+            {
+                for (int i = 0; i < 240 && Find(label) == null; i++) await Task.Delay(50);
+                if (Find(label) == null) throw new Exception($"Queue action {label}, {window.SheetTitle.Text}, {disk.Load().Downloads.FirstOrDefault()?.Error}");
+            }
+        }
+        async Task BackupSmoke()
+        {
+            var imported = new Library();
+            var show = new Show(101, "星辰");
+            var story = new Entry(show) { Status = WatchStatus.Watching, Favorite = true, Groups = ["周末放映"] };
+            story.MarkWatched(2, true);
+            imported.Store(story);
+            var file = Path.Combine(root, "export.json");
+            MainWindow.WriteBackupFile(file, LibraryExchange.Export(imported), default);
+            using (var stop = new CancellationTokenSource())
+            {
+                stop.Cancel();
+                try { MainWindow.WriteBackupFile(file, [1,2,3], stop.Token); throw new Exception("Canceled overwrite"); }
+                catch (OperationCanceledException) { }
+            }
+            w.PreviewBackup(await LibraryExchange.ReadFileAsync(file, default), false);
+            await AwaitAction("合并到本机");
+            Click("合并到本机");
+            await AwaitDismiss();
+            var local = store.Load();
+            if (local.Entries.Count != 2 || local.Resolve(show).Current?.Number != 2 || !local.Entries.Any(e => e.Private))
+                throw new Exception("Preview merge lost local data");
+            story.Status = WatchStatus.Finished; story.Favorite = false; story.IntroSeconds = 90;
+            story.MarkWatched(3, true);
+            imported.Store(new Entry(new Show(102, "日落")) { Favorite = true, Groups = ["收藏"] });
+            int writes = 0;
+            Task Write(byte[] bytes, CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                var sending = LibraryExchange.Import(bytes, true);
+                if (sending.Entries.Count != 2 || sending.Resolve(show).Status != WatchStatus.Finished ||
+                    store.Load().Resolve(show).Status != WatchStatus.Watching)
+                    throw new Exception("Upload missing content or premature local commit");
+                writes++;
+                return Task.CompletedTask;
+            }
+            var other = LibraryExchange.Export(imported, true);
+            w.PreviewBackup(other, true, Write, "示例媒体库 · Kazumi-Library-v1.json");
+            await AwaitAction("合并并写回");
+            await Shot("compare", 160);
+            Click("星辰 · 远端 · 看完 · 片头 90 秒");
+            Click("合并并写回");
+            if (writes != 0) throw new Exception("Remote write without confirmation");
+            Click("返回对照");
+            Click("取消");
+            if (writes != 0 || store.Load().Resolve(show).Status != WatchStatus.Watching) throw new Exception("Canceled preview");
+            w.PreviewBackup(other, true, Write);
+            await AwaitAction("合并并写回");
+            Click("星辰 · 远端 · 看完 · 片头 90 秒");
+            Click("合并并写回");
+            Click("确认写回");
+            await AwaitDismiss();
+            if (writes != 1 || store.Load().Resolve(show).Status != WatchStatus.Finished) throw new Exception("Confirmed merge");
+            Console.WriteLine("Local import, WebDAV confirmation, cancellation and fake upload passed.");
+            async Task AwaitAction(string name)
+            {
+                for (int i = 0; i < 100 && Find(name) == null; i++) await Task.Delay(40);
+                if (Find(name) == null) throw new Exception("Backup dialog missing " + name);
+            }
+            async Task AwaitDismiss()
+            {
+                for (int i = 0; i < 100 && w.Shade.IsVisible; i++) await Task.Delay(40);
+                if (w.Shade.IsVisible) throw new Exception("Backup dialog failed: " + w.SheetTitle.Text);
+                w.UpdateLayout();
+            }
         }
         async Task RecognitionSmoke(string folder)
         {

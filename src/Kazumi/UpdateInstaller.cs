@@ -67,7 +67,7 @@ internal static class UpdateInstaller
             string transfer = Path.Combine(destinationParent,".Kazumi-transfer-" + id.ToString("N"));
             if (Directory.Exists(stage) || Directory.Exists(transfer)) return 2;
             var incoming = Task.Run(() => PortableUpdate.ExtractAsync(Path.Combine(folder,title+".zip"),digest,Current,transfer)).GetAwaiter().GetResult();
-            Directory.Move(incoming,stage);
+            PortableUpdate.MoveVerified(incoming, stage, Current);
             Directory.Delete(transfer); // now empty
             ready.Set();
             if (!parent.WaitForExit(45000)) return 3;
@@ -79,8 +79,8 @@ internal static class UpdateInstaller
             }
             catch
             {
-                Directory.Move(target,stage);
-                Directory.Move(backup,target);
+                PortableUpdate.MoveVerified(target, stage, Current);
+                PortableUpdate.MoveVerified(backup, target, previous);
                 throw;
             }
             return 0;

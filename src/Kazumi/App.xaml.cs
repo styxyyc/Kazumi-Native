@@ -8,6 +8,8 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        // An embedded host may have already supplied its own window and data root.
+        if (MainWindow != null) return;
         var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Kazumi.Native");
         if (e.Args.FirstOrDefault() == UpdateInstaller.ApplyCommand)
         {

@@ -31,11 +31,14 @@ internal static class WindowsCredentialStore
     [DllImport("advapi32.dll")]
     private static extern void CredFree(IntPtr pointer);
 
+    private static string credentialPrefix = "Kazumi.Native/";
+    internal static void UseTemporaryNamespace() => credentialPrefix = $"Kazumi.Native/Test-{Guid.NewGuid():N}/";
+
     private static string Target(string name)
     {
         if (string.IsNullOrWhiteSpace(name) || name.Length > 200 || name.Any(char.IsControl))
             throw new ArgumentException("凭据名称无效。", nameof(name));
-        return "Kazumi.Native/" + name;
+        return credentialPrefix + name;
     }
 
     internal static string? Get(string name)

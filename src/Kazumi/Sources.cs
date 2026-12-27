@@ -77,6 +77,8 @@ public partial class MainWindow
     private CancellationToken ShowSheet(string title)
     {
         Dismiss();
+        toastTimer.Stop();
+        Toast.Visibility = Visibility.Collapsed;
         sheetWork.Dispose();
         sheetWork = new();
         SheetTitle.Text = title;
@@ -130,6 +132,8 @@ public partial class MainWindow
             Dialog.Children.Add(Para(entry.Show.Title).Gap(b:12));
             if (entry.Find(n) is { HasSource:true } ep)
                 Dialog.Children.Add(Choice("repeat", $"本集的 {ep.Sources.Count} 个来源", "切换、设为首选或移除单个来源", () => ManageEpisode(entry, ep)));
+            if (entry.Items.Any(x => x.Sources.Any(s => s.Online)))
+                Dialog.Children.Add(Choice("download", "选集下载", "从已保存的授权直链中选择", () => DownloadEpisodes(entry, n)));
             var enabled = SourceDiscovery.Enabled(library).ToList();
             if (enabled.Count != 0)
             {

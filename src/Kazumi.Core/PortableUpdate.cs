@@ -115,6 +115,19 @@ public static class PortableUpdate
         }
     }
 
+    // Windows may temporarily keep a handle open on a newly extracted executable. Only retry a
+    // directory move for access/sharing violations, never overwrite an existing target or skip validation.
+    public static void MoveVerified(string source, string destination, Version version)
+    {
+        FileMoves.RetryBusy(() =>
+        {
+            ValidateDirectory(source, version);
+            if (Directory.Exists(destination) || File.Exists(destination))
+                throw new InvalidDataException("更新目标已被占用，请重新选择空目录。");
+            Directory.Move(source, destination);
+        });
+    }
+
     public static string Swap(string current, Version previous, string stage, Version next)
     {
         var live = new DirectoryInfo(current);
@@ -123,14 +136,13 @@ public static class PortableUpdate
             || !live.Parent.FullName.Equals(replacement.Parent?.FullName,StringComparison.OrdinalIgnoreCase)
             || !replacement.Name.StartsWith(".Kazumi-new-",StringComparison.Ordinal))
             throw new InvalidDataException("更新目标目录或版本无效。");
-        ValidateDirectory(current,previous);
         ValidateDirectory(stage,next);
         string backup = Path.Combine(live.Parent.FullName,$"Kazumi-{previous.ToString(3)}-backup-{Guid.NewGuid():N}");
-        Directory.Move(current,backup);
-        try { Directory.Move(stage,current); }
+        MoveVerified(current, backup, previous);
+        try { MoveVerified(stage, current, next); }
         catch
         {
-            Directory.Move(backup,current);
+            MoveVerified(backup, current, previous);
             throw;
         }
         return backup;

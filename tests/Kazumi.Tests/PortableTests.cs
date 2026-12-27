@@ -22,7 +22,18 @@ internal static class PortableTests
             try { PortableUpdate.Inspect(check,root); throw new Exception($"Accepted unsafe ZIP entry {path}"); }
             catch (InvalidDataException) { }
         }
-        Console.WriteLine("Portable ZIP layout and invalid entry guards passed.");
+        int attempts = 0;
+        FileMoves.RetryBusy(() =>
+        {
+            if (++attempts == 1) throw new IOException("sharing", unchecked((int)0x80070020));
+            if (attempts == 2) throw new UnauthorizedAccessException();
+        });
+        if (attempts != 3) throw new Exception("Transient Windows lock not retried");
+        int invalid = 0;
+        try { FileMoves.RetryBusy(() => { invalid++; throw new InvalidDataException("invalid"); }); }
+        catch (InvalidDataException) { }
+        if (invalid != 1) throw new Exception("Do not retry a validation failure");
+        Console.WriteLine("Portable ZIP layout, invalid entry guards and bounded file lock retry passed.");
     }
 
     public static async Task Run(string file,string? previous,bool remote)
@@ -59,28 +70,41 @@ internal static class PortableTests
             File.Delete(stray);
             Console.WriteLine("Verified portable inventory, Windows assemblies and package digest.");
             if (previous == null) return;
-            // Use only the previous build's binaries, in an isolated test directory.
             var previousVersion = Version.Parse(AssemblyName.GetAssemblyName(Path.Combine(previous,"Kazumi.dll")).Version!.ToString(3));
             string primary = Path.Combine(root.FullName,"App");
-            Directory.CreateDirectory(primary);
-            var paths = new List<string>();
-            foreach (string relative in new[] { "Kazumi.exe","Kazumi.dll","Kazumi.Core.dll","Kazumi.runtimeconfig.json",
-                "coreclr.dll","PresentationFramework.dll","libvlc/win-x64/libvlc.dll","Assets/Dusk.mp4" })
+            if (File.Exists(previous + ".zip") && File.Exists(previous + ".zip.sha256"))
             {
-                string destination = Path.Combine(primary,relative);
-                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-                File.Copy(Path.Combine(previous,relative),destination);
-                paths.Add(relative);
+                var oldDigest = (await File.ReadAllTextAsync(previous + ".zip.sha256")).Split(' ')[0].Trim();
+                var old = await PortableUpdate.ExtractAsync(previous + ".zip", oldDigest, previousVersion, root.FullName);
+                PortableUpdate.MoveVerified(old, primary, previousVersion);
+                Console.WriteLine($"Extracted complete previous release {previousVersion}.");
             }
-            File.WriteAllLines(Path.Combine(primary,PortableUpdate.Inventory),
-                new[] { "Kazumi Native Windows " + previousVersion.ToString(3) }.Concat(paths));
+            else
+            {
+                Directory.CreateDirectory(primary);
+                var paths = new List<string>();
+                foreach (string relative in new[] { "Kazumi.exe","Kazumi.dll","Kazumi.Core.dll","Kazumi.runtimeconfig.json",
+                    "coreclr.dll","PresentationFramework.dll","libvlc/win-x64/libvlc.dll","Assets/Dusk.mp4" })
+                {
+                    string destination = Path.Combine(primary,relative);
+                    Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                    File.Copy(Path.Combine(previous,relative),destination);
+                    paths.Add(relative);
+                }
+                File.WriteAllLines(Path.Combine(primary,PortableUpdate.Inventory),
+                    new[] { "Kazumi Native Windows " + previousVersion.ToString(3) }.Concat(paths));
+            }
             string staging = Path.Combine(root.FullName,".Kazumi-new-" + Guid.NewGuid().ToString("N"));
-            Directory.Move(extracted,staging);
+            PortableUpdate.MoveVerified(extracted, staging, current);
             var copy = PortableUpdate.Swap(primary,previousVersion,staging,current);
             PortableUpdate.ValidateDirectory(copy,previousVersion);
             PortableUpdate.ValidateDirectory(primary,current);
             if (Directory.Exists(staging)) throw new Exception("Stage not moved");
-            Console.WriteLine($"Isolated replacement {previousVersion} -> {current} and previous files verified.");
+            PortableUpdate.MoveVerified(primary, staging, current);
+            PortableUpdate.MoveVerified(copy, primary, previousVersion);
+            PortableUpdate.ValidateDirectory(primary, previousVersion);
+            PortableUpdate.ValidateDirectory(staging, current);
+            Console.WriteLine($"Isolated replacement {previousVersion} -> {current} and restore -> {previousVersion} verified.");
         }
         finally
         {

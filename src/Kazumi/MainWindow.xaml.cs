@@ -86,6 +86,7 @@ public partial class MainWindow : Window
             Render();
             BeginDiscovery();
             StartReminders();
+            RestoreOfflineQueue();
             if (library.Online) FetchHome();
             if (library.CheckUpdatesOnStartup && DateTimeOffset.UtcNow - (library.LastUpdateCheck ?? DateTimeOffset.MinValue) > TimeSpan.FromHours(24)) CheckUpdates(true);
             if (args.Length > 0) Import(args, null);
@@ -98,7 +99,7 @@ public partial class MainWindow : Window
             if (activePlayer != null || (writeFailed && !CanLeavePlayer(this)))
             { e.Cancel = true; shuttingDown = false; }
         };
-        Closed += (_, _) => { StopReminders(); SystemEvents.UserPreferenceChanged -= ThemeChanged; rotation.Stop(); updateWork?.Cancel(); network.Cancel(); sheetWork.Cancel(); searchWork.Cancel(); reflow.Stop(); toastTimer.Stop(); };
+        Closed += (_, _) => { StopOfflineQueue(); StopReminders(); SystemEvents.UserPreferenceChanged -= ThemeChanged; rotation.Stop(); updateWork?.Cancel(); network.Cancel(); sheetWork.Cancel(); searchWork.Cancel(); reflow.Stop(); toastTimer.Stop(); };
         MouseDown += (_, e) => { if (e.ChangedButton == MouseButton.XButton1) Back(); };
     }
 
@@ -178,6 +179,7 @@ public partial class MainWindow : Window
             else if (e.Key == Key.B) ToggleSidebar();
             else if (e.Key == Key.H) Go(Place.History);
             else if (e.Key == Key.L) Link(null);
+            else if (e.Key == Key.J) ShowDownloads();
             else if (e.Key >= Key.D1 && e.Key <= Key.D4) Go((Place)(e.Key - Key.D1));
             else return;
             e.Handled = true;

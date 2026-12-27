@@ -25,6 +25,12 @@ public partial class MainWindow
         selector.HorizontalAlignment = HorizontalAlignment.Right;
         selector.Height = 36;
         selector.ToolTip = current.FullLabel + "  ·  " + source;
+        if (entry.Items.Any(x => x.Sources.Any(s => s.Online)))
+        {
+            var download = Tool("download", "选集下载", () => DownloadEpisodes(entry, current.Number), 34, 17, Amber);
+            DockPanel.SetDock(download, Dock.Right);
+            heading.Children.Add(download.Gap(l: 12));
+        }
         heading.Children.Add(selector);
         section.Children.Add(heading);
 

@@ -8,7 +8,7 @@ public sealed partial class Entry
     public int CatalogStart
     {
         get => catalogStart;
-        set => catalogStart = value is >= 1 and <= 99999 ? value : 1;
+        set => catalogStart = value is >= 1 and <= 100000 ? value : 1;
     }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -37,7 +37,7 @@ public sealed partial class Library
 
     public bool AdjustMatch(Entry local, int first)
     {
-        if (!local.Private || local.Personal == null || !Entries.Contains(local) || first is < 1 or > 99999) return false;
+        if (!local.Private || local.Personal == null || !Entries.Contains(local) || first is < 1 or > 100000) return false;
         local.CatalogStart = first;
         Store(local);
         return true;

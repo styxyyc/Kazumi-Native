@@ -13,7 +13,7 @@ public partial class MainWindow
 {
     private PreferencesWindow? preferences;
 
-    private enum PreferencePage { General, Home, Playback, Subtitles, Danmaku, Rules, Network, Reminders, Updates, About }
+    private enum PreferencePage { General, Home, Playback, Subtitles, Danmaku, Rules, Network, Reminders, Data, WebDav, Updates, About }
 
     private void OpenPreferences() => ShowPreferences(PreferencePage.General);
 
@@ -54,6 +54,8 @@ public partial class MainWindow
             (PreferencePage.Rules, "视频源规则", "library"),
             (PreferencePage.Network, "网络与资料", "link"),
             (PreferencePage.Reminders, "放送提醒", "bell"),
+            (PreferencePage.Data, "账号与数据", "drive"),
+            (PreferencePage.WebDav, "WebDAV 同步", "cloud"),
             (PreferencePage.Updates, "软件更新", "repeat"),
             (PreferencePage.About, "关于 Kazumi", "info")
         ];
@@ -116,7 +118,7 @@ public partial class MainWindow
             var title = Caption();
             DockPanel.SetDock(title, Dock.Top);
             detail.Children.Add(title);
-            groups = new StackPanel { MaxWidth = 850 }.Gap(18, 65, 22, 36);
+            groups = new StackPanel { MaxWidth = 850 }.Gap(18, 18, 22, 28);
             switch (page)
             {
                 case PreferencePage.General: General(); break;
@@ -127,6 +129,8 @@ public partial class MainWindow
                 case PreferencePage.Danmaku: DanmakuSettings(); break;
                 case PreferencePage.Rules: Rules(); break;
                 case PreferencePage.Network: Network(); break;
+                case PreferencePage.Data: DataSettings(); break;
+                case PreferencePage.WebDav: WebDavSettings(); break;
                 case PreferencePage.Updates: Updates(); break;
                 case PreferencePage.About: About(); break;
             }

@@ -2,8 +2,8 @@
   <img src="docs/screenshots/icon.png" width="86" alt="Kazumi 暖霞琥珀图标">
   <h1>Kazumi for Windows</h1>
   <p>在 Windows 上整理动画、匹配分集，接着上次的进度看。</p>
-  <p><strong>0.4.0 预览 · Windows 10 / 11 x64 · 简体中文</strong></p>
-  <p><a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v0.4.0/Kazumi-0.4.0-win-x64.zip"><strong>下载 Windows x64 便携 ZIP</strong></a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v0.4.0">校验值与版本说明</a></p>
+  <p><strong>0.5.0 预览 · Windows 10 / 11 x64 · 简体中文</strong></p>
+  <p><a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v0.5.0/Kazumi-0.5.0-win-x64.zip"><strong>下载 Windows x64 便携 ZIP</strong></a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v0.5.0">校验值与版本说明</a></p>
   <p><a href="https://github.com/styxyyc/Kazumi-Native/tree/main">iPhone 和 iPad</a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/tree/macos">Mac</a>　·　<a href="CHANGELOG.md">Windows 版本记录</a></p>
 </div>
 
@@ -12,7 +12,7 @@
   <img src="docs/screenshots/windows-homeLight.png" alt="Windows 首页，左侧为快速访问，右侧是精选和今日放送">
 </picture>
 
-[首页与片库](docs/LIBRARY.md) · [播放指南](docs/PLAYER.md) · [软件更新](docs/UPDATES.md) · [来源与隐私](docs/SOURCES.md) · [开发计划](docs/PLAN.md) · [0.1.0 功能基线](docs/Windows-Gaps.md) · [验收记录](docs/VERIFICATION.md) · [许可](docs/NOTICE.md)
+[首页与片库](docs/LIBRARY.md) · [播放指南](docs/PLAYER.md) · [下载与同步](docs/SYNC.md) · [软件更新](docs/UPDATES.md) · [来源与隐私](docs/SOURCES.md) · [开发计划](docs/PLAN.md) · [0.1.0 功能基线](docs/Windows-Gaps.md) · [验收记录](docs/VERIFICATION.md) · [许可](docs/NOTICE.md)
 
 ## 第一次使用
 
@@ -36,15 +36,19 @@
 - [片单](docs/screenshots/windows-mylist.png)与追番独立。导入支持排除、补集、追加和静音试播。可给个人作品匹配公开资料，保留单独的历史和名称。
 - [媒体库](docs/screenshots/windows-table.png)可在海报和可排序表格间切换。右键作品管理追番状态，喜爱与追番分别保存。
 - [独立设置](docs/screenshots/windows-settingsLight.png)提供跟随系统、浅色和深色模式，支持四种强调色。首页精选每 8 秒自动切换，可暂停，Shift + 滚轮横向浏览片架。
+- [下载管理](docs/screenshots/windows-download-select.png)可选集保存已授权的 HTTPS MP4 和同站点明文点播 HLS。支持暂停、继续、离线播放和[空间管理](docs/screenshots/windows-storage.png)。
+- [账号与数据](docs/screenshots/windows-data.png)支持 Bangumi 收藏导入与评分、Apple 端 v1 文件备份和 [WebDAV 手动对照](docs/screenshots/windows-compare.png)。逐集选用更新的进度，其他冲突默认保留本机。
 - [软件更新](docs/screenshots/windows-updates.png)只选择 Windows x64 资产。下载校验与退出更新分开确认。详见[更新和回退说明](docs/UPDATES.md)。
 
 ## 桌面操作
 
-Ctrl + O 选择视频，Ctrl + K / Ctrl + F 搜索，Ctrl + 1 至 4 切换主入口。Alt + 左方向键或鼠标侧键返回。Ctrl + Shift + O 选择目录，Ctrl + L 打开链接，Ctrl + B 折叠侧栏，Ctrl + 逗号进入设置。F5 刷新。播放中空格暂停，方向键跳转和调节音量，M 静音，PgUp / PgDn 切集，双击或 F 全屏，Esc 返回，P 迷你置顶，L 锁定，按住右 Shift 临时加速。音轨、字幕或倍速可在底部调整。
+Ctrl + O 选择视频，Ctrl + K / Ctrl + F 搜索，Ctrl + 1 至 4 切换主入口。Alt + 左方向键或鼠标侧键返回。Ctrl + Shift + O 选择目录，Ctrl + L 打开链接，Ctrl + B 折叠侧栏，Ctrl + J 查看下载，Ctrl + 逗号进入设置。F5 刷新。播放中空格暂停，方向键跳转和调节音量，M 静音，PgUp / PgDn 切集，双击或 F 全屏，Esc 返回，P 迷你置顶，L 锁定，按住右 Shift 临时加速。音轨、字幕或倍速可在底部调整。
 
 ## 数据与联网
 
 媒体库、文件路径、观看记录、规则和链接以明文保存在 `%LOCALAPPDATA%\Kazumi.Native` 的 `library.json` 及上一版 `.bak`。不要公开此目录或导入敏感链接。升级前可退出并备份整个目录。旧版规则升级后需重新启用。
+
+登录和 WebDAV 都是可选项，凭据保存在 Windows 凭据管理器中。导出的 JSON 和 WebDAV 文件含明文片单与观看进度，不含媒体、播放链接、规则和凭据。WebDAV 仅同步公开条目。详见[下载与同步](docs/SYNC.md)。
 
 手选字幕和导入的弹幕可以按集保存副本，原始网址不会随副本保存。在线弹幕检索需自行提供弹弹play 授权，凭据仅写入 Windows 凭据管理器。详见[播放指南](docs/PLAYER.md)。
 

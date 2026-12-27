@@ -10,7 +10,7 @@ public sealed partial class Entry
     // A manual mark is per episode. It does not imply the whole work is finished.
     public bool MarkWatched(int number, bool watched)
     {
-        if (Show.Id == 0 || number is < 1 or > 99999) return false;
+        if (Show.Id == 0 || number is < 1 or > 100000) return false;
         var item = Find(number);
         if (watched)
         {

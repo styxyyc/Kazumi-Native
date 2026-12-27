@@ -5,7 +5,7 @@ namespace Kazumi.Core;
 public sealed partial class Entry
 {
     public List<string> Groups { get; set => field = value ?? []; } = [];
-    [JsonIgnore] public bool KeepInLibrary => Favorite || Following || Groups.Count > 0 || Items.Count != 0 || Watched.HasValue;
+    [JsonIgnore] public bool KeepInLibrary => Favorite || Following || Groups.Count > 0 || IntroSeconds > 0 || OutroSeconds > 0 || Items.Count != 0 || Watched.HasValue;
 }
 
 public sealed partial class Library

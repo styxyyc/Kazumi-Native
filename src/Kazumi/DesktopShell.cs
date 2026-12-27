@@ -79,6 +79,7 @@ public partial class MainWindow
             Navigation.Children.Add(Text("快速访问",12,Quiet,true).Gap(7,shortWindow ? 14 : 24,0,5));
         else Navigation.Children.Add(Line().Gap(6,12,6,12));
         foreach (var item in new[] { Place.Favorites, Place.History, Place.Local }) Navigate(item);
+        Navigation.Children.Add(Item("download", "下载管理", ShowDownloads, false, Pale));
         if (!small)
         {
             var header = new DockPanel();
@@ -210,6 +211,10 @@ public partial class MainWindow
         Dialog.Children.Add(Choice("list","加入片单",e.Groups.Count > 0 ? string.Join(" · ",e.Groups) : "可加入多个片单",() => EditMembership(e)));
         if (!e.Private && e.Show.Id > 0)
             Dialog.Children.Add(Choice("bell","放送提醒",library.Reminders.Find(x => x.Subject == e.Show.Id)?.Label ?? "设置每周提醒",() => ReminderEditor(e.Show)));
+        if (!e.Private && e.Show.Id > 0)
+            Dialog.Children.Add(Choice("star", "Bangumi 收藏与评分", "读取线上状态，确认后才提交", () => EditBangumiRating(e)));
+        if (e.Items.Any(x => x.Sources.Any(s => s.Online)))
+            Dialog.Children.Add(Choice("download", "选集下载", "保存可用的授权直链", () => DownloadEpisodes(e, e.Suggested?.Number)));
         if (e.Show.Id > 0) Dialog.Children.Add(Choice("screen", "分集剧照", "TMDB · 指定剧集、季号与集数偏移", () => EditSeason(e)));
         if (e.Private) Dialog.Children.Add(Choice("drive","整理本地作品","改名、匹配或解除资料关联",() => ManageLocal(e)));
         Dialog.Children.Add(Choice("repeat","选择视频源","本地文件、链接或规则线路",() => Sources(e)));

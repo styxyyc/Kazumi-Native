@@ -109,7 +109,7 @@ public sealed partial class Entry(Show show)
     public void Bind(IEnumerable<Episode> episodes, string name, bool prefer = true)
     {
         var incoming = episodes.ToList();
-        if (incoming.Count == 0 || incoming.Any(x => x.Number is < 1 or > 99999 || !x.HasSource) ||
+        if (incoming.Count == 0 || incoming.Any(x => x.Number is < 1 or > 100000 || !x.HasSource) ||
             incoming.DistinctBy(x => x.Number).Count() != incoming.Count)
             throw new InvalidDataException("请核对剧集和集号。");
         var index = Items.ToDictionary(x => x.Number);
@@ -194,11 +194,17 @@ public sealed partial class Library
         Entries.Where(e => e.Watched.HasValue).OrderByDescending(e => e.Watched);
 
     public Entry Resolve(Show show) => Entries.FirstOrDefault(e => e.LibraryId == show.Id) ?? new Entry(show);
-    public Entry Create(string title) => new(new Show(Entries.Select(e => e.LibraryId).Append(0).Min() - 1, title));
+    internal int LowestLocalId => Entries.Select(e => e.LibraryId).Concat(Downloads.Select(j => j.LibraryId)).Append(0).Min();
+    public Entry Create(string title)
+    {
+        int min = LowestLocalId;
+        if (min == int.MinValue) throw new InvalidDataException("本地作品编号不足。");
+        return new(new Show(min - 1, title)) { PortableId = NewPortableId() };
+    }
 
     public bool Match(Entry local, Show subject, int first = 1)
     {
-        if (!local.Private || subject.Id <= 0 || !Entries.Contains(local) || first is < 1 or > 99999) return false;
+        if (!local.Private || subject.Id <= 0 || !Entries.Contains(local) || first is < 1 or > 100000) return false;
         // Only borrow the catalogue presentation. Library identity, files and history stay independent.
         local.Personal ??= local.Show;
         local.CatalogStart = first;
@@ -244,7 +250,7 @@ public sealed class LibraryStore(string root)
             state.Rules.Items.Any(x => string.IsNullOrWhiteSpace(x?.Name) || x.Json == null) ||
             state.Rules.Items.DistinctBy(x => x.Name, StringComparer.OrdinalIgnoreCase).Count() != state.Rules.Items.Count ||
             state.Entries.Any(e => e?.Show?.Title == null || e.Items == null ||
-            e.Items.Any(x => x?.Sources == null || x.Number is < 1 or > 99999 || x.Name == null ||
+            e.Items.Any(x => x?.Sources == null || x.Number is < 1 or > 100000 || x.Name == null ||
                 x.Sources.Any(s => string.IsNullOrWhiteSpace(s?.Address) || s.Label == null)) ||
             e.Items.DistinctBy(x => x.Number).Count() != e.Items.Count)) throw new JsonException("媒体库格式无效。");
         if (state.Rule is { } json)
@@ -271,6 +277,7 @@ public sealed class LibraryStore(string root)
             }
             e.Describe();
         }
+        state.InitializePortableIds();
         state.NormalizeLayout();
         state.Schema = Library.CurrentSchema;
         return state;
@@ -278,6 +285,7 @@ public sealed class LibraryStore(string root)
 
     public void Save(Library state)
     {
+        state.InitializePortableIds();
         Directory.CreateDirectory(root);
         string temp = path + ".tmp";
         using (var output = File.Create(temp))
