@@ -2,6 +2,30 @@
   {
     "assets": [
       {
+        "browser_download_url": "https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v0.5.0/Kazumi-0.5.0-win-x64.zip",
+        "digest": "sha256:19a54e3eea65973d4b18c7f2b933fc0c3282fea47be1fdd615b2a76fc22322d4",
+        "name": "Kazumi-0.5.0-win-x64.zip",
+        "size": 138094313,
+        "state": "uploaded"
+      },
+      {
+        "browser_download_url": "https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v0.5.0/Kazumi-0.5.0-win-x64.zip.sha256",
+        "digest": "sha256:1bf781cffb5f401014d4008e49b89dae121fc96ed90375742fb7480532aaa9d1",
+        "name": "Kazumi-0.5.0-win-x64.zip.sha256",
+        "size": 92,
+        "state": "uploaded"
+      }
+    ],
+    "body": "## Kazumi for Windows 0.5.0\n\n- 下载队列支持按集、跨页及整批选择，暂停、继续和更换失效来源。可保存有权下载的公网 HTTPS MP4 和同站明文点播 HLS，首帧验证后加入离线来源。\n- 在「视频空间管理」按作品、按集或已看完状态选择副本，预览预计释放空间，保留原视频、来源和观看进度。\n- 增加兼容 Kazumi Native v1 的文件备份，以及公开条目的手动 WebDAV 对照。进度按集取更新的记录，收藏与跳过时长冲突可逐部选择。\n- Bangumi 个人令牌通过 Windows 凭据管理器保管。支持预览并导入追番状态，在作品详情确认后更新线上状态、评分和私密选项。\n- 主窗保持贴边直角侧栏，增加「下载管理」与 Ctrl + J。收紧设置页顶部留白，统一账号、备份和本地存储入口。\n\n### 安装与升级\n\n已有预览版可以在「设置 → 软件更新」开启预发行版并检查更新。首次安装请校验 **Kazumi-0.5.0-win-x64.zip** 的 SHA-256，完整解压至独立可写目录，启动 Kazumi.exe。建议先退出并备份应用数据目录。\n\n仅限 Windows 10 / 11 x64，未签名。自带 .NET 和 LibVLC。网页解析需要 WebView2 Runtime，OCR 需要 x64 Visual C++ 运行库。\n\n### 使用前请留意\n\n- 单集下载上限 4 GiB，不支持加密、直播或网页解析下载。请只保存有权下载的内容。\n- 文件和 WebDAV 备份为明文。首次同步先核对差异，有私密需求请仅使用可信目录。WebDAV 只写入公开条目，没有强 ETag 的现有文件只读。\n- 本版在 Windows 10 上使用自制样片验证 MP4 与 TS 点播下载和离线解码。账号和 WebDAV 使用模拟服务测试，未使用真实账号、真实 NAS 或 Apple 设备互联。\n",
+    "draft": false,
+    "html_url": "https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v0.5.0",
+    "prerelease": true,
+    "published_at": "2026-12-27T13:12:18Z",
+    "tag_name": "windows-v0.5.0"
+  },
+  {
+    "assets": [
+      {
         "browser_download_url": "https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v0.4.0/Kazumi-0.4.0-win-x64.zip",
         "digest": "sha256:731b6608c1a5a58c789c8ed70184cfd8ae96d235e8670928c4f208ebe7d74ef8",
         "name": "Kazumi-0.4.0-win-x64.zip",
