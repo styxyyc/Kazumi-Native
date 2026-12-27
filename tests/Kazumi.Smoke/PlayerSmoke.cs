@@ -136,6 +136,8 @@ internal static class PlayerSmoke
             Console.WriteLine("Enhancement eligibility: " + hint);
             var overlay = (HwndSource)PresentationSource.FromVisual(window.Overlay);
             var previousMode = overlay.CompositionTarget.RenderMode;
+            if (previousMode != RenderMode.SoftwareOnly || overlay == PresentationSource.FromVisual(window))
+                throw new Exception("Expected an independent software-composited video control layer");
             var at = window.Video.MediaPlayer.Time;
             Click(window.PlayButton);
             await Until(() => window.Video.MediaPlayer?.State == VLCState.Paused, "enhancement pause");

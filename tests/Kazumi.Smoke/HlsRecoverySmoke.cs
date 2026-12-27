@@ -200,10 +200,10 @@ internal static class HlsRecoverySmoke
             long before = timer.ElapsedMilliseconds;
             button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             long elapsed = timer.ElapsedMilliseconds - before;
-            if (scenario == Scenario.Mini)
-                Require(elapsed < 1000, "A mini-window change stalled the dispatcher for at least one second");
             if (elapsed >= 200 || scenario == Scenario.Mini)
                 Console.WriteLine($"HLS {scenario} {button.Name} handler {elapsed} ms at {before} ms.");
+            if (scenario == Scenario.Mini)
+                Require(elapsed < 1000, "A mini-window change stalled the dispatcher for at least one second");
         }
 
         private void Beat(object? sender, EventArgs e)

@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Shell;
 using System.Windows.Threading;
 using LibVLCSharp.Shared;
@@ -61,6 +62,15 @@ public partial class PlayerWindow : Window
         timer.Tick += Tick;
         InitializeTransport();
         InitializeTouch();
+        // LibVLC owns the decoder and native video surface. Only the separate, transparent
+        // WPF controls need software compositing. Resizing a layered GPU target can block
+        // the dispatcher on a readback, especially while switching to or from mini mode.
+        Overlay.Loaded += (_, _) =>
+        {
+            if (PresentationSource.FromVisual(Overlay) is HwndSource { CompositionTarget: { } target } host &&
+                host != PresentationSource.FromVisual(this))
+                target.RenderMode = RenderMode.SoftwareOnly;
+        };
         Video.SizeChanged += (_, _) => UpdateCrop();
     }
 

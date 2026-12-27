@@ -3,7 +3,6 @@ using MediaPlayer = LibVLCSharp.Shared.MediaPlayer;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -185,8 +184,6 @@ public partial class PlayerWindow
     internal EnhancedFrames? Enhanced { get; private set; }
     private (ScalePlan Plan, string File)? nextEnhancement;
     private bool probingScale;
-    private HwndSource? enhancedHost;
-    private RenderMode previousRenderMode;
     private long lastFrameDemand;
     private int firstEnhancedFrame;
 
@@ -250,14 +247,6 @@ public partial class PlayerWindow
             {
                 Enhanced = new EnhancedFrames(pending.Plan, library.FillVideo);
                 Overlay.Children.Insert(0, Enhanced.View);
-                // This transparent overlay receives CPU-rendered frames. Keep its bitmap
-                // transfers local to the CPU without changing any other window or decoder.
-                if (PresentationSource.FromVisual(Overlay) is HwndSource { CompositionTarget: { } target } surface)
-                {
-                    previousRenderMode = target.RenderMode;
-                    target.RenderMode = RenderMode.SoftwareOnly;
-                    enhancedHost = surface;
-                }
                 firstEnhancedFrame = 0;
                 lastFrameDemand = Now;
                 media.AddOption(":avcodec-hw=none");
@@ -302,9 +291,5 @@ public partial class PlayerWindow
         Overlay.Children.Remove(Enhanced.View);
         Enhanced.Dispose();
         Enhanced = null;
-        var host = enhancedHost;
-        enhancedHost = null;
-        if (host is { IsDisposed: false, CompositionTarget: { } target })
-            target.RenderMode = previousRenderMode;
     }
 }
