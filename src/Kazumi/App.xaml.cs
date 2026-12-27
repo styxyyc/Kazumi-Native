@@ -1,0 +1,35 @@
+using System.Windows;
+
+namespace Kazumi;
+
+public partial class App : Application
+{
+    private Mutex? single;
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+        single = new Mutex(true, @"Local\Kazumi.Native.Windows.0.1", out bool created);
+        if (!created)
+        {
+            MessageBox.Show("Kazumi 已运行。请把视频拖放到已打开的窗口。", "Kazumi");
+            Shutdown();
+            return;
+        }
+        try
+        {
+            var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Kazumi.Native");
+            MainWindow = new MainWindow(root, e.Args);
+            MainWindow.Show();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("启动失败，请检查媒体库和数据目录。\n" + ex.Message, "Kazumi");
+            Shutdown(1);
+        }
+    }
+    protected override void OnExit(ExitEventArgs e)
+    {
+        single?.Dispose();
+        base.OnExit(e);
+    }
+}

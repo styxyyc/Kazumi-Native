@@ -1,0 +1,24 @@
+# Kazumi Windows 路线
+
+以用户的 [Kazumi Native](https://github.com/styxyyc/Kazumi-Native) 四入口与 [Mac 计划](https://github.com/styxyyc/Kazumi-Native/blob/main/Documentation/MacPlan.md) 为基线。首页优先续看，首次打开保留自制片。以 [Infuse](https://firecore.com/infuse) 的片架和媒体库为参考，暗色背景、尽量少的界面装饰、琥珀色交互反馈，宽窗口显示侧栏，窄窗口保留图标和快捷键。
+
+1. **本机可用**　独立 x64 工程，离线片、文件和单季目录导入，播放、切集、快进、字幕、全屏、断点保存。验证跳集保护和重启续播。
+2. **浏览与绑定**　公开条目、日历、独立本地检索、追番、详情和换源。用户手动指定 HTTPS 或导入兼容的 JSON 规则。验证无网回退和缓存。
+3. **后续迭代**　对照 [iOS / iPadOS](https://github.com/styxyyc/Kazumi-Native/tree/main) 与 [macOS](https://github.com/styxyyc/Kazumi-Native/tree/macos) 实现，按下表推进。签名和安装器独立验收。
+
+| 版本 | 目标 | 核心验收 |
+| --- | --- | --- |
+| 0.1.0 | Windows 桌面预览 | 本机播放、公开资料、追番与续播 |
+| 0.2.0 | 媒体数据与来源 | 旧库升级、多规则、自动匹配、线路与单集绑定 |
+| 0.3.0 | 播放器 | 弹幕、字幕、片头片尾、画中画和窗口控制 |
+| 0.4.0 | 浏览与片库 | 首页、搜索、详情、追番分类与媒体管理 |
+| 0.5.0 | 离线与同步 | 下载队列、Bangumi 账号、WebDAV、跨端备份 |
+| 0.6.0 | 进阶播放与体验 | 画面增强、投屏、一起看、外观与性能 |
+
+每版更新 README、版本记录和实测结果。以 Git 提交为版本边界，在 `windows` 分支同步。私有运行数据、下载目录、账号凭据和编译产物不入库。
+
+## 工程决策
+
+- 首先面向本机 Windows 10 x64。用 .NET 10、[WPF](https://learn.microsoft.com/dotnet/desktop/wpf/overview/) 和 Windows 窗口合成，系统文件选择器、DPI 感知、拖放和键盘优先。WinUI 3 也适用，当前阶段自绘片架不依赖额外的 Windows App SDK，WPF 可直接接入已有视频控件。
+- 解码、音轨、字幕、HLS 交给 [LibVLC](https://docs.videolan.me/libvlcsharp/docs/getting_started.html)。C# 服务库独立于 UI，Rust 会增加构建、互操作和分发成本，等实测大规模索引或独立跨平台模块需要再决定。
+- 本地媒体只保存引用。将本地条目、公开元数据、来源和播放进度区分保存。首版用原子替换的 JSON 和上一版备份，大规模媒体库再用压力测试评估 SQLite。首版不接账号服务。

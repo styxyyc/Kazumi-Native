@@ -1,0 +1,8 @@
+# Kazumi Native for Windows 0.1.0
+
+本作基于 [Kazumi Native](https://github.com/styxyyc/Kazumi-Native) 的设计、图标与原创样片，由 Kazumi Native 贡献者于 2026-12-27 为 Windows 独立开发。此版本以 C# 和 WPF 重写客户端、资料与本机媒体管理、规则解析和播放集成。程序依 [GNU GPL v3](https://github.com/styxyyc/Kazumi-Native/blob/windows/LICENSE) 分发，不提供担保。与 [Kazumi](https://github.com/Predidit/Kazumi) 及其官方团队没有隶属关系，不内置番剧正片或站点规则。
+
+- 图标、40 秒静音短片《暮色湖畔》和截图封面来自 Kazumi Native。上游原始声明见源代码 docs/Native-NOTICE.md 和 docs/Native-THIRD_PARTY_LICENSES.md。
+- 使用 [LibVLCSharp 3.10.2](https://www.nuget.org/packages/LibVLCSharp.WPF/3.10.2) 和 [LibVLC Windows 3.0.24](https://www.nuget.org/packages/VideoLAN.LibVLC.Windows/3.0.24)。版权归 VideoLAN 及其贡献者。[LibVLCSharp 源码](https://code.videolan.org/videolan/LibVLCSharp)、[VLC 源码与许可](https://www.videolan.org/vlc/download-sources.html)。二者采用动态链接，随附插件各有相应许可。
+- [KazumiRules](https://github.com/Predidit/KazumiRules) 为规则格式参考。原规则仓库 © 2024 Predidit，MIT。
+- [Bangumi](https://bangumi.tv) 的公开接口和 [AniList](https://anilist.co) 的图片服务在运行时提供资料。条目、海报和横幅归各自权利人。请仅使用有权访问的视频和可信规则。Windows 源码在 windows 分支独立维护。

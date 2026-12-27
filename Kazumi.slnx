@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="src/Kazumi.Core/Kazumi.Core.csproj" />
+  <Project Path="src/Kazumi/Kazumi.csproj" />
+  <Project Path="tests/Kazumi.Tests/Kazumi.Tests.csproj" />
+  <Project Path="tests/Kazumi.Smoke/Kazumi.Smoke.csproj" />
+</Solution>

@@ -1,0 +1,186 @@
+<Window x:Class="Kazumi.PlayerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vlc="clr-namespace:LibVLCSharp.WPF;assembly=LibVLCSharp.WPF"
+        Title="Kazumi" Background="Black" WindowStartupLocation="CenterOwner" WindowStyle="None"
+        Width="1100" Height="636" MinWidth="680" MinHeight="420" UseLayoutRounding="True"
+        Loaded="WindowLoaded" PreviewKeyDown="PlayerKeyDown">
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="0" ResizeBorderThickness="5" GlassFrameThickness="0"
+                      CornerRadius="0" UseAeroCaptionButtons="False"/>
+    </WindowChrome.WindowChrome>
+    <Window.Resources>
+        <SolidColorBrush x:Key="PlayerAccent" Color="#FFAD62"/>
+        <Style x:Key="PlayerButton" TargetType="Button">
+            <Setter Property="Height" Value="38"/>
+            <Setter Property="MinWidth" Value="38"/>
+            <Setter Property="Padding" Value="9,0"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="FontFamily" Value="Microsoft YaHei UI"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Fill" CornerRadius="8" Background="{TemplateBinding Background}"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="Center" RecognizesAccessKey="False"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Fill" Property="Background" Value="#35FFFFFF"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Fill" Property="Opacity" Value=".65"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value=".32"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="PlayerIcon" TargetType="Button" BasedOn="{StaticResource PlayerButton}">
+            <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
+            <Setter Property="FontSize" Value="17"/>
+        </Style>
+        <Style x:Key="RailPart" TargetType="RepeatButton">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RepeatButton">
+                        <Border CornerRadius="2" Height="4" Background="{TemplateBinding Background}"/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="PlayerSlider" TargetType="Slider">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Height" Value="24"/>
+            <Setter Property="IsMoveToPointEnabled" Value="True"/>
+            <Setter Property="Foreground" Value="{StaticResource PlayerAccent}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Slider">
+                        <Grid Background="Transparent">
+                            <Track x:Name="PART_Track">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Style="{StaticResource RailPart}" Background="{TemplateBinding Foreground}"/>
+                                </Track.DecreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb Width="12">
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="Thumb">
+                                                <Ellipse Width="12" Height="12" Fill="White"/>
+                                            </ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Style="{StaticResource RailPart}" Background="#60FFFFFF"/>
+                                </Track.IncreaseRepeatButton>
+                            </Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+    <Border x:Name="Frame" Padding="5">
+        <vlc:VideoView x:Name="Video" Background="Black">
+            <!-- LibVLCSharp places this overlay in a separate transparent window above the video HWND. -->
+            <Grid x:Name="Overlay" Background="#01000000" PreviewKeyDown="PlayerKeyDown"
+                  MouseMove="PointerMoved" MouseWheel="VolumeWheel" Focusable="True"
+                  TextElement.FontFamily="Microsoft YaHei UI" TextElement.Foreground="White"
+                  TextElement.FontSize="14" UseLayoutRounding="True">
+                <Grid.Resources>
+                    <Style TargetType="TextBlock"/>
+                </Grid.Resources>
+                <Border Background="Transparent" MouseLeftButtonDown="VideoClick"/>
+                <Grid x:Name="TopBar" VerticalAlignment="Top" Height="105">
+                    <Grid.Background>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Color="#CA000000"/><GradientStop Offset="1" Color="#00000000"/>
+                        </LinearGradientBrush>
+                    </Grid.Background>
+                    <DockPanel Margin="16,12,14,0" Height="40" VerticalAlignment="Top">
+                        <Button Style="{StaticResource PlayerIcon}" Content="&#xE72B;" ToolTip="返回" Click="CloseClick"/>
+                        <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+                            <Button x:Name="MinimizeButton" Style="{StaticResource PlayerIcon}" FontSize="13"
+                                    Content="&#xE921;" ToolTip="最小化" Click="MinimizeClick"/>
+                            <Button x:Name="MaximizeButton" Style="{StaticResource PlayerIcon}" FontSize="13"
+                                    Content="&#xE922;" ToolTip="最大化" Click="MaximizeClick"/>
+                            <Button Style="{StaticResource PlayerIcon}" FontSize="14" Content="&#xE8BB;"
+                                    ToolTip="关闭播放" Click="CloseClick"/>
+                        </StackPanel>
+                        <Grid Background="Transparent" MouseLeftButtonDown="TitleDrag" Margin="10,0">
+                            <DockPanel VerticalAlignment="Center" HorizontalAlignment="Left" IsHitTestVisible="False">
+                                <TextBlock x:Name="TitleLabel" FontSize="17" FontWeight="SemiBold"
+                                           MaxWidth="310" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock x:Name="EpisodeLabel" Margin="16,0,0,0" Foreground="#DCFFFFFF"
+                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                            </DockPanel>
+                        </Grid>
+                    </DockPanel>
+                </Grid>
+                <StackPanel x:Name="Status" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <TextBlock x:Name="Message" FontSize="16" FontWeight="Medium" HorizontalAlignment="Center"
+                               Text="正在打开视频" MaxWidth="480" TextAlignment="Center" TextWrapping="Wrap"/>
+                    <Button x:Name="Retry" Visibility="Collapsed" Margin="0,18,0,0" HorizontalAlignment="Center"
+                            Style="{StaticResource PlayerButton}" Foreground="{StaticResource PlayerAccent}"
+                            Padding="20,0" Background="#33FFFFFF" Content="重新加载" Click="RetryClick"/>
+                </StackPanel>
+                <Border x:Name="Toast" Background="#CE131418" Visibility="Collapsed" CornerRadius="10"
+                        Padding="18,10" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
+                    <TextBlock x:Name="ToastLabel" FontSize="16"/>
+                </Border>
+                <Grid x:Name="BottomBar" VerticalAlignment="Bottom" Height="148">
+                    <Grid.Background>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Color="#00000000"/><GradientStop Offset=".48" Color="#83000000"/>
+                            <GradientStop Offset="1" Color="#E8000000"/>
+                        </LinearGradientBrush>
+                    </Grid.Background>
+                    <StackPanel VerticalAlignment="Bottom" Margin="24,0,24,16">
+                        <Slider x:Name="Timeline" Style="{StaticResource PlayerSlider}" Maximum="1" IsMoveToPointEnabled="False"
+                                IsEnabled="False" Margin="0,0,0,4" AutomationProperties.Name="播放进度"
+                                PreviewMouseLeftButtonDown="StartSeek" PreviewMouseLeftButtonUp="EndSeek"
+                                LostMouseCapture="SeekCaptureLost"/>
+                        <DockPanel LastChildFill="False">
+                            <Button x:Name="PlayButton" Style="{StaticResource PlayerIcon}" FontSize="21"
+                                    Content="&#xE768;" ToolTip="播放 / 暂停  Space" Click="PlayClick"/>
+                            <Button x:Name="NextButton" Style="{StaticResource PlayerIcon}" Content="&#xE893;"
+                                    ToolTip="下一集" Click="NextClick" ToolTipService.ShowOnDisabled="True"/>
+                            <TextBlock x:Name="Clock" VerticalAlignment="Center" Margin="12,0,12,0"
+                                       FontFamily="Segoe UI" FontSize="14" Typography.NumeralAlignment="Tabular"
+                                       Text="00:00  /  --:--"/>
+                            <Button x:Name="FullButton" DockPanel.Dock="Right" Style="{StaticResource PlayerIcon}"
+                                    Content="&#xE740;" ToolTip="全屏  F" Click="FullClick"/>
+                            <Button x:Name="EpisodesButton" DockPanel.Dock="Right" Style="{StaticResource PlayerButton}"
+                                    Content="选集" Click="EpisodesClick"/>
+                            <Button x:Name="TracksButton" DockPanel.Dock="Right" Style="{StaticResource PlayerButton}"
+                                    Content="字幕与音轨" Click="TracksClick"/>
+                            <Button x:Name="SpeedButton" DockPanel.Dock="Right" Style="{StaticResource PlayerButton}"
+                                    Content="1×" ToolTip="播放速度" Click="SpeedClick"/>
+                            <Slider x:Name="Volume" DockPanel.Dock="Right" Style="{StaticResource PlayerSlider}"
+                                    Maximum="100" Width="75" Foreground="White" Margin="0,0,16,0"
+                                    VerticalAlignment="Center" AutomationProperties.Name="音量" ValueChanged="VolumeChanged"/>
+                            <Button x:Name="SoundButton" DockPanel.Dock="Right" Style="{StaticResource PlayerIcon}"
+                                    Content="&#xE995;" ToolTip="静音  M" Click="SoundClick"/>
+                        </DockPanel>
+                    </StackPanel>
+                </Grid>
+                <Border x:Name="MenuPanel" Background="#F21D1D21" Padding="10,12" Margin="18,65,24,100"
+                        VerticalAlignment="Bottom" HorizontalAlignment="Right" Width="278" MaxHeight="414"
+                        BorderThickness="1" BorderBrush="#25FFFFFF" CornerRadius="14" Visibility="Collapsed">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" x:Name="MenuScroll" CanContentScroll="False">
+                        <StackPanel x:Name="Options"/>
+                    </ScrollViewer>
+                </Border>
+            </Grid>
+        </vlc:VideoView>
+    </Border>
+</Window>

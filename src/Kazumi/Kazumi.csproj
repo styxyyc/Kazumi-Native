@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <OutputType>WinExe</OutputType>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <PlatformTarget>x64</PlatformTarget>
+    <VlcWindowsX86Enabled>false</VlcWindowsX86Enabled>
+    <VlcWindowsX64Enabled>true</VlcWindowsX64Enabled>
+    <VlcWindowsArm64Enabled>false</VlcWindowsArm64Enabled>
+    <DebugType Condition="'$(Configuration)' == 'Release'">embedded</DebugType>
+    <ApplicationIcon>Assets/Kazumi.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Product>Kazumi</Product>
+    <Description>Kazumi Native for Windows</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="System.IO" />
+    <Using Include="System.Net.Http" />
+    <Using Include="Kazumi.Core" />
+    <PackageReference Include="LibVLCSharp.WPF" Version="3.10.2" />
+    <PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.24" />
+    <ProjectReference Include="../Kazumi.Core/Kazumi.Core.csproj" />
+    <Content Include="Assets/*.png;Assets/Dusk.mp4;../../LICENSE;../../docs/NOTICE.md;../../docs/LGPL-2.1.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
