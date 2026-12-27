@@ -2,6 +2,30 @@
   {
     "assets": [
       {
+        "browser_download_url": "https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v0.3.0/Kazumi-0.3.0-win-x64.zip",
+        "digest": "sha256:b257f0e8d50ba1f223eba4c2d126aa3822a8bea94fc90db3e98d6439718d754d",
+        "name": "Kazumi-0.3.0-win-x64.zip",
+        "size": 124226241,
+        "state": "uploaded"
+      },
+      {
+        "browser_download_url": "https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v0.3.0/Kazumi-0.3.0-win-x64.zip.sha256",
+        "digest": "sha256:af805287eced1df4bcae451dfc393c8917f995e51d1bb325935e3028860eb6f2",
+        "name": "Kazumi-0.3.0-win-x64.zip.sha256",
+        "size": 92,
+        "state": "uploaded"
+      }
+    ],
+    "body": "## Kazumi for Windows 0.3.0\n\n- 播放中切换已绑定来源和可核对集号的线路，保留位置和暂停状态。可在首帧等待与播放缓冲时继续等待或换源。\n- 新增按作品跳过片头片尾、片尾倒计时、选集搜索、拖动预览、画质偏好、定时暂停及控制锁。\n- 逐集选择同名字幕，支持手动添加本地或 HTTPS 字幕、语言偏好、字幕样式和偏移。\n- 新增弹幕文件与网址导入，支持显示、偏移、屏蔽词与本机保留。弹弹play 检索需自行提供获批凭据。\n\n### 安装或升级\n\n已有 0.2.1 可在「设置 → 软件更新」保留预发行渠道，检查并下载更新。首次使用请下载 **Kazumi-0.3.0-win-x64.zip**，完整解压到可写的独立文件夹，启动 Kazumi.exe。旧版本升级前建议先退出并备份本机数据。\n\nWindows 10 / 11 x64，包含 .NET 和 LibVLC，静态网页解析需 WebView2 Runtime。未签名的预发行版，请核对同名 .sha256。未验证 Windows 11、真实弹弹play 账号和第三方视频源的自适应画质。请只使用有权访问的媒体。\n",
+    "draft": false,
+    "html_url": "https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v0.3.0",
+    "prerelease": true,
+    "published_at": "2026-12-27T12:01:57Z",
+    "tag_name": "windows-v0.3.0"
+  },
+  {
+    "assets": [
+      {
         "browser_download_url": "https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v0.2.1/Kazumi-0.2.1-win-x64.zip",
         "digest": "sha256:48c53c9eec440ac088861cdbb7cb352b292132737fe55a77b6664489a2e0554b",
         "name": "Kazumi-0.2.1-win-x64.zip",
