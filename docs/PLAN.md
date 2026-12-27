@@ -19,6 +19,10 @@
 
 每版更新 README、版本记录和实测结果。以 Git 提交为版本边界，在 `windows` 分支同步。0.2.1 起发布独立 Windows 预发行 ZIP 和 SHA-256，使用 `windows-v` 标签。私有运行数据、下载目录、账号凭据和编译产物不入库。
 
+## 下一阶段
+
+[Windows 11 开发准备、跨端差异与验收清单](WINDOWS11.md)
+
 ## 当前进度
 
 0.1.0 至 0.6.1 已按顺序完成 Windows 开发与本机测试。查看[逐项对照](STATUS.md)、[进阶功能](ADVANCED.md)与[验证范围](VERIFICATION.md)。后续优先实机互通、低功耗设备性能、Windows 11 与发布签名，保留独立 Windows 发行渠道。
