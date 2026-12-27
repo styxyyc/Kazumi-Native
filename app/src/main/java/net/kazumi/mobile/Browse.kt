@@ -137,7 +137,8 @@ fun Home(s: Session) {
             catch(_: Exception) { s.dayError = true }
         }
     }
-    val recent = s.library.history().firstOrNull { !it.second.completed }
+    val ongoing=s.library.history().filterNot { it.second.completed }
+    val recent=ongoing.firstOrNull()
     val featured = recent?.first ?: s.catalog.selection.first()
     var about by remember { mutableStateOf(false) }
     if (about) About { about=false }
@@ -148,6 +149,21 @@ fun Home(s: Session) {
             IconButton({s.tab=3}) { Icon(Icons.Default.Search,"搜索番剧",tint=Teal) }
         } }
         item { Hero(s,featured,recent?.second) }
+        if(ongoing.size>1) item {
+            Column(Modifier.padding(horizontal=16.dp)){
+                Heading("继续观看")
+                androidx.compose.foundation.lazy.LazyRow(horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                    items(ongoing.size){ i ->
+                        val (work,m)=ongoing[i]
+                        Column(Modifier.width(145.dp).clickable{s.open(work,true)}.padding(vertical=10.dp)){
+                            Text(work.title,maxLines=1,overflow=TextOverflow.Ellipsis)
+                            Text("第 ${m.episode} 集 · "+stamp(m.time),color=Muted,fontSize=13.sp)
+                            LinearProgressIndicator({m.fraction},Modifier.fillMaxWidth())
+                        }
+                    }
+                }
+            }
+        }
         item {
             Section("今日放送")
             val list = s.today

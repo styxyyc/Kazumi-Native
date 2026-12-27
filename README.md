@@ -1,10 +1,12 @@
-# Kazumi Android 0.2.0
+# Kazumi Android 0.2.1
+
+[连续观看功能和测试状态](docs/ACCEPTANCE-021.md)
 
 2026-12-27 · Android 手机版 · Android 8.0（API 26）及以上。独立 Kotlin 工程，Compose、Media3 与系统文件选择器。独立维护于 android 分支。
 
 ## 直接使用
 
-首页齿轮可导入并启用规则，详情选源时进入「规则搜源与线路管理」。见[规则说明](docs/SOURCES-020.md)和[本版验收](docs/ACCEPTANCE-020.md)。
+首页齿轮可导入并启用规则，详情选源时进入「规则搜源与线路管理」。见[规则说明](docs/SOURCES-020.md)和[0.2.0 验收](docs/ACCEPTANCE-020.md)。
 
 按下方步骤构建后，执行 `adb install -r app/build/outputs/apk/debug/app-debug.apk`。调试签名仅供本地试用。
 

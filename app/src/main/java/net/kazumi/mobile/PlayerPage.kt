@@ -1,6 +1,9 @@
 package net.kazumi.mobile
 
 import android.content.res.Configuration
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.lazy.LazyColumn
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
@@ -43,7 +46,16 @@ fun PlayerPage(s: Session, show: Show, activity: MainActivity) {
     var index by remember(n) {mutableIntStateOf(0)}
     val source=options.getOrNull(index) ?: return
     var attempt by remember(n) {mutableIntStateOf(0)}
+    val prefs=remember {activity.getSharedPreferences("viewer",0)}
+    var speed by remember {mutableFloatStateOf(prefs.getFloat("speed",1f))}
+    var resume by remember {mutableStateOf(prefs.getBoolean("resume",true))}
+    var auto by remember {mutableStateOf(prefs.getBoolean("auto",true))}
+    var step by remember {mutableIntStateOf(prefs.getInt("step",10))}
+    var intro by remember {mutableIntStateOf(prefs.getInt("intro"+show.id,0))}
+    var outro by remember {mutableIntStateOf(prefs.getInt("outro"+show.id,0))}
+    var locked by remember {mutableStateOf(false)}
     fun back() {
+        if(locked){locked=false;return}
         if (full) forced = false else s.playing = false
     }
     BackHandler {back()}
@@ -66,7 +78,7 @@ fun PlayerPage(s: Session, show: Show, activity: MainActivity) {
         var running by remember { mutableStateOf(false) }
         var buffering by remember { mutableStateOf(true) }
         var ended by remember { mutableStateOf(false) }
-        var time by remember { mutableLongStateOf(s.library.mark(show.id,n)?.resume ?: 0L) }
+        var time by remember { mutableLongStateOf(if(resume || index>0 || attempt>0) s.library.mark(show.id,n)?.resume ?: 0L else 0L) }
         var total by remember { mutableLongStateOf(0L) }
         var dragging by remember { mutableStateOf<Long?>(null) }
         var controls by remember { mutableStateOf(true) }
@@ -86,6 +98,57 @@ fun PlayerPage(s: Session, show: Show, activity: MainActivity) {
             }
         }
         val failed = error || stalled
+        var panel by remember {mutableStateOf("")}
+        var boost by remember {mutableStateOf(false)}
+        var cancel by remember {mutableStateOf(false)}
+        var seconds by remember {mutableIntStateOf(5)}
+        var foreground by remember {mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))}
+        val next=remember(n,max){ adjacentEpisode(n,max){s.library.source(show.id,it)!=null} }
+        val countdown=ended && rendered && auto && next!=null && !cancel && foreground && panel.isEmpty() && !diagnostic && !failed
+        LaunchedEffect(ended,failed){if(ended || failed) locked=false else cancel=false}
+        LaunchedEffect(countdown){
+            if(countdown){
+                for(i in 5 downTo 1){seconds=i;delay(1000)}
+                if(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && !cancel && player.playbackState==Player.STATE_ENDED) s.play(n+1)
+            }
+        }
+        LaunchedEffect(speed,boost){player.setPlaybackSpeed(if(boost)3f else speed)}
+        if(panel.isNotEmpty()) {
+            AlertDialog(onDismissRequest={panel=""},title={Text(panel)},confirmButton={TextButton({panel=""}){Text("关闭")}},text={
+                if(panel=="选集"){
+                    var q by remember {mutableStateOf("")}
+                    val titles=remember {s.library.directory(show.id).associate {it.number to it.title}}
+                    Column {
+                        OutlinedTextField(q,{q=it},singleLine=true,label={Text("集号或标题")})
+                        LazyColumn(Modifier.heightIn(max=350.dp)){
+                            items((1..max).filter {it.toString().contains(q)||titles[it].orEmpty().contains(q,true)}) { ep ->
+                                val m=s.library.mark(show.id,ep)
+                                Column(Modifier.fillMaxWidth().clickable {panel="";if(ep!=n)s.play(ep)}.padding(vertical=10.dp)){
+                                    Text("第 $ep 集 "+titles[ep].orEmpty(),maxLines=1,overflow=TextOverflow.Ellipsis)
+                                    Text((if(ep==n)"当前 · " else "")+(if(s.library.source(show.id,ep)==null)"未配源 · " else "")+
+                                        (if(m?.completed==true)"已看完" else if(m==null)"未观看" else stamp(m.time)),fontSize=12.sp)
+                                    if(m!=null) LinearProgressIndicator({m.fraction},Modifier.fillMaxWidth())
+                                }
+                            }
+                        }
+                    }
+                } else Column(Modifier.verticalScroll(rememberScrollState())){
+                    Text("默认倍速 · 长按画面临时 3×")
+                    LazyRow {items(listOf(.75f,1f,1.25f,1.5f,2f)){v->
+                        FilterChip(speed==v,{speed=v;prefs.edit().putFloat("speed",v).apply()},{Text("$v×")},Modifier.padding(end=4.dp))
+                    }}
+                    Row(verticalAlignment=Alignment.CenterVertically){Text("记住进度并续播",Modifier.weight(1f));Switch(resume,{resume=it;prefs.edit().putBoolean("resume",it).apply()})}
+                    Row(verticalAlignment=Alignment.CenterVertically){Text("自动连播",Modifier.weight(1f));Switch(auto,{auto=it;prefs.edit().putBoolean("auto",it).apply()})}
+                    TextButton({step=when(step){5->10;10->15;15->30;else->5};prefs.edit().putInt("step",step).apply()}){Text("双击左右快退 / 快进 $step 秒")}
+                    Text("本作跳过按钮 · 0 秒关闭")
+                    Text("片头 $intro 秒")
+                    Slider(intro.toFloat(),{intro=it.toInt()},valueRange=0f..180f,onValueChangeFinished={prefs.edit().putInt("intro"+show.id,intro).apply()})
+                    Text("片尾 $outro 秒")
+                    Slider(outro.toFloat(),{outro=it.toInt()},valueRange=0f..180f,onValueChangeFinished={prefs.edit().putInt("outro"+show.id,outro).apply()})
+                    TextButton({panel="";player.seekTo(0);player.play()}){Text("从头播放")}
+                }
+            })
+        }
 
         LaunchedEffect(failed) {
             if(failed && !rendered && index+1<options.size) index++
@@ -135,7 +198,8 @@ fun PlayerPage(s: Session, show: Show, activity: MainActivity) {
                 }
             }
             val observer = LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_PAUSE) {player.pause();persist()}
+                if(event==Lifecycle.Event.ON_RESUME) foreground=true
+                if (event == Lifecycle.Event.ON_PAUSE) {foreground=false;boost=false;player.pause();persist()}
             }
             lifecycle.addObserver(observer)
             player.addListener(listener)
@@ -173,7 +237,14 @@ fun PlayerPage(s: Session, show: Show, activity: MainActivity) {
                     useController=false
                     this.player=player
                 } },modifier=Modifier.fillMaxSize(),onRelease={it.player=null})
-                Box(Modifier.matchParentSize().clickable { controls = !controls })
+                Box(Modifier.matchParentSize().pointerInput(locked,step){
+                    if(!locked) detectTapGestures(
+                        onTap={controls=!controls},
+                        onDoubleTap={if(total>0){player.seekTo(jump(player.currentPosition,total,if(it.x<size.width/2f) -step else step));interaction++;controls=true}},
+                        onLongPress={if(running)boost=true},
+                        onPress={try{tryAwaitRelease()}finally{boost=false}}
+                    )
+                })
                 if (buffering && !failed) LinearProgressIndicator(Modifier.align(Alignment.BottomCenter).fillMaxWidth(),color=white)
                 if (failed) {
                     Column(Modifier.align(Alignment.Center).padding(top=24.dp),horizontalAlignment=Alignment.CenterHorizontally) {
@@ -186,7 +257,7 @@ fun PlayerPage(s: Session, show: Show, activity: MainActivity) {
                         }
                     }
                 }
-                if (controls || !running || failed) {
+                if (!locked && (controls || !running || failed)) {
                     Column(Modifier.matchParentSize()
                         .background(Brush.verticalGradient(listOf(Color.Black.copy(.7f),Color.Transparent,
                             if(failed)Color.Transparent else Color.Black.copy(.8f))))
@@ -195,6 +266,9 @@ fun PlayerPage(s: Session, show: Show, activity: MainActivity) {
                             IconButton({back()}) {Icon(Icons.Default.KeyboardArrowDown,if(full)"退出全屏" else "返回详情",tint=white)}
                             Text(show.title+" · 第 $n 集",Modifier.weight(1f),color=white,maxLines=1,overflow=TextOverflow.Ellipsis,
                                 fontSize=15.sp,fontWeight=FontWeight.Bold)
+                            TextButton({panel="选集"}){Text("选集",color=white)}
+                            TextButton({panel="播放设置"}){Text("$speed×",color=white)}
+                            if(full) IconButton({locked=true}){Icon(Icons.Default.Lock,"锁定",tint=white)}
                             TextButton({forced=!full;interaction++}) { Text(if(full)"退出全屏" else "全屏",color=white) }
                         }
                         Spacer(Modifier.weight(1f))
@@ -236,6 +310,12 @@ fun PlayerPage(s: Session, show: Show, activity: MainActivity) {
                             }
                         }
                     }
+                }
+                if(locked) TextButton({locked=false},Modifier.align(Alignment.CenterStart)){Text("解锁",color=white)}
+                if(boost) Text("3× 加速中",Modifier.align(Alignment.TopCenter).background(Color.Black),color=white)
+                if(countdown) Button({cancel=true},Modifier.align(Alignment.Center)){Text("${seconds} 秒后播放第 ${n+1} 集 · 取消")}
+                if(!locked && !ended && !failed && !countdown) skipTarget(time,total,intro,outro)?.let { target ->
+                    Button({player.seekTo(target)},Modifier.align(Alignment.CenterEnd)){Text(if(target==total)"跳片尾" else "跳片头")}
                 }
             }
             if(!full) {
