@@ -2,6 +2,30 @@
   {
     "assets": [
       {
+        "browser_download_url": "https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v0.4.0/Kazumi-0.4.0-win-x64.zip",
+        "digest": "sha256:731b6608c1a5a58c789c8ed70184cfd8ae96d235e8670928c4f208ebe7d74ef8",
+        "name": "Kazumi-0.4.0-win-x64.zip",
+        "size": 137336839,
+        "state": "uploaded"
+      },
+      {
+        "browser_download_url": "https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v0.4.0/Kazumi-0.4.0-win-x64.zip.sha256",
+        "digest": "sha256:ac11905286fac2783d86a8e2d284f8c82fe6e1a062462e4141097ab0e441e81b",
+        "name": "Kazumi-0.4.0-win-x64.zip.sha256",
+        "size": 92,
+        "state": "uploaded"
+      }
+    ],
+    "body": "## Kazumi for Windows 0.4.0\n\n- 主窗与设置改用贴边直角侧栏，浅深色、折叠、调整宽度和 760 × 520 小窗口保持一致。\n- 首页可排列、隐藏或恢复 11 类栏目，新增追番新集、当季新番、根据喜爱推荐和高分佳作。可管理多个片单。\n- 在线和本机搜索支持筛选、最近搜索或片单，时间表支持季度、只看追番和每周提醒。\n- 自带简中、日文和英文 OCR，另可明确确认后用 trace.moe 搜图。详情增加演职员、关联作品、可选 TMDB 分集剧照和单集标记。\n- 本地整季可调整编号、追加和补集，入库前静音试播验证。个人作品可单独改名、匹配和解除公开资料关联，保留独立历史。\n\n### 安装与升级\n\n在「设置 → 软件更新」开启预发行渠道并检查更新。首次使用请下载 **Kazumi-0.4.0-win-x64.zip** 和同名 .sha256，校验后解压到独立可写目录，运行 Kazumi.exe。请先备份本机数据。0.3.0 便携包内旧版 README 里的下载链接指向更早版本，请以软件更新页和这里的说明为准。\n\n支持 Windows 10 / 11 x64。自带 .NET 与 LibVLC，部分网页解析需 WebView2 Runtime。OCR 需要 x64 Visual C++ 运行库。提醒依赖 Kazumi 在运行，错过后当天打开会补发。TMDB 需自备读取令牌。仅使用有权访问的媒体与图片。\n\nWindows 未签名预发行版。实测环境为 Windows 10 x64，未用真实账号或用户截图验证第三方服务。\n",
+    "draft": false,
+    "html_url": "https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v0.4.0",
+    "prerelease": true,
+    "published_at": "2026-12-27T12:40:15Z",
+    "tag_name": "windows-v0.4.0"
+  },
+  {
+    "assets": [
+      {
         "browser_download_url": "https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v0.3.0/Kazumi-0.3.0-win-x64.zip",
         "digest": "sha256:b257f0e8d50ba1f223eba4c2d126aa3822a8bea94fc90db3e98d6439718d754d",
         "name": "Kazumi-0.3.0-win-x64.zip",
