@@ -48,5 +48,33 @@ try {
         if ($previous) { $options += $previous.FullName }
         dotnet run --project tests/Kazumi.Tests --no-build -c Release -- @options
         if ($LASTEXITCODE) { throw 'Package extraction verification failed' }
+        # Always compare at a resume point in a freshly extracted, self-contained runtime.
+        # Starting a player first can conceal a cold LibVLC plug-in initialization timeout.
+        $root = (Resolve-Path -LiteralPath '.builds').Path
+        $suffix = 'portable-smoke-' + [guid]::NewGuid().ToString('N')
+        $temporary = Join-Path $root $suffix
+        if (Test-Path -LiteralPath $temporary) { throw 'Test extraction directory is occupied' }
+        $bin = (Resolve-Path -LiteralPath 'tests/Kazumi.Smoke/bin/Release/net10.0-windows10.0.19041.0/win-x64').Path
+        try {
+            [IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path -LiteralPath "out/$name.zip").Path, $temporary)
+            $bundle = Join-Path $temporary $name
+            foreach ($ext in 'exe','dll') {
+                Copy-Item -LiteralPath (Join-Path $bin "Kazumi.Smoke.$ext") -Destination $bundle
+            }
+            foreach ($ext in 'runtimeconfig.json','deps.json') {
+                Copy-Item -LiteralPath (Join-Path $bundle "Kazumi.$ext") -Destination (Join-Path $bundle "Kazumi.Smoke.$ext")
+            }
+            & (Join-Path $bundle 'Kazumi.Smoke.exe') --probes
+            if ($LASTEXITCODE) { throw 'Cold-start resume samples failed in portable runtime' }
+        } finally {
+            if (Test-Path -LiteralPath $temporary) {
+                $actual = (Resolve-Path -LiteralPath $temporary).Path
+                if ($actual -ne $temporary -or [IO.Path]::GetDirectoryName($actual) -ne $root -or
+                    [IO.Path]::GetFileName($actual) -ne $suffix -or (Get-Item -LiteralPath $actual).LinkType) {
+                    throw 'Unexpected smoke extraction path'
+                }
+                Remove-Item -LiteralPath $actual -Recurse -Force
+            }
+        }
     }
 } finally { Pop-Location }

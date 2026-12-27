@@ -162,7 +162,7 @@ public partial class PlayerWindow : Window
                 return;
             }
             chosen = option;
-            StartMedia(option);
+            await StartMediaAsync(option, pending);
         }
         catch (Exception e) when (SourceDiscovery.Recoverable(e) || e is InvalidOperationException or NotSupportedException)
         {
@@ -172,7 +172,7 @@ public partial class PlayerWindow : Window
         }
     }
 
-    private void StartMedia(StreamChoice choice)
+    private async Task StartMediaAsync(StreamChoice choice, CandidateRun pending)
     {
         var target = episode;
         ResetWait();
@@ -188,7 +188,18 @@ public partial class PlayerWindow : Window
         }
         try
         {
-            engine ??= CreateSubtitleEngine();
+            if (engine == null)
+            {
+                var options = SubtitleEngineOptions();
+                var created = await Task.Run(() => new LibVLC(options));
+                if (closing || pending != run || !ReferenceEquals(chosen, choice))
+                {
+                    created.Dispose();
+                    return;
+                }
+                engine = created;
+                ResetWait();
+            }
             player = new MediaPlayer(engine) { EnableKeyInput = false, EnableMouseInput = false };
             activeMedia = new Media(engine, new Uri(choice.Playable, UriKind.Absolute));
             if (library.MaxStreamHeight > 0) activeMedia.AddOption($":adaptive-maxheight={library.MaxStreamHeight}");
@@ -205,7 +216,8 @@ public partial class PlayerWindow : Window
         }
         catch (Exception ex) when (ex is VLCException or DllNotFoundException or BadImageFormatException or UriFormatException)
         {
-            Failed("无法启动播放，请检查媒体地址和播放器组件。");
+            if (!closing && pending == run && ReferenceEquals(chosen, choice))
+                Failed("无法启动播放，请检查媒体地址和播放器组件。");
         }
     }
 

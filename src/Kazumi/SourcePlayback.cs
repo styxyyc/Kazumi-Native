@@ -205,10 +205,12 @@ internal static class StreamProbe
     public static async Task<List<StreamChoice>> OrderAsync(List<StreamChoice> candidates, double speed, CancellationToken ct,
         Action<StreamChoice, SourcePerformance?>? report = null, long point = 0, long previousDuration = 0, int maxHeight = 0)
     {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(6));
+        // A fresh extraction can spend several seconds loading native plugins. Measure()
+        // starts each six-second sample only once its decoder is ready. A user cancellation
+        // still prevents opening the input, even if it happened during initialization.
+        ct.ThrowIfCancellationRequested();
         var samples = await Task.WhenAll(candidates.Select(async item => (item, score:
-            await Task.Run(() => Measure(item.Playable, timeout.Token, point, previousDuration, maxHeight), CancellationToken.None))));
+            await Task.Run(() => Measure(item.Playable, ct, point, previousDuration, maxHeight), CancellationToken.None))));
         ct.ThrowIfCancellationRequested();
         foreach (var (item, score) in samples) report?.Invoke(item, score);
         return samples.OrderBy(x => x.score == null)
@@ -231,6 +233,7 @@ internal static class StreamProbe
             using var probe = new MediaPlayer(engine);
             bool sought = false;
             int beforeSeek = 0;
+            ct.ThrowIfCancellationRequested();
             var clock = Stopwatch.StartNew();
             if (!probe.Play(media)) return null;
             while (!ct.IsCancellationRequested && clock.Elapsed.TotalSeconds < 6)

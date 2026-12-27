@@ -109,7 +109,9 @@ public partial class PlayerWindow
         bool accepted = false;
         try
         {
-            owner = CreateSubtitleEngine();
+            var options = SubtitleEngineOptions();
+            owner = await Task.Run(() => new LibVLC(options), work.Token);
+            work.Token.ThrowIfCancellationRequested();
             media = new Media(owner, new Uri(backup.Playable, UriKind.Absolute));
             if (library.MaxStreamHeight > 0) media.AddOption($":adaptive-maxheight={library.MaxStreamHeight}");
             bool subtitles = AttachSavedSubtitle(media, episode);

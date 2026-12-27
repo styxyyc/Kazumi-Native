@@ -12,9 +12,9 @@ public partial class PlayerWindow
     private string? pendingSibling;
     private SubtitleStore SubtitleFiles => new(DataRoot);
 
-    private LibVLC CreateSubtitleEngine() => new("--no-video-title-show", "--no-sub-autodetect-file", "--no-osd",
+    private string[] SubtitleEngineOptions() => ["--no-video-title-show", "--no-sub-autodetect-file", "--no-osd",
         "--subsdec-encoding=UTF-8", $"--sub-text-scale={Math.Clamp(library.SubtitleSize, 75, 200)}",
-        "--freetype-background-color=0", $"--freetype-background-opacity={(library.SubtitleBackground ? 165 : 0)}");
+        "--freetype-background-color=0", $"--freetype-background-opacity={(library.SubtitleBackground ? 165 : 0)}"];
 
     private void PrepareSubtitles(Media media, Episode target)
     {
