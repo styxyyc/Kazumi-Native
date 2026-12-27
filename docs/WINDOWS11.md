@@ -13,6 +13,12 @@
 
 主窗口按 Ctrl + Shift + P 打开快速命令。播放时支持[触屏操作](PLAYER.md#触屏播放)。迷你窗口在[显示器工作区](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-monitorinfo)内定位，允许显示器位于主屏左侧或上方。位置使用桌面像素，尺寸按[窗口 DPI](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getdpiforwindow)换算。配置改变后重新检查标题栏能否拖动。
 
+## 1.0.0 安装与状态
+
+[安装版和便携版](UPDATES.md)共用同一套 Windows 10 / 11 客户端。新装推荐 MSI。内置更新器保留当前安装方式。打开「设置 → 关于 Kazumi」可核对系统版本、主窗口缩放比例和侧栏背景。关闭系统透明、高对比度、远程桌面或接口不可用时会显示实色回退原因。该信息反映系统接口和应用设置，实际合成效果仍需肉眼确认。
+
+[Windows 10 上的窗口与显示状态](screenshots/windows-about.png)
+
 ## 跨端操作差异
 
 | 对照端 | 操作 | Windows 当前行为及建议 |
@@ -48,7 +54,7 @@
 
 ## 验收
 
-在 Windows 11 x64 的交互桌面运行 `./verify-windows11.ps1`，可附加 `-Online` 检查公开目录与更新。脚本只运行现有自动测试。当前机器为 Windows 10 build 19045，尚无 Windows 11 实机通过记录。
+在 Windows 11 x64 的交互桌面运行 `./verify-windows11.ps1`，可附加 `-Online` 检查公开目录与更新。附加 `-Stress` 检查大型媒体库，`-Background` 运行 BITS 回环测试，`-Installer` 生成发行包并测试安装和卸载。脚本只执行自动测试。当前机器为 Windows 10 build 19045，尚无 Windows 11 实机通过记录。
 
 - [ ] 分别在 100%、125%、150%、200% 缩放和混合缩放双屏下，检查 760 × 520 主窗、设置、迷你窗、全屏往返和字幕对齐。
 - [ ] 悬停最大化按钮、Win + Z、键盘贴靠及跨屏拖动，检查命中区域和还原后的窗口位置。

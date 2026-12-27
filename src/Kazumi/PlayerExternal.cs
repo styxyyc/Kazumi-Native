@@ -126,7 +126,7 @@ public partial class PlayerWindow
             if (request != externalWork || closing) return;
             position = ExternalPlayback.Bound(point.Position, duration);
             note.Text = $"mpv 正在播放   ·   {Format(position)}" + (point.SubtitleFailed ? "\n外部字幕未载入" : "");
-            if (Now - lastSave >= 5000) SaveProgress();
+            if (Now - lastSave >= 5000) SaveProgress(periodic:true);
         });
         try
         {

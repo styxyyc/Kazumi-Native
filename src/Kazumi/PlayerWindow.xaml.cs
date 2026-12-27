@@ -12,6 +12,7 @@ namespace Kazumi;
 
 public partial class PlayerWindow : Window
 {
+    internal Action<Entry,Episode>? Checkpoint { get; init; }
     internal Func<Window,bool>? CanLeave { get; set; }
     internal bool IsPlayingEntry(Entry value,int number) => entry == value && episode.Number == number && !stopped;
     private readonly Entry entry;
@@ -306,7 +307,7 @@ public partial class PlayerWindow : Window
         {
             if (Now >= seekUntil && player.Time >= 0) position = player.Time;
             UpdateClock();
-            if (Now - lastSave >= 5000) SaveProgress();
+            if (Now - lastSave >= 5000) SaveProgress(periodic:true);
         }
         UpdateDanmaku();
         if (TransportTick(playing)) return;
@@ -325,7 +326,7 @@ public partial class PlayerWindow : Window
         if (current >= 0 && Now >= seekUntil) position = current;
     }
 
-    private bool SaveProgress(bool ended = false, bool capture = false)
+    private bool SaveProgress(bool ended = false, bool capture = false, bool periodic = false)
     {
         if (stopped || (!ready && !ended) || entry.Show.Id == 0) return false;
         lastSave = Now;
@@ -334,7 +335,8 @@ public partial class PlayerWindow : Window
         var previous = episode.Updated;
         entry.Record(episode, position, duration, ended);
         if (previous == episode.Updated) return false;
-        save();
+        if (periodic && Checkpoint != null) Checkpoint(entry,episode);
+        else save();
         return true;
     }
 

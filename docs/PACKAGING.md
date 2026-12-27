@@ -1,0 +1,39 @@
+# Windows 打包与签名
+
+发布仓库为 `styxyyc/Kazumi-Native`，分支为 `windows`。版本源为 `Directory.Build.props`。标签使用 `windows-v主.次.修订`。当前渠道为 Windows 预发行版，保留其他平台的 Latest。
+
+## 本机打包
+
+使用 Windows x64、PowerShell 7、.NET 10 SDK 和系统 Windows Installer。第一次运行要连接 NuGet。打包脚本把 [WiX Toolset 4.0.6](https://www.nuget.org/packages/wix/4.0.6) 放在项目的 `.builds/wix4`，不改全局工具。开发时可以单独构建解决方案。
+
+```powershell
+./publish.ps1
+./verify.ps1 -Online -Recovery -Background -Stress -Installer
+```
+
+- `publish.ps1` 在新目录中构建，拷贝说明与许可，再生成两个独立的 x64 文件。MSI 内嵌安装所需的所有文件，ZIP 只包含可直接运行的程序和便携清单。`out` 中每种文件均附独立的 `.sha256`。同版本的原本机输出目录移动到 `.builds` 中保留。
+- `verify.ps1 -Package` 核对版本、安装器身份、更新选择、ZIP 字节及便携清单，测试前一版本的替换与恢复（若有旧包），并用刚解压的运行时试播。`-Offline` 跳过还原，需要已经还原的 .NET 依赖和 WiX。
+- `-Installer` 包含 `-Package`，需要交互桌面。使用 [Windows Installer 管理映像](https://learn.microsoft.com/en-us/windows/win32/msi/administrative-installation)展开实际 MSI，核对每个文件的 SHA-256。另用同一模板生成两个最小测试产品，在当前账户临时登记随机测试标识，程序目录和菜单目录位于 `.builds/msi`。测试中文向导、取消、安装、文件被阻挡时的事务回滚、升级、拒绝降级及卸载。保留非产品文件，最后移除测试目录。失败时参考本地日志，勿公开含有个人路径的原始日志。
+
+## Windows Installer
+
+安装位置为当前用户的 `%LOCALAPPDATA%\Programs\Kazumi Native`。安装器创建开始菜单快捷方式，在 `HKCU\Software\styxyyc\KazumiNative\Installer` 下记录版本、目录和组件。媒体库、规则、设置、视频与凭据不属于安装器。包内没有自定义执行动作、常驻服务或计划任务。
+
+产品系列标识跨版本固定，每个版本有独立产品标识，每个文件按相对路径分配稳定组件。新版本安装完成后、事务结束前移除旧产品，保留 [Windows Installer 回滚](https://learn.microsoft.com/en-us/windows/win32/msi/removeexistingproducts-action)能力。不要复用已经公开的版本号替换文件。
+
+## 正式签名
+
+当前公开版本没有 Authenticode 签名。SHA-256 仅核对文件完整性。发布者拥有可信的代码签名证书和时间戳服务后，可使用 Windows SDK 的 [SignTool](https://learn.microsoft.com/en-us/windows/win32/seccrypto/signtool) 做带时间戳的签名及验证。私钥保留在本机证书存储或受信设备中，勿提交证书文件、私钥或口令。
+
+```powershell
+./verify.ps1 -Installer -RequireSignature -SigningThumbprint $env:KAZUMI_CERT_THUMBPRINT -TimestampServer $env:KAZUMI_TIMESTAMP_URL
+```
+
+指纹用于在当前用户的个人证书存储中选择证书。文件摘要和 RFC 3161 时间戳均使用 SHA-256。仅签署本项目的 `Kazumi.exe`、`Kazumi.dll` 和 `Kazumi.Core.dll`，打包后再签署 MSI。签名检查会验证信任链、签名者一致性及时间戳。第三方文件保留原样。签名或验证失败将停止打包。
+
+## 上传与更新索引
+
+1. 先更新 README、CHANGELOG 及 `docs/releases/windows-v版本.md`。检查 Git 暂存内容，提交到 `windows` 并推送。从该提交重新构建，核对组件的版本和提交号。
+2. 创建 Windows 专用预发行版，指定该提交、`--prerelease` 与 `--latest=false`。上传 MSI、ZIP 和两份校验文件。核对标签、文件大小、GitHub 摘要及其他平台 Latest。
+3. 将已公开的实际资产信息写入 `updates/windows.json` 并推送。用本版更新器下载两种文件，核对摘要并验证解压。下载入口使用带版本的直接链接，主按钮指向 MSI。
+4. 复核默认分支 README、Windows 按钮与使用指南，避免修改其他平台的版本或链接。

@@ -176,7 +176,7 @@ public partial class MainWindow
                     target.Children.Add(Row(Pill("清空观看记录","trash",() => Confirm("清空观看记录",
                         "清除此设备所有作品的断点和已看标记，追番、喜爱和文件保留。", () =>
                         {
-                            foreach (var e in library.Entries.ToArray()) { e.ClearHistory(); library.Store(e); }
+                            library.ClearPlaybackHistory();
                             Save(); Refresh();
                         }))).Gap(Inset,14,Inset));
             }

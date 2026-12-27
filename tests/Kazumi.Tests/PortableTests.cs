@@ -49,6 +49,17 @@ internal static class PortableTests
                 var latest = await service.LatestAsync(true);
                 if (latest?.Version != current || !sha.Equals(latest.Sha256,StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("The public feed does not yet match this Windows release.");
+                var installer = await service.LatestAsync(true,installer:true);
+                var msiFile = Path.ChangeExtension(file,".msi");
+                var msiSha = (await File.ReadAllTextAsync(msiFile+".sha256")).Split(' ')[0].Trim();
+                if (installer is not { Installer:true } || installer.Version != current ||
+                    !msiSha.Equals(installer.Sha256,StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("The public MSI and this build do not match.");
+                var setup = await service.DownloadAsync(installer,root.FullName);
+                if (!Path.GetFileName(setup).Equals(Path.GetFileName(msiFile),StringComparison.Ordinal) ||
+                    new FileInfo(setup).Length != new FileInfo(msiFile).Length)
+                    throw new InvalidDataException("Installer length or name mismatch.");
+                Console.WriteLine($"GitHub {installer.FileName} downloaded with verified digest {msiSha}");
                 file = await service.DownloadAsync(latest,root.FullName);
                 Console.WriteLine($"GitHub {latest.Tag} downloaded with verified digest {sha}");
             }
@@ -63,6 +74,8 @@ internal static class PortableTests
             }
             string extracted = await PortableUpdate.ExtractAsync(file,sha,current,root.FullName);
             PortableUpdate.ValidateDirectory(extracted,current);
+            if (Directory.EnumerateFiles(extracted,"*.msi",SearchOption.AllDirectories).Any())
+                throw new InvalidDataException("Installer must be separate from portable ZIP.");
             string stray = Path.Combine(extracted,"unmanaged.user");
             File.WriteAllText(stray,"sample");
             try { PortableUpdate.ValidateDirectory(extracted,current); throw new Exception("Extra file not blocked"); }

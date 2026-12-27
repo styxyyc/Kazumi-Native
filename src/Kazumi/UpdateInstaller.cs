@@ -19,7 +19,14 @@ internal static class UpdateInstaller
         if (release.Version <= Current || release.Sha256 == null) throw new InvalidDataException("更新版本或摘要无效。");
         string folder = JobFolder(root,id);
         if (!PortableUpdate.IsChild(folder,archive)) throw new InvalidDataException("下载目录无效。");
-        PortableUpdate.ValidateDirectory(AppContext.BaseDirectory, Current);
+        if (!string.Equals(Path.GetFullPath(archive),Path.Combine(folder,release.FileName),StringComparison.OrdinalIgnoreCase)
+            || WindowsInstallation.ValidateTarget(AppContext.BaseDirectory,Current) != release.Installer)
+            throw new InvalidDataException("安装方式与下载的文件不一致。请重新检查更新。");
+        if (release.Installer)
+        {
+            await WindowsInstallation.LaunchAsync(archive,release.Sha256,release.Version,token);
+            return;
+        }
         var extracted = await PortableUpdate.ExtractAsync(archive,release.Sha256,release.Version,folder,token);
         await File.WriteAllTextAsync(Path.Combine(folder,"verified.sha256"),release.Sha256,token);
         using var ready = new EventWaitHandle(false,EventResetMode.ManualReset,Signal(id),out bool created);
@@ -60,7 +67,7 @@ internal static class UpdateInstaller
             if (PortableUpdate.IsChild(target,folder) || PortableUpdate.IsChild(folder,target)) return 2;
             var previous = Version.Parse(AssemblyName.GetAssemblyName(Path.Combine(target,"Kazumi.dll")).Version!.ToString(3));
             if (previous >= Current) return 2;
-            PortableUpdate.ValidateDirectory(target,previous);
+            if (WindowsInstallation.ValidateTarget(target,previous)) return 2;
             string digest = File.ReadAllText(Path.Combine(folder,"verified.sha256")).Trim();
             string destinationParent = app.Directory.Parent.FullName;
             string stage = Path.Combine(destinationParent,".Kazumi-new-" + id.ToString("N"));

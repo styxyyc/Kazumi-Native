@@ -1,12 +1,18 @@
 using Kazumi.Core;
 using Kazumi.Tests;
 
+if (args is ["--stress"])
+{
+    LibraryStressTests.Run();
+    return;
+}
 if (args is ["--verify-package" or "--verify-release", _, ..])
 {
     await PortableTests.Run(args[1],args.ElementAtOrDefault(2),args[0] == "--verify-release");
     return;
 }
 PortableTests.RejectBadArchives();
+CheckpointTests.Run();
 await SourceTests.Run();
 await EpisodeTests.Run();
 await UpdateTests.Run();

@@ -1,7 +1,15 @@
-param([switch]$Offline, [switch]$Online, [switch]$Recovery, [switch]$Package, [switch]$Background)
+param(
+    [switch]$Offline, [switch]$Online, [switch]$Recovery, [switch]$Package, [switch]$Background,
+    [switch]$Installer, [switch]$Stress,
+    [switch]$RequireSignature,
+    [string]$SigningThumbprint,
+    [string]$TimestampServer
+)
 $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
 try {
+    if ($Installer -or $RequireSignature -or $SigningThumbprint -or $TimestampServer) { $Package = $true }
+    if ($RequireSignature -and !$SigningThumbprint) { throw 'Signed build requires a trusted signing thumbprint.' }
     [string[]]$restore = @()
     if ($Offline) { $restore = @('--no-restore') }
     dotnet build Kazumi.slnx -c Release --nologo @restore
@@ -10,6 +18,12 @@ try {
     if ($LASTEXITCODE) { throw 'Core tests failed' }
     dotnet run --project tests/Kazumi.Smoke --no-build -c Release
     if ($LASTEXITCODE) { throw 'Desktop verification failed' }
+    if ($Stress) {
+        dotnet run --project tests/Kazumi.Tests --no-build -c Release -- --stress
+        if ($LASTEXITCODE) { throw 'Media library stress test failed' }
+        dotnet run --project tests/Kazumi.Smoke --no-build -c Release -- --stress
+        if ($LASTEXITCODE) { throw 'Large WPF library playback test failed' }
+    }
     if ($Background) {
         dotnet run --project tests/Kazumi.Smoke --no-build -c Release -- --background
         if ($LASTEXITCODE) { throw 'Windows BITS handoff verification failed' }
@@ -23,10 +37,17 @@ try {
         if ($LASTEXITCODE) { throw 'Online catalogue verification failed' }
     }
     if ($Package) {
-        & "$PSScriptRoot/publish.ps1" -NoRestore:$Offline
+        $sign = @{ RequireSignature = $RequireSignature; SigningThumbprint = $SigningThumbprint; TimestampServer = $TimestampServer }
+        & "$PSScriptRoot/publish.ps1" -NoRestore:$Offline @sign
         $version = ([xml](Get-Content -Raw 'Directory.Build.props')).Project.PropertyGroup.Version
         $name = "Kazumi-$version-win-x64"
         $directory = (Resolve-Path -LiteralPath "out/$name").Path
+        dotnet run --project tests/Kazumi.Smoke --no-build -c Release -- --installer $directory
+        if ($LASTEXITCODE) { throw 'Product identity and installer validation failed' }
+        if ($Installer) {
+            & ./installer/Test-Msi.ps1 -Source $directory -Version $version -Layout
+            & ./installer/Test-Lifecycle.ps1 -Source $directory
+        }
         $zip = [IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath "out/$name.zip").Path)
         try {
             $visited = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)

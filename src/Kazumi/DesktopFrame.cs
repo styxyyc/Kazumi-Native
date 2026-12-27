@@ -21,6 +21,17 @@ internal sealed class DesktopFrame
     private Button? hover, pressed;
     private Brush? lastBrush;
     internal bool Material { get; private set; }
+    internal string MaterialStatus { get; private set; } = "实色";
+    internal static string BackgroundLabel(int build,bool enabled,bool effects,bool contrast,bool remote,bool applied)
+    {
+        if (build < 22000) return "实色  ·  Windows 10";
+        if (build < 22621) return "实色  ·  需要 22621 及以上";
+        if (!enabled) return "实色  ·  已关闭云母";
+        if (contrast) return "实色  ·  高对比度";
+        if (remote) return "实色  ·  远程桌面";
+        if (!effects) return "实色  ·  透明效果已关闭";
+        return applied ? "系统云母" : "实色  ·  系统材质不可用";
+    }
     internal static bool Modern => OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000);
     internal static bool SupportsMaterial => OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22621);
     internal static bool AllowMaterial(int build, bool preference, bool effects, bool contrast, bool remote) =>
@@ -68,13 +79,20 @@ internal sealed class DesktopFrame
     internal void UpdateMaterial(bool enabled)
     {
         ApplyFrame();
-        if (!SupportsMaterial || player || source is not { IsDisposed: false }) return;
+        if (player) return;
+        int build = Environment.OSVersion.Version.Build;
+        if (!SupportsMaterial || source is not { IsDisposed: false })
+        {
+            MaterialStatus = BackgroundLabel(build,enabled,true,false,false,false);
+            return;
+        }
         bool effects;
         try { effects = new global::Windows.UI.ViewManagement.UISettings().AdvancedEffectsEnabled; }
         catch (COMException) { effects = false; }
-        bool use = AllowMaterial(Environment.OSVersion.Version.Build, enabled, effects,
-            SystemParameters.HighContrast, SystemParameters.IsRemoteSession);
+        bool contrast = SystemParameters.HighContrast, remote = SystemParameters.IsRemoteSession;
+        bool use = AllowMaterial(build,enabled,effects,contrast,remote);
         Material = Set(Backdrop, use ? 2 : 1) && use;
+        MaterialStatus = BackgroundLabel(build,enabled,effects,contrast,remote,Material);
         window.Background = Material ? Brushes.Transparent : Design.Ink(Design.Base);
     }
 

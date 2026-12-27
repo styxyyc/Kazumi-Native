@@ -238,6 +238,11 @@ public partial class MainWindow
                 Render(true);
                 main.CheckUpdates();
             }),Link("打开 GitHub","Windows 分支",() => main.OpenProject(WindowsBranch)));
+            var system = $"Windows {(DesktopFrame.Modern ? 11 : 10)}  ·  {Environment.OSVersion.Version.Build}";
+            mainScale = Text($"{VisualTreeHelper.GetDpi(main).DpiScaleX:P0}",14,Muted);
+            backgroundStatus = Text(main.Desktop.MaterialStatus,14,Muted);
+            Group("窗口与显示", Setting("系统版本",Text(system,14,Muted)),
+                Setting("主窗口缩放",mainScale),Setting("侧栏背景",backgroundStatus));
             groups.Children.Add(TmdbCredit());
             Group("键盘快捷键", Setting("打开视频", Text("Ctrl + O", 14, Muted)),
                 Setting("打开播放链接", Text("Ctrl + L", 14, Muted)),

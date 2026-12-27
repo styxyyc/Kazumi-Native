@@ -231,6 +231,19 @@ public sealed partial class Library
         return true;
     }
 
+    public void ClearPlaybackHistory()
+    {
+        var now = DateTimeOffset.UtcNow;
+        Entries.RemoveAll(entry =>
+        {
+            if (entry.Watched == null && entry.LastNumber == 0 && !entry.Items.Any(ep =>
+                ep.Updated != null || ep.Finished || ep.Position > 0 || ep.Duration > 0)) return false;
+            entry.ClearHistory();
+            entry.Modified = now;
+            return !entry.KeepInLibrary;
+        });
+    }
+
     public void Store(Entry entry)
     {
         entry.Modified = DateTimeOffset.UtcNow;
@@ -239,17 +252,19 @@ public sealed partial class Library
     }
 }
 
-public sealed class LibraryStore(string root)
+public sealed partial class LibraryStore(string root)
 {
     private readonly string path = Path.Combine(root, "library.json");
     public Library Load()
     {
+        checkpointRevision = Guid.Empty;
+        savedEpisode = null;
         if (!File.Exists(path))
         {
             if (File.Exists(path + ".bak")) return Read(path + ".bak");
             return new();
         }
-        try { return Read(path); }
+        try { return RestorePlayback(Read(path)); }
         catch (JsonException)
         {
             // Only rotate after a successful read. The backup remains usable if the process exits now.
@@ -308,13 +323,29 @@ public sealed class LibraryStore(string root)
         state.Schema = state.RequiredSchema;
         state.InitializePortableIds();
         Directory.CreateDirectory(root);
-        string temp = path + ".tmp";
-        using (var output = File.Create(temp))
+        string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        Guid previous = state.SavedRevision;
+        state.SavedRevision = Guid.NewGuid();
+        try
         {
-            JsonSerializer.Serialize(output, state);
-            output.Flush(true);
+            long length;
+            using (var output = new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+            {
+                JsonSerializer.Serialize(output,state);
+                output.Flush(true);
+                length = output.Length;
+            }
+            if (File.Exists(path)) File.Replace(temp,path,path + ".bak");
+            else File.Move(temp,path);
+            checkpointRevision = length >= CheckpointThreshold ? state.SavedRevision : Guid.Empty;
+            savedEpisode = null;
+            DeleteIfPresent(ProgressPath);
         }
-        if (File.Exists(path)) File.Replace(temp, path, path + ".bak");
-        else File.Move(temp, path);
+        catch
+        {
+            state.SavedRevision = previous;
+            DeleteIfPresent(temp);
+            throw;
+        }
     }
 }

@@ -14,6 +14,40 @@ internal static class Program
     [STAThread]
     static int Main(string[] args)
     {
+        if (args is ["--wizard" or "--wizard-install",var identity])
+        {
+            InstallerWizardSmoke.Run(identity,args[0] == "--wizard-install");
+            return 0;
+        }
+        if (args is ["--installer",var source])
+        {
+            var current = Version.Parse(BuildInfo.Version);
+            var path = Path.GetFullPath(source);
+            var msi = path.EndsWith(".msi",StringComparison.OrdinalIgnoreCase) ? path : path+".msi";
+            WindowsInstallation.CheckPackage(msi,current);
+            if (Directory.Exists(path) && WindowsInstallation.ValidateTarget(path,current))
+                throw new Exception("Portable package misidentified");
+            if (File.Exists(msi+".sha256"))
+            {
+                var digest = File.ReadAllText(msi+".sha256").Split(' ')[0];
+                InstallerWizardSmoke.CheckCacheAsync(msi,digest,current).GetAwaiter().GetResult();
+                using var locked = WindowsInstallation.VerifyAsync(msi,digest,current,default).GetAwaiter().GetResult();
+                try
+                {
+                    using var bad = WindowsInstallation.VerifyAsync(msi,new string('0',64),current,default).GetAwaiter().GetResult();
+                    throw new Exception("Accepted different installer digest");
+                }
+                catch (InvalidDataException) { }
+            }
+            try
+            {
+                WindowsInstallation.CheckPackage(msi,new Version(0,0,1));
+                throw new Exception("Accepted wrong MSI product");
+            }
+            catch (InvalidDataException) { }
+            Console.WriteLine("Windows Installer identity, version, package and portable mode verified.");
+            return 0;
+        }
         if (args is ["--recovery", .. var scenarios]) return HlsRecoverySmoke.Run(scenarios);
         if (args is ["--resume-bits-fixture", var testFolder, var testJob, var testOwner, var testEndpoint])
             return SystemTransferSmoke.ResumeFixture(testFolder, testJob, testOwner, testEndpoint);
@@ -32,7 +66,7 @@ internal static class Program
         var app = new App();
         app.InitializeComponent();
         var sample = Path.Combine(AppContext.BaseDirectory,"Assets","Dusk.mp4");
-        var w = new MainWindow(root,live || args.Contains("--frame") || args.Contains("--media") || args.Contains("--transfers") ? [] : [sample]) { Width = 1180, Height = 780, ShowActivated = false, ShowInTaskbar = false };
+        var w = new MainWindow(root,live || args.Contains("--stress") || args.Contains("--frame") || args.Contains("--media") || args.Contains("--transfers") ? [] : [sample]) { Width = 1180, Height = 780, ShowActivated = false, ShowInTaskbar = false };
         Window scope = w;
         app.MainWindow = w;
         w.Show();
@@ -45,6 +79,12 @@ internal static class Program
             try
             {
                 if (app.Windows.Count != 1 || app.MainWindow != w) throw new Exception("Unexpected window outside isolated smoke");
+                if (args.Contains("--stress"))
+                {
+                    await LargeLibrary();
+                    status = 0;
+                    return;
+                }
                 if (args.Contains("--frame"))
                 {
                     await FrameChecks();
@@ -375,6 +415,15 @@ internal static class Program
             Click("播放");
             scope.UpdateLayout();
             DesktopFrameSmoke.Settings(scope, Find("最大化"));
+            Click("关于 Kazumi");
+            var scale = $"{VisualTreeHelper.GetDpi(w).DpiScaleX:P0}";
+            var captions = Tree(scope).OfType<TextBlock>().Select(e => e.Text).ToList();
+            if (!captions.Contains(scale) || !captions.Contains(w.Desktop.MaterialStatus))
+                throw new Exception("Missing desktop status in About");
+            Console.WriteLine($"Main window scale {scale}, backdrop {w.Desktop.MaterialStatus}.");
+            await Shot("about",120);
+            Click("软件更新");
+            await Shot("updates",120);
             scope.Close();
             scope = w;
             Console.WriteLine("Desktop frame, non-client hit regions, occlusion and fallback passed.");
@@ -392,6 +441,57 @@ internal static class Program
             var b = Find(name) ?? throw new Exception("Missing action " + name);
             b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             scope.UpdateLayout();
+        }
+        async Task LargeLibrary()
+        {
+            var temp = Path.Combine(root,"large-library");
+            var disk = new LibraryStore(temp);
+            var initial = new Library { Online = false, Theme = "Light", RotateFeatured = false, TableView = true };
+            for (int id = 1; id <= 10000; id++)
+            {
+                var entry = new Entry(new Show(-id,"大型片库 "+id)) { Status = WatchStatus.Wish };
+                for (int n = 1; n <= 12; n++)
+                    entry.Items.Add(new Episode(n,"本地分集 "+n,id == 10000 && n == 1 ? sample : $"samples/{id}/{n}.mp4"));
+                initial.Entries.Add(entry);
+            }
+            disk.Save(initial);
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            var window = new MainWindow(temp,[]) { Width = 1180, Height = 780, ShowActivated = false, ShowInTaskbar = false };
+            try
+            {
+                scope = window;
+                window.Show();
+                window.UpdateLayout();
+                long home = clock.ElapsedMilliseconds;
+                clock.Restart();
+                Click("媒体库");
+                long table = clock.ElapsedMilliseconds;
+                int VisibleRows() => Tree(window).OfType<Button>().Count(x => x.IsVisible &&
+                    AutomationProperties.GetName(x).StartsWith("播放 大型片库 ",StringComparison.Ordinal));
+                if (VisibleRows() is < 1 or > 96) throw new Exception("Expected paged library");
+                clock.Restart();
+                Field("筛选作品").Text = "大型片库 10000";
+                window.UpdateLayout();
+                long filter = clock.ElapsedMilliseconds;
+                if (VisibleRows() != 1) throw new Exception("Media library filter");
+                Console.WriteLine($"WPF 10000 works: home {home} ms, paged table {table} ms, single-title filter {filter} ms.");
+                Click("播放 大型片库 10000");
+                string marker = Path.Combine(temp,"library.json.progress");
+                var player = app.Windows.OfType<PlayerWindow>().Single();
+                for (int i=0; i<280 && !File.Exists(marker); ++i) await Task.Delay(100);
+                if (!File.Exists(marker)) throw new Exception("No checkpoint written by live player");
+                var during = new LibraryStore(temp).Load().Entries.Single(e => e.LibraryId == -10000).Current?.Resume ?? 0;
+                if (during < 500) throw new Exception("Empty playing checkpoint");
+                player.Close();
+                var after = disk.Load().Entries.Single(e => e.LibraryId == -10000).Current?.Resume ?? 0;
+                if (File.Exists(marker) || after < during) throw new Exception("Normal close did not consolidate checkpoint");
+                Console.WriteLine($"WPF live playback checkpoint recovered at {during} ms, saved on close at {after} ms.");
+            }
+            finally
+            {
+                window.Close();
+                scope = w;
+            }
         }
         async Task MediaCopySmoke()
         {

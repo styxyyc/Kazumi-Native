@@ -37,7 +37,7 @@ public partial class MainWindow
         var ct = updateWork.Token;
         try
         {
-            release = await updates.LatestAsync(library.IncludePreviews,ct);
+            release = await updates.LatestAsync(library.IncludePreviews,ct,WindowsInstallation.Current);
             ct.ThrowIfCancellationRequested();
             library.LastUpdateCheck = DateTimeOffset.Now;
             Save();
@@ -47,7 +47,7 @@ public partial class MainWindow
             if (release?.Version > CurrentBuild && background)
                 Notify(updateMessage + "，前往「设置 → 软件更新」查看。");
             if (downloaded is { } download && (release == null ||
-                Path.GetFileName(download.File) != $"Kazumi-{release.Version}-win-x64.zip")) downloaded = null;
+                Path.GetFileName(download.File) != release.FileName)) downloaded = null;
         }
         catch (Exception ex) when (UpdateException(ex)) { updateMessage = UpdateError(ex); }
         finally { FinishUpdateWork(); }
@@ -127,7 +127,9 @@ public partial class MainWindow
             return;
         }
         if (MessageBox.Show(preferences as Window ?? this,
-            $"将退出并在当前程序目录安装 {release.Version}。上一个程序目录将保留为同级备份。媒体库保留在本机数据目录。确认重启？",
+            WindowsInstallation.Current
+                ? $"将退出并打开 {release.Version} 安装向导。安装完成后，请从开始菜单重新打开 Kazumi。媒体库保留在本机。继续？"
+                : $"将退出并在当前程序目录安装 {release.Version}。上一个程序目录将保留为同级备份。媒体库保留在本机数据目录。确认重启？",
             "更新 Kazumi", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK) return;
         installing = true;
         IsEnabled = false;
@@ -163,6 +165,7 @@ public partial class MainWindow
 
         private void Updates()
         {
+            bool managed = WindowsInstallation.Current;
             var status = main.updateMessage;
             var busy = main.updateWork != null || main.installing;
             var info = main.release;
@@ -177,7 +180,7 @@ public partial class MainWindow
             preview.IsEnabled = !busy;
             var commands = new List<UIElement>
             {
-                Setting("当前版本", Text("Windows  " + BuildInfo.Version + "  ·  x64",14,Muted)),
+                Setting("当前版本", Text("Windows  " + BuildInfo.Version + (managed ? "  ·  x64 安装版" : "  ·  x64 便携版"),14,Muted)),
                 Switch("启动时检查更新",Settings.CheckUpdatesOnStartup,v => Settings.CheckUpdatesOnStartup = v),
                 preview
             };
@@ -198,8 +201,8 @@ public partial class MainWindow
             {
                 var buttons = new List<UIElement> { Link("查看发布说明",info.Tag,() => main.OpenProject(info.Page.AbsoluteUri)) };
                 if (!busy && info.Sha256 != null)
-                    buttons.Add(main.downloaded != null ? Link("退出并更新","保留上一版本",main.ApplyDownloaded)
-                        : Link("下载更新",$"{info.Size / 1048576.0:0.0} MiB",() => main.DownloadUpdate(info)));
+                    buttons.Add(main.downloaded != null ? Link(managed ? "退出并安装" : "退出并更新",managed ? "Windows Installer" : "保留上一版本",main.ApplyDownloaded)
+                        : Link("下载更新",$"{(managed ? "MSI" : "ZIP")} · {info.Size / 1048576.0:0.0} MiB",() => main.DownloadUpdate(info)));
                 Group($"新版本 {info.Version} · {info.Published.LocalDateTime:yyyy-MM-dd}",buttons.ToArray());
                 if (info.Notes.Length > 0) Note(info.Notes);
                 if (info.Sha256 == null) Note("没有可核对的完整性信息，请查看发布页。");
@@ -207,7 +210,9 @@ public partial class MainWindow
             Group("GitHub", Link("打开 GitHub","Windows 分支",() => main.OpenProject(WindowsBranch)),
                 Link("浏览全部版本","Releases",() => main.OpenProject(Repository + "/releases")),
                 Link("反馈问题","Issues",() => main.OpenProject(Repository + "/issues")));
-            Note("仅连接公开接口，无需登录。安装要求完整解压的便携包和可写的上级目录。应用尚未使用代码签名。");
+            Note(managed
+                ? "更新由 Windows Installer 完成。卸载应用会保留本机媒体库和视频。"
+                : "便携版更新会在同级目录保留原版。如需安装到开始菜单，请从 GitHub 发布页下载独立 MSI。");
         }
     }
 }

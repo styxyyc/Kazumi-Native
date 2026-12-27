@@ -207,7 +207,7 @@ public partial class PlayerWindow
         {
             position = session.Position;
             if (session.Duration > 0) duration = session.Duration;
-            if (Now - lastSave >= 5000) SaveProgress();
+            if (Now - lastSave >= 5000) SaveProgress(periodic:true);
         }
         rendererUpdate?.Invoke();
     }

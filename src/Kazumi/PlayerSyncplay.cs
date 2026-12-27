@@ -117,7 +117,7 @@ public partial class PlayerWindow
             var change = update.Play is bool enabled ? (enabled ? "播放" : "暂停") : $"跳转至 {Format(position)}";
             syncEvent = $"{actor} · {change}";
             if (update.Play != null && actor != "我") Notify(syncEvent);
-            if (Now - lastSave >= 1000) SaveProgress();
+            if (Now - lastSave >= 1000) SaveProgress(periodic:true);
         }
         foreach (var reply in update.Replies) syncLink.Send(reply);
         UpdateSyncplayMenu();

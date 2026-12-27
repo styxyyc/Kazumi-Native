@@ -67,6 +67,14 @@ internal static class UpdateTests
         var preview = Release("1.0.0");
         preview["prerelease"] = true;
         records.Add(preview);
+        Check(await updates.LatestAsync(true,installer:true) == null);
+        var msi = Release("1.0.0","msi");
+        var setupFiles = msi["assets"]!.AsArray();
+        foreach (var file in setupFiles) preview["assets"]!.AsArray().Add(file!.DeepClone());
+        var install = await updates.LatestAsync(true,installer:true);
+        Check(install is { Installer:true, FileName:"Kazumi-1.0.0-win-x64.msi" } && install.Sha256 == Digest.ToLowerInvariant());
+        Check(await updates.LatestAsync(false,installer:true) == null);
+        Check((await updates.LatestAsync(true))?.FileName == "Kazumi-1.0.0-win-x64.zip");
         records.Add(Release("0.10.0"));
         records.Add(Release("0.9.0"));
         var current = await updates.LatestAsync(false);
@@ -94,6 +102,7 @@ internal static class UpdateTests
         handler.Reply = url => url == Index ? Body($"[{record}]") : throw new Exception("Unexpected asset request");
         var release = await updates.LatestAsync(false) ?? throw new Exception("No Windows package");
         Check(release.Size == Zip.Length && release.Download.AbsoluteUri == Download && release.Notes == "Fixture");
+        await Reject<InvalidDataException>(() => updates.DownloadAsync(release with { Installer = true },root));
         record["assets"]![0]!["digest"] = null;
         var manual = await updates.LatestAsync(false);
         Check(manual is { Sha256: null });
@@ -218,9 +227,9 @@ internal static class UpdateTests
         }
     }
 
-    private static JsonObject Release(string version)
+    private static JsonObject Release(string version,string extension = "zip")
     {
-        string tag = "windows-v" + version, file = $"Kazumi-{version}-win-x64.zip";
+        string tag = "windows-v" + version, file = $"Kazumi-{version}-win-x64.{extension}";
         JsonObject Asset(string name, int bytes) => new()
         {
             ["name"] = name, ["state"] = "uploaded", ["size"] = bytes,

@@ -33,6 +33,8 @@ public partial class App : Application
             }
             MainWindow = new MainWindow(root, files);
             MainWindow.Show();
+            if (WindowsInstallation.Current)
+                _ = Task.Run(() => WindowsInstallation.RemoveOlderInstallersAsync(root,Version.Parse(BuildInfo.Version)));
         }
         catch (Exception ex)
         {

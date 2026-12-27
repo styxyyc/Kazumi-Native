@@ -2,8 +2,8 @@
   <img src="docs/screenshots/icon.png" width="86" alt="Kazumi 暖霞琥珀图标">
   <h1>Kazumi for Windows</h1>
   <p>在 Windows 上整理动画、匹配分集，接着上次的进度看。</p>
-  <p><strong>0.9.0 预览 · Windows 10 / 11 x64 · 简体中文</strong></p>
-  <p><a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v0.9.0/Kazumi-0.9.0-win-x64.zip"><strong>下载 Windows x64 便携 ZIP</strong></a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v0.9.0">校验值与版本说明</a></p>
+  <p><strong>1.0.0 未签名预发行版 · Windows 10 / 11 x64 · 简体中文</strong></p>
+  <p><a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.0/Kazumi-1.0.0-win-x64.msi"><strong>下载 Windows x64 安装包</strong></a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.0/Kazumi-1.0.0-win-x64.zip">便携 ZIP</a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v1.0.0">校验值与版本说明</a></p>
   <p><a href="https://github.com/styxyyc/Kazumi-Native/tree/main">iPhone 和 iPad</a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/tree/macos">Mac</a>　·　<a href="CHANGELOG.md">Windows 版本记录</a></p>
 </div>
 
@@ -14,12 +14,12 @@
 
 [首页与片库](docs/LIBRARY.md) · [播放指南](docs/PLAYER.md) · [画面增强、投屏与一起看](docs/ADVANCED.md) · [下载与同步](docs/SYNC.md) · [软件更新](docs/UPDATES.md) · [来源与隐私](docs/SOURCES.md) · [Windows 11 适配与跨端差异](docs/WINDOWS11.md) · [开发计划](docs/PLAN.md) · [76 项功能对照](docs/STATUS.md) · [验收记录](docs/VERIFICATION.md) · [许可](docs/NOTICE.md)
 
-## 0.9.0 新增内容
+## 1.0.0 新增内容
 
-- 本地导入默认引用原视频。可改选「复制到媒体库」，查看空间估算，一并复制选中的同名字幕。副本设为首选，原文件作为备用来源。
-- 原视频搬家后，打开本集的来源列表，用文件夹按钮重新定位。移除副本会核对文件内容，保留原件和进度。
-- 选择一个没有查询参数的公开 HTTPS MP4 直链，可在确认页选「Windows 后台传输」。已经交给 BITS 的当前任务可在退出后继续，重新打开时验证播放后入库。常规队列仍可处理多集和点播 HLS。
-- 本机 MP4 支持 DLNA 投屏。逐次确认后，仅向所选电视的局域网 IPv4 地址提供当前文件。关闭共享会立即停止提供数据。
+- 新增独立的 Windows x64 安装包。双击 MSI 安装到当前账户，从开始菜单打开。偏好直接运行的用户可继续使用便携 ZIP。
+- 「设置 → 软件更新」按当前安装方式选择 MSI 或 ZIP。两种文件分别核对 GitHub 摘要和 SHA-256 校验文件。
+- 大型媒体库在播放中只定期写入当前分集进度，正常关闭时再保存完整数据。清空观看记录保留其他作品的排序、喜爱、追番、片单和文件。
+- 「设置 → 关于 Kazumi」显示 Windows 版本、主窗口缩放与侧栏背景。Win11 的系统材质不可用时会标明回退原因。
 
 ## 画面增强与共享播放
 
@@ -32,11 +32,18 @@
 
 ## 第一次使用
 
-1. 解压完整发布包，运行 `Kazumi.exe`。请保留同目录的运行时、Assets 和 libvlc 子目录。无需安装 VLC、Rust 或 .NET。预览版未签名。GitHub 的 Download ZIP 提供项目源码，需按下方说明构建。
+两个发行包均包含 .NET 和 LibVLC。任选一种方式下载，先在 PowerShell 中运行 `Get-FileHash <文件路径> -Algorithm SHA256`，核对下表中的校验值。预发行版未签名。GitHub 的 Code → Download ZIP 提供的是源码。
+
+| 包类型 | 下载与校验 | 如何使用 |
+| --- | --- | --- |
+| 安装版 | [MSI](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.0/Kazumi-1.0.0-win-x64.msi) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.0/Kazumi-1.0.0-win-x64.msi.sha256) | 双击安装包，完成后从开始菜单打开 Kazumi Native。 |
+| 便携版 | [ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.0/Kazumi-1.0.0-win-x64.zip) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.0/Kazumi-1.0.0-win-x64.zip.sha256) | 完整解压到独立可写目录，运行 `Kazumi.exe`。请保留同目录的运行时和资源。 |
+
+1. 如要从便携版切换至安装版，请先退出 Kazumi 并备份用户数据，再运行 MSI。两者共用本机媒体库。详见[安装、更新与回退](docs/UPDATES.md)。
 2. 从右上角「打开视频」旁的下拉菜单选「播放测试片」试播 40 秒静音短片《暮色湖畔》。也可将视频或单季文件夹拖入窗口，核对顺序和字幕后入库。仅扫描目录第一层。默认引用原视频，也可选[复制到媒体库](docs/screenshots/windows-copy-import.png)。
 3. 浏览时间表或搜索 Bangumi 公开作品，点「追番」。从详情页绑定文件、HTTPS 视频地址或规则线路。右键某集可单独调整来源。来源可共存，移除后保留已有进度。
 4. 从「设置 → 视频源规则」打开[离线示例](docs/screenshots/windows-rule-debug.png)，或导入可信规则后逐条启用。程序不提供第三方正片和预装规则。请只访问有权使用的内容。
-5. 在「设置 → 软件更新」检查 GitHub 发行版。启动时检查默认关闭。首次使用请完整解压到可写的独立文件夹，不要把个人文件放入程序目录。
+5. 在「设置 → 软件更新」检查 GitHub 发行版。启动时检查默认关闭。安装版和便携版均需确认后才会更新。
 
 ## 浏览与播放
 
@@ -62,7 +69,7 @@ Ctrl + Shift + P 打开快速命令，Ctrl + O 选择视频，Ctrl + K / Ctrl + 
 
 ## 数据与联网
 
-媒体库、文件路径、观看记录、规则和链接以明文保存在 `%LOCALAPPDATA%\Kazumi.Native` 的 `library.json` 及上一版 `.bak`。不要公开此目录或导入敏感链接。升级前可退出并备份整个目录。旧版规则升级后需重新启用。
+媒体库、文件路径、观看记录、规则和链接以明文保存在 `%LOCALAPPDATA%\Kazumi.Native` 的 `library.json` 及上一版 `.bak`。主库达到 256 KiB 时，播放中的定期进度另存于 `library.json.progress`，正常关闭会合并回主库。不要公开此目录或导入敏感链接。升级前可退出并备份整个目录。旧版规则升级后需重新启用。
 
 媒体库副本和未完成的系统下载需要 0.9.0 或更新的客户端。仅在选择 Windows 后台传输时把相应链接交给系统。投屏前请核对电视与网络，本地文件使用未加密 HTTP 传输。
 
@@ -86,4 +93,6 @@ dotnet run --project src/Kazumi -c Release
 ./verify.ps1 -Package
 ```
 
-窗口测试需要交互桌面，隔离数据位于 `.builds`。传 `-Online` 可附加公开资料回归，`-Recovery` 在本机生成双线路 HLS 并模拟播放中断。`-Background` 使用 Windows BITS 在本机回环测试暂停、进程退出和接续。可合用 `./verify.ps1 -Online -Recovery -Background -Package` 执行完整检查。依赖已还原时可加 `-Offline` 跳过还原。只打包可运行 `./publish.ps1`。发布目录、便携 ZIP 和 SHA-256 文件生成在 `out`，不进入 Git。
+窗口测试需要交互桌面。临时数据使用项目 `.builds` 与系统临时目录。可合用 `./verify.ps1 -Online -Recovery -Background -Stress -Installer` 检查公开目录、双线路 HLS 断流、BITS 跨进程接续、万部作品的播放与安装回滚。安装测试会临时登记独立的当前用户测试产品并卸载。已还原依赖时可加 `-Offline` 跳过还原。
+
+运行 `./publish.ps1` 首次在项目目录还原 WiX 4.0.6，生成 x64 MSI、ZIP 及各自的 SHA-256 文件到 `out`。具体流程见[打包与签名](docs/PACKAGING.md)。实际测试和未覆盖场景见[验收记录](docs/VERIFICATION.md)。

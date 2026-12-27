@@ -89,6 +89,8 @@ public partial class MainWindow
             });
             desktop = new(this);
             Loaded += (_, _) => RefreshMaterial();
+            main.DpiChanged += MainScaleChanged;
+            Closed += (_,_) => main.DpiChanged -= MainScaleChanged;
             PreviewKeyDown += (_, e) =>
             {
                 if (e.Key == Key.Escape) { e.Handled = true; Close(); }
@@ -97,10 +99,17 @@ public partial class MainWindow
             Render();
         }
 
+        private TextBlock? mainScale, backgroundStatus;
+        private void MainScaleChanged(object sender,DpiChangedEventArgs args)
+        {
+            if (mainScale != null) mainScale.Text = $"{args.NewDpi.DpiScaleX:P0}";
+        }
+
         internal void RefreshMaterial()
         {
             desktop.UpdateMaterial(Settings.SystemMaterial);
             if (railSurface != null) railSurface.Background = desktop.SidebarBrush;
+            if (backgroundStatus != null) backgroundStatus.Text = main.Desktop.MaterialStatus;
         }
 
         internal void SelectPage(PreferencePage target)
@@ -111,6 +120,7 @@ public partial class MainWindow
 
         internal void Render(bool resetScroll = false)
         {
+            mainScale = backgroundStatus = null;
             double offset = resetScroll ? 0 : scroll?.VerticalOffset ?? 0;
             var focused = IsKeyboardFocusWithin && Keyboard.FocusedElement is Button button
                 ? AutomationProperties.GetName(button) : null;

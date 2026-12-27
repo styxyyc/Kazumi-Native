@@ -6,9 +6,12 @@ using System.Text.Json;
 namespace Kazumi.Core;
 
 public sealed record AppRelease(Version Version, string Tag, string Notes, DateTimeOffset Published,
-    bool Prerelease, Uri Page, Uri Download, long Size, string? Sha256);
+    bool Prerelease, Uri Page, Uri Download, long Size, string? Sha256, bool Installer = false)
+{
+    public string FileName => GitHubUpdates.PackageName(Version,Installer);
+}
 
-/// <summary>Anonymous GitHub Releases lookup and verified Windows x64 portable downloads.</summary>
+/// <summary>Anonymous GitHub Releases lookup and verified Windows x64 ZIP and MSI downloads.</summary>
 public sealed class GitHubUpdates
 {
     private const string Repo = "styxyyc/Kazumi-Native";
@@ -36,7 +39,7 @@ public sealed class GitHubUpdates
         this.retryDelay = retryDelay ?? TimeSpan.FromSeconds(1);
     }
 
-    public Task<AppRelease?> LatestAsync(bool includePreviews, CancellationToken ct = default) =>
+    public Task<AppRelease?> LatestAsync(bool includePreviews, CancellationToken ct = default, bool installer = false) =>
         WithTimeout(async token =>
         {
             byte[] json;
@@ -56,7 +59,7 @@ public sealed class GitHubUpdates
                 foreach (var item in doc.RootElement.EnumerateArray())
                 {
                     token.ThrowIfCancellationRequested();
-                    if (Parse(item, includePreviews) is { } release && (latest == null || release.Version > latest.Version))
+                    if (Parse(item, includePreviews, installer) is { } release && (latest == null || release.Version > latest.Version))
                         latest = release;
                 }
                 return latest;
@@ -65,7 +68,7 @@ public sealed class GitHubUpdates
             { throw new InvalidDataException("无法读取 GitHub 发布列表。"); }
         }, TimeSpan.FromSeconds(30), ct);
 
-    private static string PackageName(Version version) => $"Kazumi-{version}-win-x64.zip";
+    internal static string PackageName(Version version,bool installer) => $"Kazumi-{version}-win-x64." + (installer ? "msi" : "zip");
     private static bool IsHash(string? value) => value is { Length: 64 } && value.All(char.IsAsciiHexDigit);
     private static bool IsVersion(Version? version) => version is { Build: >= 0, Revision: -1 };
     private static JsonElement Field(JsonElement item, string name) =>
@@ -73,7 +76,7 @@ public sealed class GitHubUpdates
     private static string? Text(JsonElement item, string name) =>
         Field(item, name) is { ValueKind: JsonValueKind.String } value ? value.GetString() : null;
 
-    private static AppRelease? Parse(JsonElement item, bool includePreviews)
+    private static AppRelease? Parse(JsonElement item, bool includePreviews, bool installer)
     {
         string? tag = Text(item, "tag_name");
         var preview = Field(item, "prerelease").ValueKind;
@@ -85,10 +88,10 @@ public sealed class GitHubUpdates
             Field(item, "assets") is not { ValueKind: JsonValueKind.Array } assets) return null;
 
         string page = $"{Releases}/tag/{tag}";
-        string file = PackageName(version);
+        string file = PackageName(version,installer);
         string download = $"{Releases}/download/{tag}/{file}";
         if (Text(item, "html_url") != page) return null;
-        JsonElement zip = default;
+        JsonElement package = default;
         bool checksum = false;
         long size = 0;
         foreach (var asset in assets.EnumerateArray())
@@ -102,7 +105,7 @@ public sealed class GitHubUpdates
             if (name == file)
             {
                 if (size != 0 || bytes > MaxPackage) return null;
-                zip = asset;
+                package = asset;
                 size = bytes;
             }
             else
@@ -112,18 +115,18 @@ public sealed class GitHubUpdates
             }
         }
         if (size == 0 || !checksum) return null;
-        string? digest = Text(zip, "digest");
+        string? digest = Text(package, "digest");
         string? hash = digest is { Length: 71 } && digest.StartsWith("sha256:", StringComparison.Ordinal)
             && IsHash(digest[7..]) ? digest[7..].ToLowerInvariant() : null;
         return new(version, tag, Text(item, "body") ?? "", published, preview == JsonValueKind.True,
-            new Uri(page), new Uri(download), size, hash);
+            new Uri(page), new Uri(download), size, hash, installer);
     }
 
     public Task<string> DownloadAsync(AppRelease release, string directory, IProgress<double>? progress = null,
         CancellationToken ct = default, IProgress<int>? reconnect = null) => WithTimeout(async token =>
     {
         // AppRelease is a public value. Rebuild and pin the two asset URLs before making any request.
-        string file = PackageName(release.Version);
+        string file = release.FileName;
         string expected = $"{Releases}/download/{release.Tag}/{file}";
         if (!IsVersion(release.Version) || release.Tag != Prefix + release.Version ||
             release.Page?.OriginalString != $"{Releases}/tag/{release.Tag}" ||

@@ -1,10 +1,22 @@
-param([switch]$SkipArchive, [switch]$NoRestore)
+param(
+    [switch]$SkipArchive, [switch]$NoRestore,
+    [switch]$RequireSignature,
+    [string]$SigningThumbprint,
+    [string]$TimestampServer
+)
 $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
 try {
     $version = ([xml](Get-Content -Raw 'Directory.Build.props')).Project.PropertyGroup.Version
     $name = "Kazumi-$version-win-x64"
-    $out = Join-Path $PSScriptRoot "out/$name"
+    if ($RequireSignature -and !$SigningThumbprint) { throw 'Signed build requires a trusted signing thumbprint.' }
+    if ([bool]$SigningThumbprint -ne [bool]$TimestampServer) { throw 'Pass both -SigningThumbprint and -TimestampServer.' }
+    $outputRoot = [IO.Directory]::CreateDirectory((Join-Path $PSScriptRoot 'out')).FullName
+    if ((Get-Item -LiteralPath $outputRoot).LinkType) { throw 'Unexpected output directory link.' }
+    $destination = Join-Path $outputRoot $name
+    $work = Join-Path $PSScriptRoot ('.builds/publish-' + [guid]::NewGuid().ToString('N'))
+    $out = Join-Path $work $name
+    [void][IO.Directory]::CreateDirectory($out)
     if (!(Test-Path -LiteralPath "docs/releases/windows-v$version.md") -or
         !(Select-String -LiteralPath 'README.md' -SimpleMatch "$name.zip" -Quiet) -or
         !(Select-String -LiteralPath 'CHANGELOG.md' -SimpleMatch "## $version " -Quiet)) {
@@ -47,15 +59,46 @@ try {
             }
         }
     }
+    $sign = @{ Source = $out; Thumbprint = $SigningThumbprint; TimestampServer = $TimestampServer }
+    if ($SigningThumbprint) { & ./installer/Authenticode.ps1 @sign -Action Application }
+    & ./installer/Build-Msi.ps1 -Source $out -Version $version -NoRestore:$NoRestore
+    if ($SigningThumbprint) {
+        & ./installer/Authenticode.ps1 @sign -Action Installer
+        & ./installer/Authenticode.ps1 @sign -Action Verify
+    } else { Write-Output 'Unsigned Windows preview. No signing key requested.' }
     $inventory = @("Kazumi Native Windows $version")
     $inventory += Get-ChildItem -LiteralPath $out -File -Recurse |
         ForEach-Object { [IO.Path]::GetRelativePath($out,$_.FullName).Replace('\','/') } |
         Where-Object { $_ -ne 'Kazumi.portable' } | Sort-Object
     $inventory | Set-Content -LiteralPath "$out/Kazumi.portable" -Encoding utf8NoBOM
+    # COM may keep a view open until PowerShell reclaims its wrappers. Terminate
+    # the read-only inspector before moving any output, especially the .msi.
+    & (Join-Path $PSHOME 'pwsh.exe') -NoProfile -NonInteractive -File "$PSScriptRoot/installer/Test-Msi.ps1" -Source $out -Version $version
+    if ($LASTEXITCODE) { throw 'Installer database validation failed.' }
+    $setupDigest = (Get-FileHash -LiteralPath "$out.msi" -Algorithm SHA256).Hash
+    "$setupDigest  $name.msi" | Set-Content -LiteralPath "$out.msi.sha256" -Encoding ASCII
     if (!$SkipArchive) {
-        Compress-Archive -LiteralPath $out -DestinationPath "out/$name.zip" -CompressionLevel Optimal -Force
-        $digest = (Get-FileHash -LiteralPath "out/$name.zip" -Algorithm SHA256).Hash
-        "$digest  $name.zip" | Set-Content -LiteralPath "out/$name.zip.sha256" -Encoding ASCII
+        Compress-Archive -LiteralPath $out -DestinationPath "$out.zip" -CompressionLevel Optimal
+        $digest = (Get-FileHash -LiteralPath "$out.zip" -Algorithm SHA256).Hash
+        "$digest  $name.zip" | Set-Content -LiteralPath "$out.zip.sha256" -Encoding ASCII
+    }
+    # Always package a new directory. No files from an earlier run can leak into the MSI or ZIP.
+    if (Test-Path -LiteralPath $destination) {
+        $existing = Get-Item -LiteralPath $destination
+        if (!$existing.PSIsContainer -or $existing.LinkType -or $existing.Parent.FullName -ne $outputRoot -or
+            $existing.Name -ne $name -or !(Test-Path -LiteralPath "$destination/Kazumi.portable")) {
+            throw 'Unrecognized publish destination. Choose a clean output folder.'
+        }
+        [IO.Directory]::Move($destination,(Join-Path $work 'previous'))
+        Write-Output "Previous local build preserved at $work/previous"
+    }
+    [IO.Directory]::Move($out,$destination)
+    [IO.File]::Move("$out.msi","$destination.msi",$true)
+    [IO.File]::Move("$out.msi.sha256","$destination.msi.sha256",$true)
+    Write-Output "$name.msi  $setupDigest"
+    if (!$SkipArchive) {
+        [IO.File]::Move("$out.zip","$destination.zip",$true)
+        [IO.File]::Move("$out.zip.sha256","$destination.zip.sha256",$true)
         Write-Output "$name.zip  $digest"
     }
 } finally {

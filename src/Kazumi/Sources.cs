@@ -21,6 +21,13 @@ public partial class MainWindow
         activePlayer.Activate();
     }
 
+    private void SavePlayingPosition(Entry work,Episode current)
+    {
+        if (writeFailed) { Save(); return; }
+        try { storage.SavePlayback(library,work,current); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Save(); }
+    }
+
     private void Play(Entry entry, Episode? request = null, IEnumerable<Episode>? confirmed = null, bool fromStart = false)
     {
         var episode = request ?? entry.Suggested ?? new Episode(1, "第 1 集", "");
@@ -41,7 +48,7 @@ public partial class MainWindow
             previousPlayer.Close();
             if (activePlayer != null) return;
         }
-        var player = new PlayerWindow(entry, episode, library, Save) { Sources = sources, CanLeave = CanLeavePlayer, DataRoot = dataRoot, FromStart = fromStart };
+        var player = new PlayerWindow(entry, episode, library, Save) { Sources = sources, Checkpoint = SavePlayingPosition, CanLeave = CanLeavePlayer, DataRoot = dataRoot, FromStart = fromStart };
         activePlayer = player;
         player.Closed += (_,_) =>
         {

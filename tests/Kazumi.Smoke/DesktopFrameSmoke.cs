@@ -67,6 +67,14 @@ internal static class DesktopFrameSmoke
             DesktopFrame.AllowMaterial(22631, true, true, false, true) ||
             !new Library().SystemMaterial || (!DesktopFrame.SupportsMaterial && main.Desktop.Material))
             throw new Exception("Unexpected system material fallback");
+        if (DesktopFrame.BackgroundLabel(19045,true,true,false,false,false) != "实色  ·  Windows 10" ||
+            DesktopFrame.BackgroundLabel(22631,true,true,false,false,true) != "系统云母" ||
+            !DesktopFrame.BackgroundLabel(22631,true,true,true,false,false).Contains("高对比度") ||
+            !DesktopFrame.BackgroundLabel(22631,true,true,false,true,false).Contains("远程桌面") ||
+            !DesktopFrame.BackgroundLabel(22631,false,true,false,false,false).Contains("已关闭云母") ||
+            !DesktopFrame.BackgroundLabel(22631,true,false,false,false,false).Contains("透明效果") ||
+            !DesktopFrame.BackgroundLabel(22631,true,true,false,false,false).Contains("不可用"))
+            throw new Exception("Window material diagnostics");
         if (DesktopFrame.ScreenPoint(Pack(-2457,-135)) != new Point(-2457,-135) ||
             DesktopFrame.ScreenPoint(Pack(-1200,456)) != new Point(-1200,456))
             throw new Exception("Signed screen coordinates");
