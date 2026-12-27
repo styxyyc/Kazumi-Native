@@ -35,5 +35,13 @@ try {
             if ($visited.Count -ne @(Get-ChildItem -LiteralPath $directory -File -Recurse).Count) { throw 'Files missing from archive' }
             Write-Output "Verified $($visited.Count) ZIP entries with SHA-256."
         } finally { $zip.Dispose() }
+        $previous = Get-ChildItem -LiteralPath 'out' -Directory |
+            Where-Object { $_.Name -match '^Kazumi-\d+\.\d+\.\d+-win-x64$' -and $_.Name -ne $name } |
+            Where-Object { [version]($_.Name.Split('-')[1]) -lt [version]$version } |
+            Sort-Object { [version]($_.Name.Split('-')[1]) } -Descending | Select-Object -First 1
+        $options = @('--verify-package', "out/$name.zip")
+        if ($previous) { $options += $previous.FullName }
+        dotnet run --project tests/Kazumi.Tests --no-build -c Release -- @options
+        if ($LASTEXITCODE) { throw 'Package extraction verification failed' }
     }
 } finally { Pop-Location }

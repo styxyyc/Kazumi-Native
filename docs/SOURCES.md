@@ -9,7 +9,7 @@
 - 支持 API 1 至 10 的声明式规则，XPath、受限 JSONPath、GET、POST、嵌套和分隔式分集及模板。HTTP 配置只供离线检查。校验成功不代表线上站点仍可用。
 - 规则请求限制为公网 HTTPS，不自动跟随重定向，不携带浏览器 Cookie。网页型规则通过受限 HTTP 请求取得页面，在隔离的 WebView2 InPrivate 会话中识别标准媒体标签，再核对响应类型。页面脚本、登录、验证码、DRM 均不支持。LibVLC 独立读取播放列表与分段，请仅选择有权使用的可信来源。
 
-![视频源规则](screenshots/rules.png)
+![视频源规则](screenshots/windows-rules.png)
 
 ## 自动与手动匹配
 

@@ -3,84 +3,106 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vlc="clr-namespace:LibVLCSharp.WPF;assembly=LibVLCSharp.WPF"
         Title="Kazumi" Background="Black" WindowStartupLocation="CenterOwner" WindowStyle="None"
-        Width="1100" Height="636" MinWidth="680" MinHeight="420" UseLayoutRounding="True"
+        Width="960" Height="540" MinWidth="650" MinHeight="366" UseLayoutRounding="True"
         Loaded="WindowLoaded" PreviewKeyDown="PlayerKeyDown">
     <WindowChrome.WindowChrome>
         <WindowChrome CaptionHeight="0" ResizeBorderThickness="5" GlassFrameThickness="0"
                       CornerRadius="0" UseAeroCaptionButtons="False"/>
     </WindowChrome.WindowChrome>
     <Window.Resources>
-        <SolidColorBrush x:Key="PlayerAccent" Color="#FFAD62"/>
+        <Geometry x:Key="PlayShape">M3,2 Q3,0 5,1 L20,10 Q22,11 20,12 L5,21 Q3,22 3,20 Z</Geometry>
+        <Geometry x:Key="PauseShape">M3,2 Q3,1 4,1 H9 Q10,1 10,2 V20 Q10,21 9,21 H4 Q3,21 3,20 Z M14,2 Q14,1 15,1 H20 Q21,1 21,2 V20 Q21,21 20,21 H15 Q14,21 14,20 Z</Geometry>
+        <Geometry x:Key="EnterFull">M2,8 V2 H8 M2,2 L9,9 M16,22 H22 V16 M22,22 L15,15</Geometry>
+        <Geometry x:Key="ExitFull">M2,9 H9 V2 M2,2 L9,9 M15,22 V15 H22 M22,22 L15,15</Geometry>
         <Style x:Key="PlayerButton" TargetType="Button">
-            <Setter Property="Height" Value="38"/>
-            <Setter Property="MinWidth" Value="38"/>
-            <Setter Property="Padding" Value="9,0"/>
+            <Setter Property="Height" Value="32"/>
+            <Setter Property="MinWidth" Value="32"/>
+            <Setter Property="Padding" Value="5,0"/>
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Foreground" Value="White"/>
             <Setter Property="FontFamily" Value="Microsoft YaHei UI"/>
-            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="FontSize" Value="13"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Fill" CornerRadius="8" Background="{TemplateBinding Background}"
+                        <Border x:Name="Fill" CornerRadius="7" Background="{TemplateBinding Background}"
                                 Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                               VerticalAlignment="Center" RecognizesAccessKey="False"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Fill" Property="Background" Value="#35FFFFFF"/>
+                                <Setter TargetName="Fill" Property="Background" Value="#30FFFFFF"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Fill" Property="Opacity" Value=".65"/>
+                                <Setter TargetName="Fill" Property="Opacity" Value=".64"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
-                                <Setter Property="Opacity" Value=".32"/>
+                                <Setter Property="Opacity" Value=".34"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
-        <Style x:Key="PlayerIcon" TargetType="Button" BasedOn="{StaticResource PlayerButton}">
+        <Style x:Key="WindowCommand" TargetType="Button" BasedOn="{StaticResource PlayerButton}">
             <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
-            <Setter Property="FontSize" Value="17"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="MinWidth" Value="34"/>
+        </Style>
+        <Style x:Key="Stroke" TargetType="Path">
+            <Setter Property="Stretch" Value="Uniform"/>
+            <Setter Property="Width" Value="17"/>
+            <Setter Property="Height" Value="17"/>
+            <Setter Property="Stroke" Value="White"/>
+            <Setter Property="StrokeThickness" Value="1.6"/>
+            <Setter Property="StrokeLineJoin" Value="Round"/>
+            <Setter Property="StrokeStartLineCap" Value="Round"/>
+            <Setter Property="StrokeEndLineCap" Value="Round"/>
+        </Style>
+        <Style x:Key="Seconds" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="Segoe UI"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
         </Style>
         <Style x:Key="RailPart" TargetType="RepeatButton">
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="RepeatButton">
-                        <Border CornerRadius="2" Height="4" Background="{TemplateBinding Background}"/>
+                        <Border CornerRadius="4" Height="6" Margin="-3,0" Background="{TemplateBinding Background}"/>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
         <Style x:Key="PlayerSlider" TargetType="Slider">
             <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Height" Value="24"/>
+            <Setter Property="Height" Value="20"/>
             <Setter Property="IsMoveToPointEnabled" Value="True"/>
-            <Setter Property="Foreground" Value="{StaticResource PlayerAccent}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Slider">
                         <Grid Background="Transparent">
                             <Track x:Name="PART_Track">
                                 <Track.DecreaseRepeatButton>
-                                    <RepeatButton Style="{StaticResource RailPart}" Background="{TemplateBinding Foreground}"/>
+                                    <RepeatButton Style="{StaticResource RailPart}" Background="#50FFFFFF"/>
                                 </Track.DecreaseRepeatButton>
                                 <Track.Thumb>
-                                    <Thumb Width="12">
+                                    <Thumb Width="20">
                                         <Thumb.Template>
                                             <ControlTemplate TargetType="Thumb">
-                                                <Ellipse Width="12" Height="12" Fill="White"/>
+                                                <Border Width="20" Height="15" CornerRadius="8" Background="#EFF1F5"/>
                                             </ControlTemplate>
                                         </Thumb.Template>
                                     </Thumb>
                                 </Track.Thumb>
                                 <Track.IncreaseRepeatButton>
-                                    <RepeatButton Style="{StaticResource RailPart}" Background="#60FFFFFF"/>
+                                    <RepeatButton Style="{StaticResource RailPart}" Background="#20FFFFFF"/>
                                 </Track.IncreaseRepeatButton>
                             </Track>
                         </Grid>
@@ -88,96 +110,178 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <DataTemplate x:Key="SkipIcon">
+            <Grid Width="21" Height="22">
+                <Path x:Name="Circle" Stroke="White" StrokeThickness="1.8" StrokeStartLineCap="Round"
+                      StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M10.5,4 A8.4,8.4 0 1 1 5.1,6.0 M10.5,1.2 L7.5,4 L10.5,6.6"/>
+                <TextBlock Text="10" FontSize="9" FontWeight="Bold" FontFamily="Segoe UI" Foreground="White"
+                           Margin="0,3,0,0" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Grid>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding}" Value="forward">
+                    <Setter TargetName="Circle" Property="RenderTransform">
+                        <Setter.Value><ScaleTransform ScaleX="-1" CenterX="10.5"/></Setter.Value>
+                    </Setter>
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
     </Window.Resources>
-    <Border x:Name="Frame" Padding="5">
+    <Border x:Name="Frame" Padding="5,3">
         <vlc:VideoView x:Name="Video" Background="Black">
-            <!-- LibVLCSharp places this overlay in a separate transparent window above the video HWND. -->
+            <!-- LibVLCSharp hosts all controls in a separate transparent window above the video HWND. -->
             <Grid x:Name="Overlay" Background="#01000000" PreviewKeyDown="PlayerKeyDown"
                   MouseMove="PointerMoved" MouseWheel="VolumeWheel" Focusable="True"
                   TextElement.FontFamily="Microsoft YaHei UI" TextElement.Foreground="White"
-                  TextElement.FontSize="14" UseLayoutRounding="True">
+                  TextElement.FontSize="14" UseLayoutRounding="True" SizeChanged="LayoutPlayer"
+                  MouseRightButtonUp="ShowContextMenu">
                 <Grid.Resources>
                     <Style TargetType="TextBlock"/>
                 </Grid.Resources>
-                <Border Background="Transparent" MouseLeftButtonDown="VideoClick"/>
-                <Grid x:Name="TopBar" VerticalAlignment="Top" Height="105">
-                    <Grid.Background>
-                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                            <GradientStop Color="#CA000000"/><GradientStop Offset="1" Color="#00000000"/>
-                        </LinearGradientBrush>
-                    </Grid.Background>
-                    <DockPanel Margin="16,12,14,0" Height="40" VerticalAlignment="Top">
-                        <Button Style="{StaticResource PlayerIcon}" Content="&#xE72B;" ToolTip="返回" Click="CloseClick"/>
-                        <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
-                            <Button x:Name="MinimizeButton" Style="{StaticResource PlayerIcon}" FontSize="13"
-                                    Content="&#xE921;" ToolTip="最小化" Click="MinimizeClick"/>
-                            <Button x:Name="MaximizeButton" Style="{StaticResource PlayerIcon}" FontSize="13"
-                                    Content="&#xE922;" ToolTip="最大化" Click="MaximizeClick"/>
-                            <Button Style="{StaticResource PlayerIcon}" FontSize="14" Content="&#xE8BB;"
-                                    ToolTip="关闭播放" Click="CloseClick"/>
-                        </StackPanel>
-                        <Grid Background="Transparent" MouseLeftButtonDown="TitleDrag" Margin="10,0">
-                            <DockPanel VerticalAlignment="Center" HorizontalAlignment="Left" IsHitTestVisible="False">
-                                <TextBlock x:Name="TitleLabel" FontSize="17" FontWeight="SemiBold"
-                                           MaxWidth="310" TextTrimming="CharacterEllipsis"/>
-                                <TextBlock x:Name="EpisodeLabel" Margin="16,0,0,0" Foreground="#DCFFFFFF"
-                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                            </DockPanel>
+                <Border Background="Transparent" MouseLeftButtonDown="VideoClick" AutomationProperties.Name="视频画面"/>
+                <Grid x:Name="TopBar" VerticalAlignment="Top" Height="98">
+                    <Border IsHitTestVisible="False">
+                        <Border.Background>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                <GradientStop Color="#AF000000"/><GradientStop Offset="1" Color="#00000000"/>
+                            </LinearGradientBrush>
+                        </Border.Background>
+                    </Border>
+                    <DockPanel x:Name="Header" Margin="22,14,16,0" Height="41" VerticalAlignment="Top">
+                        <Border DockPanel.Dock="Right" Background="#84202A3D" Padding="7,4" CornerRadius="22">
+                            <StackPanel Orientation="Horizontal">
+                                <Button x:Name="MiniButton" Style="{StaticResource PlayerButton}" Click="MiniClick"
+                                        ToolTip="迷你置顶  P" AutomationProperties.Name="迷你置顶">
+                                    <Grid Width="21" Height="17">
+                                        <Path Style="{StaticResource Stroke}" Width="20" Height="16" Stretch="Fill"
+                                              Data="M7,16 H3 Q1,16 1,14 V3 Q1,1 3,1 H17 Q19,1 19,3 V6"/>
+                                        <Path x:Name="MiniArrow" Stroke="White" StrokeThickness="1.6" StrokeLineJoin="Round"
+                                              Data="M4,4 L8,8 M4,8 H8 V4"/>
+                                        <Rectangle Fill="White" Width="12" Height="10" HorizontalAlignment="Right"
+                                                   VerticalAlignment="Bottom" RadiusX="2" RadiusY="2"/>
+                                    </Grid>
+                                </Button>
+                                <Button x:Name="SourceButton" Style="{StaticResource PlayerButton}" Click="ChooseClick"
+                                        ToolTip="切换视频源" AutomationProperties.Name="切换视频源">
+                                    <Path Style="{StaticResource Stroke}" Data="M2,7 L12,2 L22,7 L12,12 Z M2,12 L12,17 L22,12 M2,17 L12,22 L22,17"/>
+                                </Button>
+                                <Button x:Name="MoreButton" Style="{StaticResource PlayerButton}" Click="MoreClick"
+                                        ToolTip="播放选项" AutomationProperties.Name="播放选项">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Ellipse Width="3.5" Height="3.5" Fill="White"/>
+                                        <Ellipse Width="3.5" Height="3.5" Fill="White" Margin="3.5,0"/>
+                                        <Ellipse Width="3.5" Height="3.5" Fill="White"/>
+                                    </StackPanel>
+                                </Button>
+                                <Border Background="#28FFFFFF" Width="1" Height="15" Margin="5,0"/>
+                                <Button x:Name="MinimizeButton" Style="{StaticResource WindowCommand}" Content="&#xE921;"
+                                        ToolTip="最小化" AutomationProperties.Name="最小化" Click="MinimizeClick"/>
+                                <Button x:Name="MaximizeButton" Style="{StaticResource WindowCommand}" Content="&#xE922;"
+                                        ToolTip="最大化" AutomationProperties.Name="最大化" Click="MaximizeClick"/>
+                                <Button Style="{StaticResource WindowCommand}" Content="&#xE8BB;" ToolTip="关闭播放"
+                                        AutomationProperties.Name="关闭播放" Click="CloseClick"/>
+                            </StackPanel>
+                        </Border>
+                        <Grid Background="Transparent" MouseLeftButtonDown="TitleDrag" Margin="0,0,14,0">
+                            <StackPanel VerticalAlignment="Center" IsHitTestVisible="False">
+                                <TextBlock x:Name="TitleLabel" FontSize="14" FontWeight="SemiBold" Foreground="White"
+                                           TextTrimming="CharacterEllipsis"/>
+                                <TextBlock x:Name="EpisodeLabel" Margin="0,2,0,0" Foreground="#DEFFFFFF"
+                                           FontSize="12" TextTrimming="CharacterEllipsis"/>
+                            </StackPanel>
                         </Grid>
                     </DockPanel>
                 </Grid>
-                <StackPanel x:Name="Status" HorizontalAlignment="Center" VerticalAlignment="Center">
-                    <TextBlock x:Name="Message" FontSize="16" FontWeight="Medium" HorizontalAlignment="Center"
-                               Text="正在打开视频" MaxWidth="480" TextAlignment="Center" TextWrapping="Wrap"/>
-                    <Button x:Name="Retry" Visibility="Collapsed" Margin="0,18,0,0" HorizontalAlignment="Center"
-                            Style="{StaticResource PlayerButton}" Foreground="{StaticResource PlayerAccent}"
-                            Padding="20,0" Background="#33FFFFFF" Content="重新加载" Click="RetryClick"/>
-                    <Button x:Name="ChooseSource" Visibility="Collapsed" Margin="0,12,0,0" HorizontalAlignment="Center"
-                            Style="{StaticResource PlayerButton}" Padding="20,0" Content="手动选源" Click="ChooseClick"/>
-                </StackPanel>
-                <Border x:Name="Toast" Background="#CE131418" Visibility="Collapsed" CornerRadius="10"
-                        Padding="18,10" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
-                    <TextBlock x:Name="ToastLabel" FontSize="16"/>
-                </Border>
-                <Grid x:Name="BottomBar" VerticalAlignment="Bottom" Height="148">
-                    <Grid.Background>
-                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                            <GradientStop Color="#00000000"/><GradientStop Offset=".48" Color="#83000000"/>
-                            <GradientStop Offset="1" Color="#E8000000"/>
-                        </LinearGradientBrush>
-                    </Grid.Background>
-                    <StackPanel VerticalAlignment="Bottom" Margin="24,0,24,16">
-                        <Slider x:Name="Timeline" Style="{StaticResource PlayerSlider}" Maximum="1" IsMoveToPointEnabled="False"
-                                IsEnabled="False" Margin="0,0,0,4" AutomationProperties.Name="播放进度"
-                                PreviewMouseLeftButtonDown="StartSeek" PreviewMouseLeftButtonUp="EndSeek"
-                                LostMouseCapture="SeekCaptureLost"/>
-                        <DockPanel LastChildFill="False">
-                            <Button x:Name="PlayButton" Style="{StaticResource PlayerIcon}" FontSize="21"
-                                    Content="&#xE768;" ToolTip="播放 / 暂停  Space" Click="PlayClick"/>
-                            <Button x:Name="NextButton" Style="{StaticResource PlayerIcon}" Content="&#xE893;"
-                                    ToolTip="下一集" Click="NextClick" ToolTipService.ShowOnDisabled="True"/>
-                            <TextBlock x:Name="Clock" VerticalAlignment="Center" Margin="12,0,12,0"
-                                       FontFamily="Segoe UI" FontSize="14" Typography.NumeralAlignment="Tabular"
-                                       Text="00:00  /  --:--"/>
-                            <Button x:Name="FullButton" DockPanel.Dock="Right" Style="{StaticResource PlayerIcon}"
-                                    Content="&#xE740;" ToolTip="全屏  F" Click="FullClick"/>
-                            <Button x:Name="EpisodesButton" DockPanel.Dock="Right" Style="{StaticResource PlayerButton}"
-                                    Content="选集" Click="EpisodesClick"/>
-                            <Button x:Name="TracksButton" DockPanel.Dock="Right" Style="{StaticResource PlayerButton}"
-                                    Content="字幕与音轨" Click="TracksClick"/>
-                            <Button x:Name="SpeedButton" DockPanel.Dock="Right" Style="{StaticResource PlayerButton}"
-                                    Content="1×" ToolTip="播放速度" Click="SpeedClick"/>
-                            <Slider x:Name="Volume" DockPanel.Dock="Right" Style="{StaticResource PlayerSlider}"
-                                    Maximum="100" Width="75" Foreground="White" Margin="0,0,16,0"
-                                    VerticalAlignment="Center" AutomationProperties.Name="音量" ValueChanged="VolumeChanged"/>
-                            <Button x:Name="SoundButton" DockPanel.Dock="Right" Style="{StaticResource PlayerIcon}"
-                                    Content="&#xE995;" ToolTip="静音  M" Click="SoundClick"/>
-                        </DockPanel>
+                <StackPanel x:Name="Status" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="340">
+                    <TextBlock x:Name="Message" FontSize="15" FontWeight="Medium" HorizontalAlignment="Center"
+                               Text="正在打开视频" TextAlignment="Center" TextWrapping="Wrap"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                        <Button x:Name="Retry" Visibility="Collapsed" Margin="4,12,4,0" Click="RetryClick"
+                                Style="{StaticResource PlayerButton}" Padding="18,0" Background="#35FFFFFF" Content="重新加载"/>
+                        <Button x:Name="ChooseSource" Visibility="Collapsed" Margin="4,12,4,0" Click="ChooseClick"
+                                Style="{StaticResource PlayerButton}" Padding="18,0" Background="#25FFFFFF" Content="手动选源"/>
                     </StackPanel>
-                </Grid>
-                <Border x:Name="MenuPanel" Background="#F21D1D21" Padding="10,12" Margin="18,65,24,100"
-                        VerticalAlignment="Bottom" HorizontalAlignment="Right" Width="278" MaxHeight="414"
-                        BorderThickness="1" BorderBrush="#25FFFFFF" CornerRadius="14" Visibility="Collapsed">
+                </StackPanel>
+                <Border x:Name="Toast" Background="#BD080A0F" Visibility="Collapsed" CornerRadius="20"
+                        Padding="16,10" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
+                    <TextBlock x:Name="ToastLabel" FontSize="14" Foreground="White" FontWeight="SemiBold"/>
+                </Border>
+                <Border x:Name="BottomBar" VerticalAlignment="Bottom" MaxWidth="840" CornerRadius="31"
+                        Padding="19,8,19,10" Margin="18,0,18,18">
+                    <Border.Background>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0.3">
+                            <GradientStop Color="#C9263448"/>
+                            <GradientStop Color="#C6313D55" Offset=".55"/>
+                            <GradientStop Color="#C9223044" Offset="1"/>
+                        </LinearGradientBrush>
+                    </Border.Background>
+                    <StackPanel>
+                        <DockPanel LastChildFill="True" Margin="0,0,0,4">
+                            <TextBlock x:Name="Clock" Style="{StaticResource Seconds}" Text="0:00" AutomationProperties.Name="当前时间"/>
+                            <TextBlock x:Name="TotalClock" DockPanel.Dock="Right" Style="{StaticResource Seconds}"
+                                       Text="--:--" AutomationProperties.Name="总时长"/>
+                            <Slider x:Name="Timeline" Style="{StaticResource PlayerSlider}" Maximum="1" Margin="12,0"
+                                    IsMoveToPointEnabled="False" IsEnabled="False" AutomationProperties.Name="播放进度"
+                                    PreviewMouseLeftButtonDown="StartSeek" PreviewMouseLeftButtonUp="EndSeek"
+                                    LostMouseCapture="SeekCaptureLost"/>
+                        </DockPanel>
+                        <Grid>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" Margin="-5,0,0,0">
+                                <Button x:Name="SpeedButton" Style="{StaticResource PlayerButton}" Content="1×"
+                                        FontFamily="Segoe UI" FontSize="14" FontWeight="Bold" Click="SpeedClick"
+                                        ToolTip="播放速度" AutomationProperties.Name="播放速度"/>
+                                <Button x:Name="TracksButton" Style="{StaticResource PlayerButton}" Click="TracksClick"
+                                        ToolTip="字幕与音轨" AutomationProperties.Name="字幕与音轨">
+                                    <Path Style="{StaticResource Stroke}" Data="M5,2 H19 Q22,2 22,5 V15 Q22,18 19,18 H11 L6,22 V18 H5 Q2,18 2,15 V5 Q2,2 5,2 Z M5,10 H8 M11,10 H19 M5,14 H13 M16,14 H19"/>
+                                </Button>
+                            </StackPanel>
+                            <StackPanel x:Name="Transport" Orientation="Horizontal" HorizontalAlignment="Center">
+                                <Button x:Name="PreviousButton" Style="{StaticResource PlayerButton}" Click="PreviousClick"
+                                        AutomationProperties.Name="上一集" ToolTipService.ShowOnDisabled="True">
+                                    <Path Fill="White" Data="M1,1 H3 V15 H1 Z M16,1 L5,8 L16,15 Z"/>
+                                </Button>
+                                <Button x:Name="BackButton" Style="{StaticResource PlayerButton}" Click="BackClick"
+                                        IsEnabled="{Binding IsEnabled,ElementName=Timeline}" ToolTip="快退 10 秒  ←"
+                                        Content="back" ContentTemplate="{StaticResource SkipIcon}" AutomationProperties.Name="快退 10 秒"/>
+                                <Button x:Name="PlayButton" Style="{StaticResource PlayerButton}" Click="PlayClick"
+                                        ToolTip="播放 / 暂停  Space" AutomationProperties.Name="播放或暂停">
+                                    <Path x:Name="PlaySymbol" Fill="White" Data="{StaticResource PlayShape}"/>
+                                </Button>
+                                <Button x:Name="ForwardButton" Style="{StaticResource PlayerButton}" Click="ForwardClick"
+                                        IsEnabled="{Binding IsEnabled,ElementName=Timeline}" ToolTip="快进 10 秒  →"
+                                        Content="forward" ContentTemplate="{StaticResource SkipIcon}" AutomationProperties.Name="快进 10 秒"/>
+                                <Button x:Name="NextButton" Style="{StaticResource PlayerButton}" Click="NextClick"
+                                        AutomationProperties.Name="下一集" ToolTipService.ShowOnDisabled="True">
+                                    <Path Fill="White" Data="M1,1 L12,8 L1,15 Z M14,1 H16 V15 H14 Z"/>
+                                </Button>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,-4,0">
+                                <Button x:Name="SoundButton" Style="{StaticResource PlayerButton}" Click="SoundClick"
+                                        ToolTip="静音  M" AutomationProperties.Name="静音或恢复音量">
+                                    <Grid Width="18" Height="18">
+                                        <Path Fill="White" Data="M1,6 H4 L9,2 V16 L4,12 H1 Q0,12 0,11 V7 Q0,6 1,6 Z"/>
+                                        <Path x:Name="SoundWave" Stroke="White" StrokeThickness="1.6" StrokeStartLineCap="Round"
+                                              StrokeEndLineCap="Round" Data="M12,6 Q14,9 12,12 M15,3 Q19,9 15,15"/>
+                                        <Path x:Name="SoundOff" Stroke="White" StrokeThickness="1.6" Visibility="Collapsed"
+                                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M12,6 L17,12 M17,6 L12,12"/>
+                                    </Grid>
+                                </Button>
+                                <Slider x:Name="Volume" Style="{StaticResource PlayerSlider}" Maximum="100" Width="88"
+                                        Margin="4,0" AutomationProperties.Name="音量" ValueChanged="VolumeChanged"/>
+                                <Button x:Name="EpisodesButton" Style="{StaticResource PlayerButton}" Click="EpisodesClick"
+                                        ToolTip="选集" AutomationProperties.Name="选集">
+                                    <Path Style="{StaticResource Stroke}" Data="M2,4 H3 M2,11 H3 M2,18 H3 M8,4 H22 M8,11 H22 M8,18 H22"/>
+                                </Button>
+                                <Button x:Name="FullButton" Style="{StaticResource PlayerButton}" Click="FullClick"
+                                        ToolTip="全屏  F" AutomationProperties.Name="全屏">
+                                    <Path x:Name="FullSymbol" Style="{StaticResource Stroke}" Width="15" Height="15" Data="{StaticResource EnterFull}"/>
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+                <Border x:Name="MenuPanel" Background="#F51C2330" Padding="9,8" Margin="18,64,18,100"
+                        VerticalAlignment="Bottom" HorizontalAlignment="Right" Width="252" MaxHeight="402"
+                        BorderThickness="1" BorderBrush="#22FFFFFF" CornerRadius="17" Visibility="Collapsed">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" x:Name="MenuScroll" CanContentScroll="False">
                         <StackPanel x:Name="Options"/>
                     </ScrollViewer>

@@ -18,11 +18,12 @@ internal static class Program
         string root = Path.GetFullPath(live ? ".builds/live" : ".builds/offline");
         Directory.CreateDirectory(output);
         var store = new LibraryStore(root);
-        store.Save(new Library { Online = live });
+        store.Save(new Library { Online = live, Theme = "Light", RotateFeatured = false });
         var app = new App();
         app.InitializeComponent();
         var sample = Path.Combine(AppContext.BaseDirectory,"Assets","Dusk.mp4");
-        var w = new MainWindow(root,live ? [] : [sample]) { Width = 1320, Height = 850, ShowActivated = false, ShowInTaskbar = false };
+        var w = new MainWindow(root,live ? [] : [sample]) { Width = 1180, Height = 780, ShowActivated = false, ShowInTaskbar = false };
+        Window scope = w;
         w.Show();
         var status = 1;
         w.Dispatcher.InvokeAsync(async () =>
@@ -33,10 +34,37 @@ internal static class Program
                 {
                     for (int i = 0; i < 50 && Find("人气番剧") == null; i++) await Task.Delay(300);
                     await Shot("home",4500);
+                    Click("设置");
+                    ChooseSettings();
+                    await Shot("settingsLight",230);
+                    Click("软件更新");
+                    await Shot("updates",250);
+                    Click("检查更新");
+                    for (int i=0; i < 130 && Find("检查更新")==null; i++) await Task.Delay(250);
+                    if (store.Load().LastUpdateCheck == null) throw new Exception("Windows release check failed");
+                    Click("通用");
+                    Click("深色");
+                    scope.Close();
+                    scope = w;
+                    await Shot("homeDark",550);
+                    if (store.Load().Theme != "Dark") throw new Exception("Persisted theme");
+                    Click("设置");
+                    ChooseSettings();
+                    Click("浅色");
+                    scope.Close();
+                    scope = w;
+                    await Shot("homeLight",550);
                     Click("查看详情");
                     await Shot("detail",1000);
                     Click("追番");
-                    Click("我的追番");
+                    Click("加入喜爱");
+                    Click("喜爱");
+                    if (!store.Load().Entries.Single().Favorite) throw new Exception("Favorite");
+                    Click("媒体库");
+                    Click("想看");
+                    Click("表格视图");
+                    await Shot("table",3600);
+                    Click("海报视图");
                     if (store.Load().Entries.Count != 1) throw new Exception("Follow");
                     Click("时间表");
                     await Shot("calendar",2800);
@@ -51,9 +79,11 @@ internal static class Program
                     await Shot("frieren",1300);
                     Click("返回");
                     Click("首页");
+                    w.Width = 1600; w.Height = 940;
+                    await Shot("wide",500);
                     w.Width = 860; w.Height = 630;
                     await Shot("compact",750);
-                    w.Width = 760; w.Height = 540;
+                    w.Width = 760; w.Height = 520;
                     await Shot("minimum",400);
                 }
                 else
@@ -62,17 +92,18 @@ internal static class Program
                     Click("仅入库");
                     await Shot("local",500);
                     if (store.Load().Entries.Single().Current?.Source != sample) throw new Exception("Import");
-                    var clock = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(3500) };
-                    clock.Tick += (_,_) =>
-                    {
-                        clock.Stop();
-                        app.Windows.OfType<PlayerWindow>().Single().Close();
-                    };
-                    clock.Start();
                     Click("播放");
+                    await Task.Delay(1200);
+                    if (!w.IsEnabled || app.Windows.OfType<PlayerWindow>().Count() != 1) throw new Exception("Modeless player");
+                    Click("媒体库");
+                    Click("正在播放");
+                    await Task.Delay(1850);
+                    app.Windows.OfType<PlayerWindow>().Single().Close();
+                    w.UpdateLayout();
                     var progress = store.Load().History.Single().Current!.Position;
                     if (progress < 500) throw new Exception("No playback progress");
                     Console.WriteLine($"Persisted {progress} ms");
+                    Click(store.Load().History.Single().Show.Title);
                     Click("移除播放来源");
                     Click("确认");
                     var detached = store.Load().History.Single().Current!;
@@ -80,10 +111,13 @@ internal static class Program
                     await Shot("offline",650);
                 }
                 Click("设置");
+                ChooseSettings();
                 await Shot(live ? "prefs" : "offline-prefs",350);
                 if (!live)
                 {
                     Click("视频源规则");
+                    Click("管理规则");
+                    scope = w;
                     await Shot("rules",250);
                     Click("离线示例");
                     Click("运行本地测试");
@@ -91,6 +125,9 @@ internal static class Program
                     if (!Tree(w).OfType<TextBlock>().Any(t => t.Text == "搜索命中 2 部")) throw new Exception("Rule demo");
                     Click("返回");
                     Click("完成");
+                    ChooseSettings();
+                    scope.Close();
+                    scope = w;
                     await WebMediaSmoke.RunAsync(root);
                     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(9));
                     var sampleScore = await Task.Run(() => StreamProbe.Measure(sample, timeout.Token));
@@ -107,6 +144,7 @@ internal static class Program
                     if (fallbacks.Current!.Source != sample || fallbacks.Current.Position < 500) throw new Exception("Before-ready fallback");
                     Console.WriteLine("Fallback from unavailable preferred source passed.");
                 }
+                if (scope != w) { scope.Close(); scope = w; }
                 Click("添加媒体");
                 await Shot(live ? "sources" : "offline-sources",300);
                 status = 0;
@@ -123,19 +161,24 @@ internal static class Program
             for (int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++)
                 foreach (var child in Tree(VisualTreeHelper.GetChild(root,i))) yield return child;
         }
-        Button? Find(string name) => Tree(w).OfType<Button>().FirstOrDefault(b => b.IsVisible && AutomationProperties.GetName(b)==name);
+        void ChooseSettings()
+        {
+            scope = w.OwnedWindows.Cast<Window>().Single(x => x.Name == "PreferencesWindow");
+            scope.UpdateLayout();
+        }
+        Button? Find(string name) => Tree(scope).OfType<Button>().FirstOrDefault(b => b.IsVisible && AutomationProperties.GetName(b)==name);
         void Click(string name)
         {
             var b = Find(name) ?? throw new Exception("Missing action " + name);
             b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            w.UpdateLayout();
+            scope.UpdateLayout();
         }
         async Task Shot(string name,int wait)
         {
             await Task.Delay(wait);
-            w.UpdateLayout();
-            var bitmap = new RenderTargetBitmap((int)w.ActualWidth,(int)w.ActualHeight,96,96,PixelFormats.Pbgra32);
-            bitmap.Render(w);
+            scope.UpdateLayout();
+            var bitmap = new RenderTargetBitmap((int)scope.ActualWidth,(int)scope.ActualHeight,96,96,PixelFormats.Pbgra32);
+            bitmap.Render(scope);
             var png = new PngBitmapEncoder();
             png.Frames.Add(BitmapFrame.Create(bitmap));
             using var file = File.Create(Path.Combine(output,name+".png"));

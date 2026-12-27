@@ -7,15 +7,67 @@ namespace Kazumi;
 
 internal static class Design
 {
-    internal const string Base = "#101114", Pale = "#F9F9FC", Muted = "#A1A2AC", Amber = "#FFAE68", Quiet = "#848690";
+    internal const string Base = "@base", Pale = "@label", Muted = "@secondary", Quiet = "@tertiary";
+    internal const string Amber = "@accent", Surface = "@surface", Fill = "@fill", Hairline = "@line", OnAccent = "@onAccent";
+    internal const string Selected = "@selected", RailFill = "@sidebar", AccentFill = "@tint", Opposite = "@opposite";
     private static readonly Dictionary<string, SolidColorBrush> Brushes = [];
+    internal static bool Dark { get; private set; } = true;
+    private static string accent = "#54D8EB";
+
+    internal static void SetAppearance(string mode, string color)
+    {
+        bool systemDark = false;
+        try
+        {
+            systemDark = Microsoft.Win32.Registry.GetValue(
+                @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+                "AppsUseLightTheme", 1) is 0;
+        }
+        catch (Exception e) when (e is UnauthorizedAccessException or System.Security.SecurityException or IOException) { }
+        Dark = mode == "Dark" || (mode != "Light" && systemDark);
+        accent = AccentHex(color, Dark);
+        var theme = Application.Current.Resources;
+        foreach (var (key, value) in new Dictionary<string,string>
+        {
+            ["WindowSurface"] = Base, ["PanelSurface"] = Surface, ["FieldSurface"] = Fill,
+            ["LabelBrush"] = Pale, ["SecondaryBrush"] = Muted, ["FocusBrush"] = Amber,
+            ["LineBrush"] = Hairline, ["RailBrush"] = RailFill, ["HoverBrush"] = Dark ? "#15FFFFFF" : "#0D000000",
+            ["ScrollBrush"] = Dark ? "#77FFFFFF" : "#66000000", ["DialogBrush"] = Dark ? "#303134" : "#FCFCFD"
+        }) theme[key] = Ink(value);
+    }
+
+    internal static string AccentHex(string name, bool dark) => name switch
+    {
+        "Pink" => dark ? "#FF82AB" : "#B21D58",
+        "Indigo" => dark ? "#ABABFF" : "#5041AF",
+        "Orange" => dark ? "#FFAB69" : "#AD4705",
+        _ => dark ? "#53D8EB" : "#006B80"
+    };
 
     internal static SolidColorBrush Ink(string hex)
     {
-        if (Brushes.TryGetValue(hex, out var b)) return b;
-        b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
+        string value = hex switch
+        {
+            Base => Dark ? "#242527" : "#FFFFFF",
+            RailFill => Dark ? "#2D2F30" : "#FAFAFB",
+            Selected => Dark ? "#48494A" : "#E0E0E2",
+            Pale => Dark ? "#F0F0F1" : "#202123",
+            Opposite => Dark ? "#17181A" : "#FFFFFF",
+            Muted => Dark ? "#BBBCBF" : "#606267",
+            Quiet => Dark ? "#9C9EA3" : "#71747A",
+            Surface => Dark ? "#303133" : "#F7F7F8",
+            Fill or "#0DFFFFFF" or "#0EFFFFFF" or "#12FFFFFF" or "#35FFFFFF" => Dark ? "#38393C" : "#F1F1F3",
+            Hairline or "#16FFFFFF" => Dark ? "#22FFFFFF" : "#17000000",
+            Amber => accent,
+            OnAccent => Dark ? "#101416" : "#FFFFFF",
+            AccentFill or "#22FF994E" or "#20FF994E" or "#27FF994E" or "#26FF9D53" or "#32FF9948" =>
+                (Dark ? "#32" : "#19") + accent[1..],
+            _ => hex
+        };
+        if (Brushes.TryGetValue(value, out var b)) return b;
+        b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(value));
         b.Freeze();
-        return Brushes[hex] = b;
+        return Brushes[value] = b;
     }
 
     internal static LinearGradientBrush Fade(bool across, params (double at, string color)[] stops)
@@ -56,8 +108,14 @@ internal static class Design
 
     private static readonly Dictionary<string, string> Icons = new()
     {
+        ["shuffle"] = "M3 6 H5 C10 6 14 18 18 18 H21 M17 14 L21 18 17 22 M3 18 H5 C10 18 14 6 18 6 H21 M17 2 L21 6 17 10",
+        ["down"] = "M5 9 L12 16 19 9", ["more"] = "M4 12 h1 M11.5 12 h1 M19 12 h1",
+        ["tiles"] = "M3 3 H10 V10 H3 Z M14 3 H21 V10 H14 Z M3 14 H10 V21 H3 Z M14 14 H21 V21 H14 Z",
+        ["list"] = "M3 5 H4 M8 5 H21 M3 12 H4 M8 12 H21 M3 19 H4 M8 19 H21",
+        ["drive"] = "M3 13 L6 5 H18 L21 13 V18 Q21 19 19 19 H5 Q3 19 3 18 Z M3 13 H21 M7 16 H8 M11 16 H12",
+        ["newList"] = "M21 13 V18 Q21 20 19 20 H5 Q3 20 3 18 V6 Q3 4 5 4 H9 L11 7 H13 M3 10 H13 M18 3 V11 M14 7 H22",
         ["home"] = "M3 10 L12 2.8 21 10 V19 Q21 21 19 21 H15 V14 H9 V21 H5 Q3 21 3 19 Z",
-        ["library"] = "M4 4 V20 M9 4 V20 M14 5 L17 4 21 19 18 20 Z",
+        ["library"] = "M7 2 H17 M5 5 H19 M4 8 H20 Q21 8 21 10 V19 Q21 21 19 21 H5 Q3 21 3 19 V10 Q3 8 4 8 Z",
         ["date"] = "M5 5 H19 Q21 5 21 7 V19 Q21 21 19 21 H5 Q3 21 3 19 V7 Q3 5 5 5 Z M8 3 V7 M16 3 V7 M3 10 H21 M8 14 h1 M12 14 h1 M16 14 h1 M8 17 h1 M12 17 h1",
         ["search"] = "M18 10.5 A7.5 7.5 0 1 0 3 10.5 A7.5 7.5 0 0 0 18 10.5 M16 16 L21 21",
         ["heart"] = "M12 21 C10 19 2 14 2 8.4 A5.2 5.2 0 0 1 12 6.5 A5.2 5.2 0 0 1 22 8.4 C22 14 14 19 12 21 Z",
@@ -97,7 +155,7 @@ internal static class Design
     {
         var button = new Button { Content = content, Background = Ink(bg), Padding = new(0) };
         AutomationProperties.SetName(button, label);
-        if (action != null) button.Click += (_, _) => action();
+        if (action != null) button.Click += (_, e) => { if (e.OriginalSource == button) action(); };
         return button;
     }
 
@@ -111,11 +169,11 @@ internal static class Design
 
     internal static Button Pill(string label, string? icon, Action? act, bool primary = false, bool active = false)
     {
-        var color = primary ? "#121215" : active ? Amber : Pale;
+        var color = primary ? Opposite : active ? Amber : Pale;
         var row = Row();
         if (icon != null) row.Children.Add(IconOf(icon, 17, color, active && icon == "heart").Gap(r:8));
         row.Children.Add(Text(label, 14, color, true));
-        var button = ButtonOf(row, label, act, primary ? "#FAFAFC" : active ? "#32FF9948" : "#35FFFFFF");
+        var button = ButtonOf(row, label, act, primary ? Pale : active ? AccentFill : Fill);
         button.ClearValue(Control.PaddingProperty);
         button.SetResourceReference(FrameworkElement.StyleProperty, "Rounded");
         return button;
@@ -123,8 +181,8 @@ internal static class Design
 
     internal static Button Tab(string label, bool selected, Action action)
     {
-        var b = ButtonOf(Text(label, 14, selected ? Amber : Muted, selected), label, action,
-            selected ? "#26FF9D53" : "#00000000");
+        var b = ButtonOf(Text(label, 13, selected ? OnAccent : Pale, selected), label, action,
+            selected ? Amber : Fill);
         b.Padding = new(15, 9, 15, 9);
         return b.Gap(r:4);
     }

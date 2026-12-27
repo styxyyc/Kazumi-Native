@@ -63,13 +63,28 @@ public sealed partial class Episode
     }
 }
 
+public enum WatchStatus { None, Wish = 1, Finished = 2, Watching = 3, Paused = 4, Dropped = 5 }
+
 public sealed partial class Entry(Show show)
 {
     public Show Show { get; set; } = show;
     public Show? Personal { get; set; }
     [JsonIgnore] public int LibraryId => Personal?.Id ?? Show.Id;
     [JsonIgnore] public bool Private => LibraryId < 0;
-    public bool Following { get; set; }
+    public bool Favorite { get; set; }
+    public WatchStatus Status { get; set; }
+    public DateTimeOffset Modified { get; set; } = DateTimeOffset.UtcNow;
+    [JsonPropertyName("Following"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? LegacyFollowing { get; set; }
+    [JsonIgnore] public bool Following
+    {
+        get => Status != WatchStatus.None;
+        set
+        {
+            if (!value) Status = WatchStatus.None;
+            else if (Status == WatchStatus.None) Status = Watched == null ? WatchStatus.Wish : WatchStatus.Watching;
+        }
+    }
     public List<Episode> Items { get; set; } = [];
     public int LastNumber { get; set; }
     public DateTimeOffset? Watched { get; set; }
@@ -136,7 +151,8 @@ public sealed partial class Entry(Show show)
     {
         if (position < 0 || !Items.Contains(episode)) return;
         LastNumber = episode.Number;
-        Watched = episode.Updated = DateTimeOffset.UtcNow;
+        Watched = episode.Updated = Modified = DateTimeOffset.UtcNow;
+        if (Status == WatchStatus.Wish && (position > 0 || ended)) Status = WatchStatus.Watching;
         episode.Duration = Math.Max(0, duration);
         episode.Position = duration > 0 ? Math.Min(position, duration) : position;
         episode.Finished = ended || (duration >= 10000 && episode.Position >= duration - Math.Min(60000, duration * .04));
@@ -153,9 +169,18 @@ public sealed partial class Entry(Show show)
 
 public sealed partial class Library
 {
-    public const int CurrentSchema = 2;
+    public const int CurrentSchema = 3;
     public int Schema { get; set; } = CurrentSchema;
     public List<Entry> Entries { get; init; } = [];
+    public string Theme { get; set; } = "System";
+    public string Accent { get; set; } = "Teal";
+    public bool RotateFeatured { get; set; } = true;
+    public double SidebarWidth { get; set; } = 212;
+    public bool TableView { get; set; }
+    public bool SidebarCollapsed { get; set; }
+    public bool CheckUpdatesOnStartup { get; set; }
+    public bool IncludePreviews { get; set; } = true;
+    public DateTimeOffset? LastUpdateCheck { get; set; }
     public bool AutoNext { get; set; } = true;
     public bool Resume { get; set; } = true;
     public bool Online { get; set; } = true;
@@ -176,7 +201,7 @@ public sealed partial class Library
         if (!local.Private || subject.Id <= 0 || !Entries.Contains(local)) return false;
         var other = Entries.FirstOrDefault(x => x.Show.Id == subject.Id && x != local);
         if (other?.Items.Count > 0 || other?.Private == true) return false;
-        if (other != null) { local.Following |= other.Following; Entries.Remove(other); }
+        if (other != null) { if (!local.Following) local.Status = other.Status; local.Favorite |= other.Favorite; Entries.Remove(other); }
         local.Personal ??= local.Show;
         local.Show = subject;
         Store(local);
@@ -185,8 +210,9 @@ public sealed partial class Library
 
     public void Store(Entry entry)
     {
+        entry.Modified = DateTimeOffset.UtcNow;
         Entries.RemoveAll(e => e.LibraryId == entry.LibraryId);
-        if (entry.Following || entry.Items.Count != 0 || entry.Watched.HasValue) Entries.Insert(0, entry);
+        if (entry.Favorite || entry.Following || entry.Items.Count != 0 || entry.Watched.HasValue) Entries.Insert(0, entry);
     }
 }
 
@@ -234,6 +260,8 @@ public sealed class LibraryStore(string root)
         }
         foreach (var e in state.Entries)
         {
+            if (e.LegacyFollowing == true) e.Following = true;
+            e.LegacyFollowing = null;
             e.Items.Sort((a,b) => a.Number.CompareTo(b.Number));
             foreach (var ep in e.Items)
             {

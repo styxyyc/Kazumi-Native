@@ -8,6 +8,12 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Kazumi.Native");
+        if (e.Args.FirstOrDefault() == UpdateInstaller.ApplyCommand)
+        {
+            Shutdown(UpdateInstaller.Apply(e.Args,root));
+            return;
+        }
         single = new Mutex(true, @"Local\Kazumi.Native.Windows.0.1", out bool created);
         if (!created)
         {
@@ -17,8 +23,13 @@ public partial class App : Application
         }
         try
         {
-            var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Kazumi.Native");
-            MainWindow = new MainWindow(root, e.Args);
+            var files = e.Args;
+            if (files.Length == 2 && files[0] == UpdateInstaller.CompletedCommand && Guid.TryParseExact(files[1],"N",out var id))
+            {
+                files = [];
+                _ = UpdateInstaller.CleanAsync(root,id);
+            }
+            MainWindow = new MainWindow(root, files);
             MainWindow.Show();
         }
         catch (Exception ex)

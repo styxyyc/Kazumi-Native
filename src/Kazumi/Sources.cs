@@ -9,6 +9,16 @@ namespace Kazumi;
 
 public partial class MainWindow
 {
+    private PlayerWindow? activePlayer;
+    private bool shuttingDown, writeFailed;
+
+    private void RevealPlayer()
+    {
+        if (activePlayer == null) return;
+        if (activePlayer.WindowState == WindowState.Minimized) activePlayer.WindowState = WindowState.Normal;
+        activePlayer.Activate();
+    }
+
     private void Play(Entry entry, Episode? request = null, IEnumerable<Episode>? confirmed = null)
     {
         var episode = request ?? entry.Suggested ?? new Episode(1, "第 1 集", "");
@@ -17,11 +27,31 @@ public partial class MainWindow
         { Sources(entry, episode.Number); return; }
         if (confirmed != null) sources.Confirmed(confirmed);
         Dismiss();
-        var player = new PlayerWindow(entry, episode, library, Save) { Owner = this, Sources = sources };
-        player.ShowDialog();
-        Refresh();
-        if (player.ManualRequest is { } manual && IsVisible)
-            Sources(entry, manual.Number, sources.Suggestions);
+        if (activePlayer is { } previousPlayer)
+        {
+            if (previousPlayer.IsPlayingEntry(entry, episode.Number) && confirmed == null) { RevealPlayer(); return; }
+            previousPlayer.Close();
+            if (activePlayer != null) return;
+        }
+        var player = new PlayerWindow(entry, episode, library, Save) { Sources = sources, CanLeave = CanLeavePlayer };
+        activePlayer = player;
+        player.Closed += (_,_) =>
+        {
+            if (activePlayer != player) return;
+            activePlayer = null;
+            if (shuttingDown || !IsVisible) return;
+            BuildRail();
+            Refresh();
+            if (player.ManualRequest is { } manual)
+            {
+                if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+                Activate();
+                Sources(entry, manual.Number, sources.Suggestions);
+            }
+        };
+        BuildRail();
+        player.Show();
+        player.Activate();
     }
 
     private void CloseSheet(object sender, RoutedEventArgs e) => Dismiss();
@@ -31,6 +61,7 @@ public partial class MainWindow
         Shade.Visibility = Visibility.Collapsed;
         Shell.IsEnabled = true;
         Dialog.Children.Clear();
+        if (appearancePending) ApplyAppearance();
     }
 
     private CancellationToken ShowSheet(string title)
@@ -83,7 +114,7 @@ public partial class MainWindow
     private void Sources(Entry? entry, int? targetNumber = null, IReadOnlyList<RuleHit>? suggestions = null)
     {
         int n = targetNumber ?? entry?.Suggested?.Number ?? 1;
-        ShowSheet(entry == null ? "添加媒体" : $"选择来源 · 第 {n} 集");
+        ShowSheet(entry == null ? "添加媒体" : $"选择来源 · {DetailEpisodeLabel(entry, n)}");
         if (entry != null)
         {
             Dialog.Children.Add(Para(entry.Show.Title).Gap(b:12));
@@ -205,44 +236,4 @@ public partial class MainWindow
         },true));
     }
 
-    private void Settings()
-    {
-        Header("设置");
-        var content = new StackPanel { MaxWidth = 880, Width = Math.Min(Interior,880), HorizontalAlignment = HorizontalAlignment.Left }.Gap(Inset,14);
-        Page.Children.Add(content);
-        Label("播放");
-        Toggle("退出后继续上次进度",library.Resume, v => library.Resume = v);
-        Toggle("自动播放下一集",library.AutoNext,v => library.AutoNext = v);
-        content.Children.Add(Choice("play","播放测试片","暮色湖畔 · 40 秒静音短片，不写入观看历史",() => Play(demo)));
-        Label("资料和来源");
-        Toggle("在线番剧资料与海报",library.Online,v =>
-        {
-            library.Online = v;
-            if (v) FetchHome();
-            else { network.Cancel(); popular.Clear(); calendar.Clear(); busy = false; }
-        });
-        int count = library.Rules.Items.Count(r => r.Enabled);
-        content.Children.Add(Choice("file", "视频源规则", $"已启用 {count} / {library.Rules.Items.Count} 条 · 导入、仓库、调试和排序", () => ManageRules(() => { Dismiss(); Refresh(); })));
-        Toggle("播放公开条目时自动匹配来源",library.AutoMatch,v => library.AutoMatch = v);
-        Toggle("比较候选线路及卡顿时尝试切换",library.ProbeSources,v => library.ProbeSources = v);
-        content.Children.Add(Para("自动匹配会向已启用的网站发送公开片名。比较线路会短暂静音试播同一集，产生额外流量。本地作品不会自动搜索。").Gap(t:6,b:8));
-        Label("关于 Kazumi");
-        content.Children.Add(Para($"Windows 预览版 {BuildInfo.Version}   ·   x64   ·   GPL v3\nKazumi Native 独立客户端。番剧资料来自 Bangumi，部分横幅来自 AniList。播放器使用 LibVLC。应用不提供番剧正片。"));
-        content.Children.Add(Para("Ctrl + O 打开视频，Ctrl + K 搜索，Ctrl + 1 至 4 切换页面。播放时按空格暂停，左右键跳转 10 秒，F 全屏，Esc 返回。").Gap(t:12));
-        void Label(string text) => content.Children.Add(Text(text,18,bold:true).Gap(0,12,0,13));
-        void Toggle(string name,bool enabled,Action<bool> update)
-        {
-            var grid = new Grid();
-            grid.Children.Add(Text(name,15));
-            var toggle = new Border { CornerRadius = new(13), Width = 42, Height = 23, HorizontalAlignment = HorizontalAlignment.Right,
-                Background = Ink(enabled ? Amber : "#52545B"),
-                Child = new Border { Background = Ink(enabled ? "#18191F" : Pale), Width = 17, Height = 17,
-                    CornerRadius = new(10), HorizontalAlignment = enabled ? HorizontalAlignment.Right : HorizontalAlignment.Left, Margin = new(3) } };
-            grid.Children.Add(toggle);
-            var b = ButtonOf(grid,name + (enabled ? " 已开启" : " 已关闭"),() => { update(!enabled); Save(); Refresh(); },"#0DFFFFFF");
-            b.Padding = new(16,15,16,15);
-            b.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-            content.Children.Add(b.Gap(b:7));
-        }
-    }
 }

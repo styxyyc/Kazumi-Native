@@ -6,13 +6,14 @@ using System.Windows.Shell;
 using System.Windows.Threading;
 using LibVLCSharp.Shared;
 using Microsoft.Win32;
-using Brush = System.Windows.Media.Brush;
 using Brushes = System.Windows.Media.Brushes;
 
 namespace Kazumi;
 
 public partial class PlayerWindow : Window
 {
+    internal Func<Window,bool>? CanLeave { get; set; }
+    internal bool IsPlayingEntry(Entry value,int number) => entry == value && episode.Number == number && !stopped;
     private readonly Entry entry;
     private readonly Library library;
     private readonly Action save;
@@ -76,11 +77,7 @@ public partial class PlayerWindow : Window
         resumeAt = library.Resume ? target.Resume : 0;
         resumeDuration = 0;
         episode = target;
-        EpisodeLabel.Text = target.Name == entry.Show.Title ? "" : target.Name;
-        Title = (EpisodeLabel.Text.Length == 0 ? entry.Show.Title : $"{entry.Show.Title} · {target.Name}") + "  —  Kazumi";
-        NextButton.IsEnabled = Next != null;
-        NextButton.ToolTip = Next is { } next ? $"下一集  {next.Name}" : "没有相邻的下一集";
-        EpisodesButton.Visibility = NextButton.Visibility = entry.Items.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        RefreshEpisodeControls();
         TracksButton.IsEnabled = SpeedButton.IsEnabled = PlayButton.IsEnabled = Timeline.IsEnabled = false;
         position = duration = seekUntil = 0;
         openedAt = lastSave = Now;
@@ -204,8 +201,7 @@ public partial class PlayerWindow : Window
             }
             if (chosen == null) return;
             episode = sources.Commit(episode, chosen);
-            NextButton.IsEnabled = Next != null;
-            EpisodesButton.Visibility = NextButton.Visibility = entry.Items.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+            RefreshEpisodeControls();
             ready = true;
             lastAdvance = Now;
             if (entry.Show.Id != 0) save();
@@ -220,7 +216,7 @@ public partial class PlayerWindow : Window
             }
         }
         bool playing = state == VLCState.Playing;
-        PlayButton.Content = playing ? "\uE769" : "\uE768";
+        SetPlaying(playing);
         Timeline.IsEnabled = player.IsSeekable && duration > 0;
         if (!dragging)
         {
@@ -231,8 +227,7 @@ public partial class PlayerWindow : Window
         if (playing && !dragging && openMenu == null && Now - lastInput > 2800 &&
             !TopBar.IsMouseOver && !BottomBar.IsMouseOver)
         {
-            TopBar.Visibility = BottomBar.Visibility = Visibility.Hidden;
-            Overlay.Cursor = Cursors.None;
+            ShowControls(false);
         }
         else if (!playing) Reveal();
     }
@@ -274,7 +269,7 @@ public partial class PlayerWindow : Window
         Reveal();
         Toast.Visibility = Visibility.Collapsed;
         Timeline.IsEnabled = TracksButton.IsEnabled = SpeedButton.IsEnabled = false;
-        PlayButton.Content = "\uE768";
+        SetPlaying(false);
         PlayButton.IsEnabled = true;
         Message.Text = text;
         Retry.Content = button;
@@ -304,13 +299,14 @@ public partial class PlayerWindow : Window
     {
         base.OnClosing(e);
         if (e.Cancel) return;
+        SaveProgress();
+        // Volume is a global setting, even for the bundled sample.
+        if (entry.Show.Id == 0 || !ready || stopped) save();
+        if (CanLeave?.Invoke(this) == false) { e.Cancel = true; ManualRequest = null; return; }
         closing = true;
         run?.Cancel();
         timer.Stop();
         timer.Tick -= Tick;
-        SaveProgress();
-        // Volume is a global setting, even for the bundled sample.
-        if (entry.Show.Id == 0 || !ready || stopped) save();
         ReleasePlayer();
         Video.Dispose();
         engine?.Dispose();
@@ -319,14 +315,15 @@ public partial class PlayerWindow : Window
     private static string Format(long value)
     {
         var time = TimeSpan.FromMilliseconds(Math.Max(0, value));
-        return time.TotalHours >= 1 ? $"{(int)time.TotalHours}:{time:mm\\:ss}" : time.ToString(@"mm\:ss");
+        return time.TotalHours >= 1 ? $"{(int)time.TotalHours}:{time:mm\\:ss}" : time.ToString(@"m\:ss");
     }
 
     private void UpdateClock()
     {
         Timeline.Maximum = Math.Max(1, duration);
         Timeline.Value = position;
-        Clock.Text = $"{Format(position)}  /  {(duration > 0 ? Format(duration) : "--:--")}";
+        Clock.Text = Format(position);
+        TotalClock.Text = duration > 0 ? Format(duration) : "--:--";
     }
 
     private void Seek(long target)
@@ -349,9 +346,9 @@ public partial class PlayerWindow : Window
 
     private void Scrub(MouseEventArgs e)
     {
-        double ratio = (e.GetPosition(Timeline).X - 6) / Math.Max(1, Timeline.ActualWidth - 12);
+        double ratio = (e.GetPosition(Timeline).X - 10) / Math.Max(1, Timeline.ActualWidth - 20);
         Timeline.Value = duration * Math.Clamp(ratio, 0, 1);
-        Clock.Text = $"{Format((long)Timeline.Value)}  /  {Format(duration)}";
+        Clock.Text = Format((long)Timeline.Value);
     }
 
     private void EndSeek(object sender, MouseButtonEventArgs e)
@@ -382,7 +379,9 @@ public partial class PlayerWindow : Window
     {
         library.Volume = (int)Math.Round(Volume.Value);
         if (player != null) player.Volume = library.Volume;
-        SoundButton.Content = library.Volume == 0 ? "\uE74F" : "\uE995";
+        SoundWave.Visibility = library.Volume == 0 ? Visibility.Hidden : Visibility.Visible;
+        SoundOff.Visibility = library.Volume == 0 ? Visibility.Visible : Visibility.Hidden;
+        SoundButton.ToolTip = library.Volume == 0 ? "取消静音  M" : "静音  M";
         Volume.ToolTip = $"音量 {library.Volume}%";
     }
 
@@ -411,7 +410,8 @@ public partial class PlayerWindow : Window
         HideMenu();
         if (previous == sender) return false;
         openMenu = (Button)sender;
-        openMenu.Foreground = (Brush)Resources["PlayerAccent"];
+        openMenu.Background = MenuSelection;
+        PositionMenu();
         MenuPanel.Visibility = Visibility.Visible;
         MenuScroll.ScrollToTop();
         return true;
@@ -419,7 +419,8 @@ public partial class PlayerWindow : Window
 
     private void HideMenu()
     {
-        openMenu?.ClearValue(ForegroundProperty);
+        if (openMenu != null) Overlay.Focus();
+        openMenu?.ClearValue(BackgroundProperty);
         openMenu = null;
         MenuPanel.Visibility = Visibility.Collapsed;
         Options.Children.Clear();
@@ -436,8 +437,9 @@ public partial class PlayerWindow : Window
         {
             Style = (Style)Resources["PlayerButton"],
             HorizontalContentAlignment = HorizontalAlignment.Left,
-            Foreground = selected ? (Brush)Resources["PlayerAccent"] : Brushes.White,
-            Content = new TextBlock { Text = text, TextTrimming = TextTrimming.CharacterEllipsis },
+            Foreground = Brushes.White,
+            Background = selected ? MenuSelection : Brushes.Transparent,
+            Content = new TextBlock { Text = text, Foreground = Brushes.White, TextTrimming = TextTrimming.CharacterEllipsis },
             ToolTip = text
         };
         button.Click += (_, _) => { HideMenu(); action(); Reveal(); };
@@ -506,8 +508,7 @@ public partial class PlayerWindow : Window
     private void Reveal()
     {
         lastInput = Now;
-        TopBar.Visibility = BottomBar.Visibility = Visibility.Visible;
-        Overlay.Cursor = Cursors.Arrow;
+        ShowControls(true);
     }
 
     private void Notify(string text)
@@ -544,6 +545,8 @@ public partial class PlayerWindow : Window
 
     private void ToggleFullscreen()
     {
+        HideMenu();
+        if (mini) ToggleMini();
         if (!fullscreen)
         {
             beforeFull = WindowState;
@@ -560,9 +563,9 @@ public partial class PlayerWindow : Window
             WindowState = beforeFull;
         }
         fullscreen = !fullscreen;
-        Frame.Padding = new Thickness(fullscreen ? 0 : 5);
+        Frame.Padding = fullscreen ? new Thickness(0) : new Thickness(5, 3, 5, 3);
         MinimizeButton.Visibility = MaximizeButton.Visibility = fullscreen ? Visibility.Collapsed : Visibility.Visible;
-        FullButton.Content = fullscreen ? "\uE73F" : "\uE740";
+        FullSymbol.Data = (System.Windows.Media.Geometry)Resources[fullscreen ? "ExitFull" : "EnterFull"];
         FullButton.ToolTip = fullscreen ? "退出全屏  Esc" : "全屏  F";
         Reveal();
     }
@@ -570,20 +573,28 @@ public partial class PlayerWindow : Window
     private void PlayerKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Handled) return;
+        if (openMenu != null)
+        {
+            if (e.Key == Key.Escape) HideMenu();
+            else if (e.Key is Key.Up or Key.Down) NavigateOptions(e.Key == Key.Down);
+            else return;
+            e.Handled = true;
+            return;
+        }
         switch (e.Key)
         {
             case Key.Space: if (!e.IsRepeat) TogglePlay(); break;
-            case Key.Left: case Key.Right:
-                Seek(position + (e.Key == Key.Right ? 10000 : -10000));
-                Notify(Format(position));
-                break;
+            case Key.Left: case Key.Right: Skip(e.Key == Key.Right ? 10 : -10); break;
             case Key.Up: case Key.Down: AdjustVolume(e.Key == Key.Up ? 5 : -5); break;
             case Key.F: if (!e.IsRepeat) ToggleFullscreen(); break;
             case Key.M: if (!e.IsRepeat) SoundClick(sender, e); break;
+            case Key.P: if (!e.IsRepeat) ToggleMini(); break;
+            case Key.PageUp: if (!e.IsRepeat) PreviousClick(sender, e); break;
+            case Key.PageDown: if (!e.IsRepeat) NextClick(sender, e); break;
             case Key.Escape:
                 if (e.IsRepeat) break;
-                if (openMenu != null) HideMenu();
-                else if (fullscreen) ToggleFullscreen();
+                if (fullscreen) ToggleFullscreen();
+                else if (mini) ToggleMini();
                 else Close();
                 break;
             default: return;
@@ -595,7 +606,8 @@ public partial class PlayerWindow : Window
     private void TitleDrag(object sender, MouseButtonEventArgs e)
     {
         if (fullscreen) return;
-        if (e.ClickCount == 2) MaximizeClick(sender, e);
+        if (e.ClickCount == 2 && mini) ToggleMini();
+        else if (e.ClickCount == 2) MaximizeClick(sender, e);
         else if (e.LeftButton == MouseButtonState.Pressed) DragMove();
     }
 

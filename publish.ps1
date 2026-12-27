@@ -5,7 +5,7 @@ try {
     $version = ([xml](Get-Content -Raw 'Directory.Build.props')).Project.PropertyGroup.Version
     $name = "Kazumi-$version-win-x64"
     $out = Join-Path $PSScriptRoot "out/$name"
-    dotnet publish src/Kazumi/Kazumi.csproj -c Release -r win-x64 --self-contained true -o $out -p:DebugType=embedded -p:DebugSymbols=false -p:SatelliteResourceLanguages=zh-Hans
+    dotnet publish src/Kazumi/Kazumi.csproj -c Release -r win-x64 --self-contained true -o $out -p:DebugType=None -p:DebugSymbols=false -p:SatelliteResourceLanguages=zh-Hans
     if ($LASTEXITCODE -ne 0) { throw 'Publish failed' }
     foreach ($required in 'Kazumi.exe','Assets/Dusk.mp4','libvlc/win-x64/libvlc.dll','coreclr.dll','PresentationFramework.dll','LICENSE','NOTICE.md','LGPL-2.1.txt') {
         if (!(Test-Path -LiteralPath (Join-Path $out $required))) { throw "Missing $required" }
@@ -27,6 +27,11 @@ try {
             }
         }
     }
+    $inventory = @("Kazumi Native Windows $version")
+    $inventory += Get-ChildItem -LiteralPath $out -File -Recurse |
+        ForEach-Object { [IO.Path]::GetRelativePath($out,$_.FullName).Replace('\','/') } |
+        Where-Object { $_ -ne 'Kazumi.portable' } | Sort-Object
+    $inventory | Set-Content -LiteralPath "$out/Kazumi.portable" -Encoding utf8NoBOM
     if (!$SkipArchive) {
         Compress-Archive -LiteralPath $out -DestinationPath "out/$name.zip" -CompressionLevel Optimal -Force
         $digest = (Get-FileHash -LiteralPath "out/$name.zip" -Algorithm SHA256).Hash

@@ -4,7 +4,7 @@
   <Style TargetType="Button">
    <Setter Property="Cursor" Value="Hand"/>
    <Setter Property="FontSize" Value="14"/>
-   <Setter Property="Foreground" Value="#FAFAFC"/>
+   <Setter Property="Foreground" Value="{DynamicResource LabelBrush}"/>
    <Setter Property="Background" Value="Transparent"/>
    <Setter Property="HorizontalContentAlignment" Value="Center"/>
    <Setter Property="VerticalContentAlignment" Value="Center"/>
@@ -20,9 +20,9 @@
         VerticalAlignment="{TemplateBinding VerticalContentAlignment}" Margin="{TemplateBinding Padding}" />
       </Grid>
       <ControlTemplate.Triggers>
-       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="hover" Property="Background" Value="#14FFFFFF"/></Trigger>
+       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="hover" Property="Background" Value="{DynamicResource HoverBrush}"/></Trigger>
        <Trigger Property="IsPressed" Value="True"><Setter TargetName="label" Property="Opacity" Value=".65"/></Trigger>
-       <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="focus" Property="BorderBrush" Value="#FFFFB979"/></Trigger>
+       <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="focus" Property="BorderBrush" Value="{DynamicResource FocusBrush}"/></Trigger>
        <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".4"/></Trigger>
       </ControlTemplate.Triggers>
      </ControlTemplate>
@@ -37,13 +37,13 @@
      <ControlTemplate TargetType="Button">
       <Grid>
        <Border CornerRadius="24" Background="{TemplateBinding Background}" />
-       <Border x:Name="glow" CornerRadius="24" BorderThickness="1" BorderBrush="#17FFFFFF"/>
+       <Border x:Name="glow" CornerRadius="24" BorderThickness="1" BorderBrush="{DynamicResource LineBrush}"/>
        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}" />
       </Grid>
       <ControlTemplate.Triggers>
        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="glow" Property="Background" Value="#2C9A9A9A"/></Trigger>
        <Trigger Property="IsPressed" Value="True"><Setter Property="Opacity" Value=".72"/></Trigger>
-       <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="glow" Property="BorderBrush" Value="#FFFFB979"/></Trigger>
+       <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="glow" Property="BorderBrush" Value="{DynamicResource FocusBrush}"/></Trigger>
        <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".45"/></Trigger>
       </ControlTemplate.Triggers>
      </ControlTemplate>
@@ -51,9 +51,9 @@
    </Setter>
   </Style>
   <Style TargetType="TextBox">
-   <Setter Property="Background" Value="#292A30"/><Setter Property="Foreground" Value="White"/>
-   <Setter Property="BorderThickness" Value="1"/><Setter Property="BorderBrush" Value="#20FFFFFF"/>
-   <Setter Property="CaretBrush" Value="White"/><Setter Property="FontSize" Value="15"/>
+   <Setter Property="Background" Value="{DynamicResource FieldSurface}"/><Setter Property="Foreground" Value="{DynamicResource LabelBrush}"/>
+   <Setter Property="BorderThickness" Value="1"/><Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/>
+   <Setter Property="CaretBrush" Value="{DynamicResource LabelBrush}"/><Setter Property="FontSize" Value="15"/>
    <Setter Property="Padding" Value="14,10"/><Setter Property="VerticalContentAlignment" Value="Center"/>
    <Setter Property="Template">
     <Setter.Value><ControlTemplate TargetType="TextBox">
@@ -61,7 +61,7 @@
       <ScrollViewer x:Name="PART_ContentHost" />
      </Border>
      <ControlTemplate.Triggers><Trigger Property="IsKeyboardFocusWithin" Value="True">
-       <Setter TargetName="frame" Property="BorderBrush" Value="#F2A25D"/>
+       <Setter TargetName="frame" Property="BorderBrush" Value="{DynamicResource FocusBrush}"/>
      </Trigger></ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value>
    </Setter>
@@ -73,7 +73,7 @@
      <Grid Background="Transparent"><Track x:Name="PART_Track" IsDirectionReversed="True" Focusable="False">
       <Track.DecreaseRepeatButton><RepeatButton Opacity="0" Command="ScrollBar.PageUpCommand"/></Track.DecreaseRepeatButton>
       <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb">
-       <Border Width="5" HorizontalAlignment="Right" Background="#55FFFFFF" CornerRadius="3" Margin="0,2,3,2"/>
+       <Border Width="5" HorizontalAlignment="Right" Background="{DynamicResource ScrollBrush}" CornerRadius="3" Margin="0,2,3,2"/>
       </ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
       <Track.IncreaseRepeatButton><RepeatButton Opacity="0" Command="ScrollBar.PageDownCommand"/></Track.IncreaseRepeatButton>
      </Track></Grid>

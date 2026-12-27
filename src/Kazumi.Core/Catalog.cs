@@ -7,7 +7,7 @@ using System.Text.Json;
 namespace Kazumi.Core;
 
 /// <summary>Public Bangumi metadata only. No file names or playback state are sent.</summary>
-public sealed class Catalog(string cacheRoot)
+public sealed partial class Catalog(string cacheRoot)
 {
     private static readonly HttpClient Client = new(new SocketsHttpHandler
     {

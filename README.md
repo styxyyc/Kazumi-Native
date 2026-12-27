@@ -1,25 +1,42 @@
 <div align="center">
-  <img src="src/Kazumi/Assets/AppIcon.png" width="86" alt="Kazumi 暖霞琥珀图标">
+  <img src="docs/screenshots/icon.png" width="86" alt="Kazumi 暖霞琥珀图标">
   <h1>Kazumi for Windows</h1>
   <p>在 Windows 上整理动画、匹配分集，接着上次的进度看。</p>
-  <p><strong>0.2.0 预览 · Windows 10 / 11 x64 · 简体中文</strong></p>
+  <p><strong>0.2.1 预览 · Windows 10 / 11 x64 · 简体中文</strong></p>
+  <p><a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v0.2.1/Kazumi-0.2.1-win-x64.zip"><strong>下载 Windows x64 便携 ZIP</strong></a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v0.2.1">校验值与版本说明</a></p>
   <p><a href="https://github.com/styxyyc/Kazumi-Native/tree/main">iPhone 和 iPad</a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/tree/macos">Mac</a>　·　<a href="CHANGELOG.md">Windows 版本记录</a></p>
 </div>
 
-![Windows 首页](docs/screenshots/home.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/windows-homeDark.png">
+  <img src="docs/screenshots/windows-homeLight.png" alt="Windows 首页，左侧为快速访问，右侧是精选和今日放送">
+</picture>
 
-[来源与隐私](docs/SOURCES.md) · [开发计划](docs/PLAN.md) · [0.1.0 功能基线](docs/Windows-Gaps.md) · [验收记录](docs/VERIFICATION.md) · [许可](docs/NOTICE.md)
+[软件更新](docs/UPDATES.md) · [来源与隐私](docs/SOURCES.md) · [开发计划](docs/PLAN.md) · [0.1.0 功能基线](docs/Windows-Gaps.md) · [验收记录](docs/VERIFICATION.md) · [许可](docs/NOTICE.md)
 
 ## 第一次使用
 
 1. 解压完整发布包，运行 `Kazumi.exe`。请保留同目录的运行时、Assets 和 libvlc 子目录。无需安装 VLC、Rust 或 .NET。预览版未签名。GitHub 的 Download ZIP 提供项目源码，需按下方说明构建。
-2. 从「添加媒体 → 播放测试片」试播 40 秒静音短片《暮色湖畔》。也可将视频或单季文件夹拖入窗口，核对顺序和字幕后入库。仅扫描目录第一层，保存引用，保留原视频。
+2. 从右上角「打开视频」旁的下拉菜单选「播放测试片」试播 40 秒静音短片《暮色湖畔》。也可将视频或单季文件夹拖入窗口，核对顺序和字幕后入库。仅扫描目录第一层，保存引用，保留原视频。
 3. 浏览时间表或搜索 Bangumi 公开作品，点「追番」。从详情页绑定文件、HTTPS 视频地址或规则线路。右键某集可单独调整来源。来源可共存，移除后保留已有进度。
-4. 从「设置 → 视频源规则」打开[离线示例](docs/screenshots/rule-debug.png)，或导入可信规则后逐条启用。程序不提供第三方正片和预装规则。请只访问有权使用的内容。
+4. 从「设置 → 视频源规则」打开[离线示例](docs/screenshots/windows-rule-debug.png)，或导入可信规则后逐条启用。程序不提供第三方正片和预装规则。请只访问有权使用的内容。
+
+5. 在「设置 → 软件更新」检查 GitHub 发行版。启动时检查默认关闭。首次使用请完整解压到可写的独立文件夹，不要把个人文件放入程序目录。
+
+## 浏览与播放
+
+| 作品详情 | 独立播放 |
+| --- | --- |
+| [![分集和简介](docs/screenshots/windows-frieren.png)](docs/screenshots/windows-frieren.png) | [![播放控件与静音样片](docs/screenshots/windows-player.png)](docs/screenshots/windows-player.png) |
+| 按公开集号浏览，进度按本季编号保存。分集可切换网格和列表。 | 可边播边浏览，侧栏找回播放窗口，P 进入迷你置顶模式。 |
+
+- [媒体库](docs/screenshots/windows-table.png)可在海报和可排序表格间切换。右键作品管理追番状态，喜爱与追番分别保存。
+- [独立设置](docs/screenshots/windows-settingsLight.png)提供跟随系统、浅色和深色模式，支持四种强调色。首页精选每 8 秒自动切换，可暂停，Shift + 滚轮横向浏览片架。
+- [软件更新](docs/screenshots/windows-updates.png)只选择 Windows x64 资产。下载校验与退出更新分开确认。详见[更新和回退说明](docs/UPDATES.md)。
 
 ## 桌面操作
 
-Ctrl + O 选择视频，Ctrl + K / Ctrl + F 搜索，Ctrl + 1 至 4 切换主入口。Alt + 左方向键或鼠标侧键返回。F5 刷新。播放中空格暂停，方向键跳转和调节音量，M 静音，双击或 F 全屏，Esc 返回。音轨、字幕或倍速可在底部调整。
+Ctrl + O 选择视频，Ctrl + K / Ctrl + F 搜索，Ctrl + 1 至 4 切换主入口。Alt + 左方向键或鼠标侧键返回。Ctrl + Shift + O 选择目录，Ctrl + L 打开链接，Ctrl + B 折叠侧栏，Ctrl + 逗号进入设置。F5 刷新。播放中空格暂停，方向键跳转和调节音量，M 静音，PgUp / PgDn 切集，双击或 F 全屏，Esc 返回。音轨、字幕或倍速可在底部调整。
 
 ## 数据与联网
 

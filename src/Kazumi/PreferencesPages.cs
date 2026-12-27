@@ -1,0 +1,190 @@
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Media;
+using static Kazumi.Design;
+
+namespace Kazumi;
+
+public partial class MainWindow
+{
+    private sealed partial class PreferencesWindow
+    {
+        private void General()
+        {
+            var modes = Row();
+            foreach (var (mode, label) in new[] { ("System", "跟随系统"), ("Light", "浅色"), ("Dark", "深色") })
+            {
+                bool selected = Settings.Theme == mode;
+                var tile = new StackPanel();
+                tile.Children.Add(ModePreview(mode, selected));
+                var caption = Text(label, 12, Muted).Gap(t: 6);
+                caption.HorizontalAlignment = HorizontalAlignment.Center;
+                tile.Children.Add(caption);
+                var button = ButtonOf(tile, label, () =>
+                {
+                    if (Settings.Theme == mode) return;
+                    Settings.Theme = mode;
+                    main.Save();
+                    main.ApplyAppearance();
+                });
+                if (selected) AutomationProperties.SetItemStatus(button, "已选择");
+                modes.Children.Add(button.Gap(l: 12));
+            }
+            var swatches = Row();
+            foreach (var (accent, label) in new[] { ("Teal", "蓝绿"), ("Pink", "粉色"), ("Indigo", "靛蓝"), ("Orange", "橙色") })
+            {
+                bool selected = Settings.Accent == accent;
+                var circle = new Border
+                {
+                    Width = 26, Height = 26, CornerRadius = new(13),
+                    Background = Ink(AccentHex(accent, Dark)),
+                    Child = new Border
+                    {
+                        CornerRadius = new(13), Background = Fade(false, (0, "#38FFFFFF"), (1, "#08000000")),
+                        Child = selected ? IconOf("check", 17, OnAccent) : null
+                    }
+                };
+                var button = ButtonOf(circle, label, () =>
+                {
+                    if (Settings.Accent == accent) return;
+                    Settings.Accent = accent;
+                    main.Save();
+                    main.ApplyAppearance();
+                });
+                button.ToolTip = label;
+                button.Padding = new(6, 7, 6, 7);
+                if (selected) AutomationProperties.SetItemStatus(button, "已选择");
+                swatches.Children.Add(button);
+            }
+            Group("外观", Setting("显示模式", modes.Gap(t: 15, b: 15), alignTop: true),
+                Setting("强调色", swatches.Gap(t: 6, b: 6)));
+            Group("首页", Switch("自动轮播精选推荐", Settings.RotateFeatured, v =>
+            {
+                Settings.RotateFeatured = v;
+                main.Refresh();
+            }));
+        }
+
+        // The system thumbnail shows the two palettes side by side, independent of the current OS mode.
+        private Border ModePreview(string theme, bool selected)
+        {
+            var scene = new Grid { Width = 90, Height = 58 };
+            if (theme != "Dark") scene.Children.Add(Preview(false));
+            if (theme != "Light")
+            {
+                var dark = Preview(true);
+                if (theme == "System")
+                    dark.Clip = new CombinedGeometry(GeometryCombineMode.Intersect, dark.Clip,
+                        new RectangleGeometry(new Rect(45, 0, 45, 58)));
+                scene.Children.Add(dark);
+            }
+            return new Border
+            {
+                Child = scene, Padding = new(2), CornerRadius = new(10),
+                BorderThickness = new(2), BorderBrush = Ink(selected ? Amber : "#00000000")
+            };
+
+            Canvas Preview(bool dark)
+            {
+                var canvas = new Canvas { Width = 90, Height = 58 };
+                string accent = AccentHex(Settings.Accent, dark);
+                canvas.Clip = new RectangleGeometry(new Rect(0, 0, 90, 58), 8, 8);
+                canvas.Background = Ink(dark ? "#222325" : "#FFFFFF");
+                Block(4, 4, 21, 50, 4, Ink((dark ? "#38" : "#24") + accent[1..]));
+                Block(8, 8, 13, 4, 2, Ink(accent));
+                Block(29, 4, 57, 23, 3, Ink(accent));
+                Block(29, 4, 57, 23, 3, Fade(false, (0, "#38FFFFFF"), (1, "#10000000")));
+                for (int i = 0; i < 4; i++)
+                    Block(29 + i * 15, 31, 12, 23, 2, Ink(dark ? "#474849" : "#DEDEDF"));
+                return canvas;
+
+                void Block(int left, int top, int width, int height, int radius, Brush brush)
+                {
+                    var block = new Border { Width = width, Height = height, CornerRadius = new(radius), Background = brush };
+                    Canvas.SetLeft(block, left);
+                    Canvas.SetTop(block, top);
+                    canvas.Children.Add(block);
+                }
+            }
+        }
+
+        private void Playback()
+        {
+            Group("播放行为",
+                Switch("退出后继续上次进度", Settings.Resume, v => Settings.Resume = v),
+                Switch("自动播放下一集", Settings.AutoNext, v => Settings.AutoNext = v));
+            Group("播放测试", Link("播放测试片", "暮色湖畔 · 40 秒", () =>
+            {
+                Close();
+                main.Play(main.demo);
+            }));
+            Note("静音短片保存在本机，播放不会写入观看历史。");
+        }
+
+        private void Rules()
+        {
+            int enabled = Settings.Rules.Items.Count(r => r.Enabled);
+            Group("视频源", Link("管理规则", $"已启用 {enabled} / {Settings.Rules.Items.Count} 条", () =>
+            {
+                Close();
+                main.ManageRules(() =>
+                {
+                    main.Refresh();
+                    main.ShowPreferences(PreferencePage.Rules);
+                });
+            }));
+            Note("导入或编辑规则、调整搜索顺序，也可以从仓库安装和更新。");
+            Group("自动匹配",
+                Switch("播放公开条目时自动匹配来源", Settings.AutoMatch, v => Settings.AutoMatch = v),
+                Switch("比较候选线路及卡顿时尝试切换", Settings.ProbeSources, v => Settings.ProbeSources = v));
+            Note("自动匹配会将公开片名发给已启用的网站。本地作品不会自动搜索。比较线路时会短暂静音试播同一集，产生额外流量。");
+        }
+
+        private void Network()
+        {
+            Group("番剧资料", Switch("在线番剧资料与海报", Settings.Online, enabled =>
+            {
+                Settings.Online = enabled;
+                if (enabled) main.FetchHome();
+                else
+                {
+                    main.network.Cancel();
+                    main.popular.Clear();
+                    main.calendar.Clear();
+                    main.busy = false;
+                }
+                main.Refresh();
+            }));
+            Note("番剧资料和播出时间表来自 Bangumi，部分横幅来自 AniList。关闭后仍可查看本地视频和观看记录。");
+        }
+
+        private void About()
+        {
+            var icon = new Image { Source = Icon, Width = 54, Height = 54 };
+            RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.HighQuality);
+            var description = new StackPanel();
+            description.Children.Add(Text("Kazumi", 21, Pale, true));
+            description.Children.Add(Text($"Windows 预览版 {BuildInfo.Version}  ·  x64  ·  GPL v3", 13, Muted).Gap(t: 3));
+            groups.Children.Add(Row(icon, description.Gap(l: 12)).Gap(12));
+            Note("Kazumi Native 独立客户端，使用 LibVLC 播放。应用不提供番剧正片。");
+            Group("项目",Link("检查更新","GitHub Releases",() =>
+            {
+                page = PreferencePage.Updates;
+                Render(true);
+                main.CheckUpdates();
+            }),Link("打开 GitHub","Windows 分支",() => main.OpenProject(WindowsBranch)));
+            Group("键盘快捷键", Setting("打开视频", Text("Ctrl + O", 14, Muted)),
+                Setting("打开播放链接", Text("Ctrl + L", 14, Muted)),
+                Setting("搜索", Text("Ctrl + K", 14, Muted)),
+                Setting("观看历史", Text("Ctrl + H", 14, Muted)),
+                Setting("收起或展开侧栏", Text("Ctrl + B", 14, Muted)),
+                Setting("打开设置", Text("Ctrl + ,", 14, Muted)),
+                Setting("切换页面", Text("Ctrl + 1 至 4", 14, Muted)),
+                Setting("播放或暂停", Text("空格", 14, Muted)),
+                Setting("后退或前进 10 秒", Text("←  /  →", 14, Muted)),
+                Setting("切换全屏", Text("F", 14, Muted)),
+                Setting("返回", Text("Esc", 14, Muted)));
+        }
+    }
+}
