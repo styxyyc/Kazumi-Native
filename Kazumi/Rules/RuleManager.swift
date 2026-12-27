@@ -15,13 +15,19 @@ struct RuleManager: View {
             Section {
                 Toggle("播放时自动匹配视频源", isOn: $store.automaticMatching)
                     .accessibilityIdentifier("automaticSourceMatching")
+                #if os(macOS)
+                if store.automaticMatching {
+                    Toggle("试播比较线路，卡顿时自动换源", isOn: $store.macCompareSources)
+                        .accessibilityIdentifier("macCompareSources")
+                }
+                #endif
                 if store.automaticMatching,
                     let last = store.enabled.first(where: { $0.id == store.lastSuccessfulID })
                 {
                     LabeledContent("上次播放成功", value: last.name)
                 }
             } footer: {
-                Text("优先使用本集已选来源。需要匹配时，优先尝试上次成功的来源。响应较慢时，最多同时向三个已启用来源发送公开番名，确认分集后停止。不会发送本地文件名。")
+                Text("优先使用本集已选来源。自动匹配最多同时向三个已启用来源发送公开番名。试播会额外消耗流量，按出画速度和带宽选择线路。手动选源、本地文件和已存网址不参与试播。")
             }
             Section {
                 NavigationLink {

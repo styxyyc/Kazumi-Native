@@ -6,7 +6,19 @@ import SwiftUI
 
 @MainActor @Observable
 final class PlaybackSession {
+    #if os(macOS)
+    private(set) var queue: Playlist {
+        didSet {
+            // Commit the queue before a window close can interleave. A late
+            // result must not reclaim the library after a different open.
+            if queue.id != oldValue.id, model?.playback?.id == oldValue.id {
+                model?.playback = queue
+            }
+        }
+    }
+    #else
     private(set) var queue: Playlist
+    #endif
     private(set) var index: Int
     let engine = AppleEngine()
     let picture = PictureInPicture()
@@ -14,6 +26,17 @@ final class PlaybackSession {
     let renderer: RendererSession
     private(set) var resolvedURL: URL?
     private(set) var resolving = false
+    private(set) var comparingSources = false
+    private(set) var recoveringSource = false
+    private(set) var sourcePerformance: SourcePerformance?
+    @ObservationIgnored private var automaticSource = false
+    @ObservationIgnored private var watchdog: Task<Void, Never>?
+    @ObservationIgnored private var recovery: Task<Void, Never>?
+    @ObservationIgnored private var bufferingWindow = BufferingWindow()
+    @ObservationIgnored private var lastPosition: Double?
+    @ObservationIgnored private var retryAfter = ContinuousClock.now
+    @ObservationIgnored private var blockedURLs = Set<URL>()
+    @ObservationIgnored private var blockedRoutes = Set<SourceSelection.Route>()
     private(set) var problem: String?
     var notice: String?
     var controls = true
@@ -35,7 +58,13 @@ final class PlaybackSession {
     @ObservationIgnored private var noteTask: Task<Void, Never>?
     @ObservationIgnored private var sleepTask: Task<Void, Never>?
     @ObservationIgnored private var timeout: Task<Void, Never>?
+    #if os(macOS)
+    @ObservationIgnored private var checkpoints = MacPlaybackProgress()
+    private var periodicSaveDue: Bool { checkpoints.isDue() }
+    #else
     @ObservationIgnored private var lastWrite = Date.distantPast
+    private var periodicSaveDue: Bool { Date().timeIntervalSince(lastWrite) > 5 }
+    #endif
     private(set) var finished = false
     @ObservationIgnored private var closed = false
     @ObservationIgnored private var wasPlaying = false
@@ -61,6 +90,8 @@ final class PlaybackSession {
     }
     var issue: String? { problem ?? engine.problem }
     var loadingText: String {
+        if recoveringSource { return "缓冲较久，正在试播备用源" }
+        if comparingSources { return "正在比较起播速度和下载带宽" }
         if !resolving { return "正在缓冲" }
         if let search = queue.lookup, search.currentRule?.id != track.rule?.id {
             return "正在尝试 " + search.status
@@ -139,9 +170,11 @@ final class PlaybackSession {
         if sleepTime != nil || endOfEpisodeSleep { timer(minutes: nil) }
         controls = true
         updateSystem()
-        if !renderer.playing || Date().timeIntervalSince(lastWrite) > 5 {
+        if !renderer.playing || periodicSaveDue {
             save()
+            #if !os(macOS)
             lastWrite = Date()
+            #endif
         }
     }
 
@@ -200,6 +233,7 @@ final class PlaybackSession {
         resolutionLimit: Duration = .seconds(30), remote: RemotePlayback = RemotePlayback()
     ) {
         self.queue = queue
+        self.automaticSource = queue.lookup != nil && queue.binding?.requiresExplicitNumbers == true
         self.remote = remote
         self.resolutionLimit = resolutionLimit
         self.index = queue.initial
@@ -222,7 +256,11 @@ final class PlaybackSession {
         let settings = UserDefaults.kazumi
         // AVPlayer keeps the screen awake while presenting video. Don't keep
         // the entire application awake after a pause, error or sleep timer.
+        #if DEBUG && os(macOS)
+        engine.player.preventsDisplaySleepDuringVideoPlayback = !LocalFiles.verifyingPlayback
+        #else
         engine.player.preventsDisplaySleepDuringVideoPlayback = true
+        #endif
         #if os(iOS)
         setBackgroundAudio(settings.bool(forKey: "backgroundAudio"))
         #endif
@@ -264,6 +302,12 @@ final class PlaybackSession {
         resumeAfterInterruption = false
         resolver?.cancel()
         timeout?.cancel()
+        watchdog?.cancel()
+        cancelRecovery()
+        blockedURLs.removeAll()
+        blockedRoutes.removeAll()
+        retryAfter = .now
+        sourcePerformance = nil
         let generation = UUID()
         trackGeneration = generation
         waitToken = generation
@@ -293,10 +337,24 @@ final class PlaybackSession {
         updateSystem(playing: false)
         let current = track
         let loadURL = model?.resolveTrack
+        let selection = selectionPlan(recovering: false)
+        comparingSources = selection != nil
         limitStartup()
         resolver = Task { [weak self] in
             do {
                 try Task.checkCancellation()
+                if let selection {
+                    let result = try await selection.race.best(seed: selection.seed)
+                    try Task.checkCancellation()
+                    guard let self, !self.closed, self.trackGeneration == generation else { return }
+                    self.comparingSources = false
+                    if let result, self.usePreview(result, plan: selection, recovering: false) { return }
+                    // Some playable formats cannot expose decoded frames to a
+                    // preview. Fall back to normal playback and its retry path.
+                    guard let rule = current.rule, self.model?.ruleStore.enabled.contains(rule) == true else {
+                        throw MediaError.message("视频源已停用，请重新选择。")
+                    }
+                }
                 let url: URL
                 if let loadURL { url = try await loadURL(current) } else { url = try await current.resolve() }
                 try Task.checkCancellation()
@@ -370,6 +428,8 @@ final class PlaybackSession {
 
     func continueWaiting() {
         guard waitingID != nil else { return }
+        cancelRecovery()
+        retryAfter = .now + .seconds(15)
         waitToken = UUID()
         if !engine.ready { limitStartup() }
         armDismissal()
@@ -378,6 +438,7 @@ final class PlaybackSession {
     private func didBecomeReady() {
         timeout?.cancel()
         queue.lookup = nil
+        monitorSource()
         if openingPending {
             openingPending = false
             pendingResume = Double(timing.opening)
@@ -399,12 +460,18 @@ final class PlaybackSession {
                 }
             }
         }
-        if pendingResume > 0 && engine.duration > pendingResume {
+        if !blockedURLs.isEmpty {
+            flash("已切换到 " + track.provider + "，从 " + MediaTime.string(pendingResume) + " 继续播放")
+        } else if pendingResume > 0 && engine.duration > pendingResume {
             flash("已跳至 " + MediaTime.string(pendingResume))
         }
         if showingSheet { engine.setPlaying(false); pausedBySheet = playWhenReady }
         if !playWhenReady { engine.setPlaying(false) }
+        #if os(macOS)
+        checkpoints = MacPlaybackProgress()
+        #else
         lastWrite = .distantPast
+        #endif
         updateSystem()
         armDismissal()
     }
@@ -419,11 +486,12 @@ final class PlaybackSession {
     }
 
     func replace(_ fresh: Playlist) {
-        guard !renderer.active, !renderer.preparing else { return }
+        guard !closed, !renderer.active, !renderer.preparing else { return }
         let same = fresh.show.id == show.id && fresh.tracks[fresh.initial].number == track.number
         let position = same && !finished && !openingPending ? recoveryPosition : nil
         let resumePlaying = same ? playWhenReady : true
         save()
+        automaticSource = fresh.lookup != nil && fresh.binding?.requiresExplicitNumbers == true
         queue = fresh
         index = fresh.initial
         open(index, resume: position, startPlaying: resumePlaying, keepChoice: same)
@@ -447,10 +515,12 @@ final class PlaybackSession {
 
     private func tick() {
         guard !closed, !renderer.active, !finished, seeking == nil, engine.ready else { return }
-        if engine.position > 0.5, Date().timeIntervalSince(lastWrite) > 5 {
+        if engine.position > 0.5, periodicSaveDue {
             save()
             updateSystem()
+            #if !os(macOS)
             lastWrite = Date()
+            #endif
         }
         if engine.playing, nextAllowed {
             let policy = timing
@@ -462,6 +532,7 @@ final class PlaybackSession {
         guard !finished, !closed, !renderer.active else { return }
         let advance = nextAllowed
         together.leave()
+        cancelRecovery()
         finished = true
         engine.setPlaying(false)
         save(completed: true)
@@ -477,11 +548,18 @@ final class PlaybackSession {
         updateSystem()
     }
 
-    func save(completed: Bool = false) {
-        let elapsed = renderer.active ? renderer.position : engine.position
+    func save(completed: Bool = false, playbackPosition: Double? = nil) {
+        let elapsed = renderer.active ? renderer.position : (playbackPosition ?? engine.position)
         let duration = renderer.active ? renderer.duration : engine.duration
         let done =
             completed || (renderer.active && renderer.state == .stopped && duration > 0 && elapsed >= duration)
+        #if os(macOS)
+        guard let mark = checkpoints.checkpoint(
+            episode: track.number, elapsed: elapsed, duration: duration, completed: done,
+            diagnostic: queue.isTest, ready: engine.ready || renderer.active,
+            closed: closed, finished: finished, previous: entry?.progress[track.number])
+        else { return }
+        #else
         guard !queue.isTest, engine.ready || renderer.active, !closed, !finished || done,
             elapsed > 0.25 || done
         else { return }
@@ -491,6 +569,7 @@ final class PlaybackSession {
             return
         }
         let mark = PlaybackMark(episode: track.number, elapsed: elapsed, duration: duration, completed: done)
+        #endif
         model?.edit(show) { $0.record(mark) }
     }
 
@@ -504,6 +583,7 @@ final class PlaybackSession {
             return
         }
         if !enabled {
+            cancelRecovery()
             fastForward(false)
             pausedBySheet = false
             wasPlaying = false
@@ -535,6 +615,7 @@ final class PlaybackSession {
         guard !closed, time.isFinite else { return }
         if renderer.active { renderer.seek(to: time); return }
         guard engine.ready, renderer.stage != .loading else { return }
+        cancelRecovery()
         if finished { finished = false; showNext = false }
         engine.seek(time)
         together.localChange(seek: true)
@@ -547,6 +628,7 @@ final class PlaybackSession {
         guard !closed, !renderer.active else { return }
         if active {
             guard engine.ready, engine.duration > 0 else { return }
+            cancelRecovery()
             wasPlaying = engine.intendsPlayback
             fastForward(false)
             engine.setPlaying(false)
@@ -621,6 +703,7 @@ final class PlaybackSession {
         showingSheet = open
         if renderer.active { pausedBySheet = false; return }
         if open {
+            cancelRecovery()
             hideTask?.cancel()
             fastForward(false)
             if together.active { pausedBySheet = false; return }
@@ -736,6 +819,8 @@ final class PlaybackSession {
         save()
         renderer.invalidate()
         closed = true
+        watchdog?.cancel()
+        cancelRecovery()
         resolver?.cancel(); timeout?.cancel(); hideTask?.cancel(); noteTask?.cancel(); sleepTask?.cancel()
         picture.stop()
         overlays.end()
@@ -744,5 +829,198 @@ final class PlaybackSession {
         #if os(iOS)
         PlaybackAudio.update(false)
         #endif
+    }
+}
+
+// MARK: - Automatic media selection and recovery
+
+extension PlaybackSession {
+    private struct SelectionPlan {
+        let seed: Playlist
+        let lookup: PlaybackLookup
+        let target: MediaPreview.Target
+        let race: SourceSelection
+    }
+
+    private var allowsComparison: Bool {
+        #if os(macOS)
+        guard model?.ruleStore.macPreviewsAllowed == true else { return false }
+        #endif
+        #if os(iOS) || os(macOS)
+        guard automaticSource, !queue.isTest, show.id > 0, !queue.request.download,
+            let model, model.ruleStore.automaticMatching, let rule = track.rule,
+            !track.url.isFileURL, model.ruleStore.enabled.contains(rule)
+        else { return false }
+        return queue.roads.count > 1 || model.ruleStore.enabled.count > 1
+        #else
+        return false
+        #endif
+    }
+
+    private func selectionPlan(recovering: Bool) -> SelectionPlan? {
+        guard allowsComparison, !picture.active, let model else { return nil }
+        // The original lookup belongs to the episode that opened the player.
+        // Rebuild the request after a manual or automatic episode change.
+        let request =
+            track.number == queue.request.number
+            ? queue.request : PlayRequest(show, number: track.number, episodes: queue.request.episodes)
+        let seed = Playlist(
+            request: request, tracks: queue.tracks, initial: index, binding: queue.binding, roads: queue.roads)
+        let lookup =
+            (track.number == queue.request.number ? queue.lookup : nil)
+            ?? PlaybackLookup(
+                request: request, binding: nil, store: model.ruleStore, transport: model.ruleTransport,
+                lastSuccessful: model.ruleStore.lastSuccessfulID)
+        let target = MediaPreview.Target(
+            position: recovering ? mediaPosition : pendingResume,
+            previousDuration: recovering ? engine.duration : 0,
+            intro: openingPending ? entry?.intro ?? 0 : 0,
+            heightLimit: engine.heightLimit, speed: Double(engine.speed))
+        var excluded = blockedURLs
+        if recovering, let resolvedURL { excluded.insert(resolvedURL) }
+        let race = SourceSelection(
+            search: lookup, resolve: model.resolveTrack, target: target, excluding: excluded, blocked: blockedRoutes
+        )
+        return SelectionPlan(seed: seed, lookup: lookup, target: target, race: race)
+    }
+
+    private func usePreview(_ candidate: SourceSelection.Candidate, plan: SelectionPlan, recovering: Bool) -> Bool {
+        let fresh = candidate.queue
+        let next = fresh.tracks[fresh.initial]
+        let preview = candidate.preview
+        #if os(macOS)
+        guard allowsComparison else { return false }
+        #endif
+        guard !closed, !picture.active, fresh.show.id == show.id, next.number == track.number,
+            let rule = next.rule, plan.lookup.permits(rule)
+        else { return false }
+        let position = preview.point
+        if recovering {
+            guard mayRecover, stalled, abs(mediaPosition - position) < 0.2,
+                preview.canTakeOver(plan.target)
+            else { return false }
+            save(playbackPosition: position)
+        }
+        guard engine.adopt(preview, referer: rule.referrer) else { return false }
+        // The picture-in-picture controller belongs to the old player layer.
+        picture.stop()
+        if recovering {
+            if let resolvedURL { blockedURLs.insert(resolvedURL) }
+            if let route = SourceSelection.Route(queue.binding) { blockedRoutes.insert(route) }
+            trackGeneration = UUID()
+            waitToken = trackGeneration
+            watchdog?.cancel()
+            controls = true
+            retryAfter = .now + .seconds(15)
+        }
+        pendingResume = position
+        openingPending = false
+        queue = fresh
+        plan.lookup.selected(rule)
+        queue.lookup = plan.lookup
+        index = fresh.initial
+        sourcePerformance = preview.performance
+        resolvedURL = preview.url
+        resolving = false
+        if !playWhenReady || showingSheet { engine.setPlaying(false) }
+        limitStartup()
+        return true
+    }
+
+    private var mayRecover: Bool {
+        guard !closed, !finished, playWhenReady, engine.ready, !engine.isSeeking, !resolving,
+            !showingSheet, seeking == nil, priorSpeed == nil, !pausedBySheet, !resumeAfterInterruption,
+            !renderer.active, !renderer.preparing, !together.active, !picture.active,
+            !engine.player.isExternalPlaybackActive, engine.duration > engine.position + 2,
+            !Task.isCancelled
+        else { return false }
+        #if os(iOS)
+        guard UIApplication.shared.applicationState == .active else { return false }
+        #endif
+        return allowsComparison
+    }
+
+    // Periodic observers may stop before the last rendered frame. Use the
+    // same player clock for stall detection, the trial seek and the handoff.
+    private var mediaPosition: Double {
+        let time = engine.player.currentTime().seconds
+        return time.isFinite && time >= 0 ? time : engine.position
+    }
+
+    private var stalled: Bool {
+        guard let item = engine.player.currentItem else { return false }
+        return engine.problem != nil || engine.buffering || item.isPlaybackBufferEmpty
+            || MediaPreview.bufferedSeconds(item, at: mediaPosition) < 0.3
+    }
+
+    #if os(macOS)
+    func macPreviewSettingChanged() {
+        guard !closed else { return }
+        if allowsComparison {
+            if engine.ready { monitorSource() }
+            return
+        }
+        watchdog?.cancel()
+        cancelRecovery()
+        // During startup the comparison is the resolver. Cancel its task
+        // group and continue this episode via the normal one-source path.
+        if comparingSources, resolving {
+            open(index, resume: openingPending ? nil : pendingResume, startPlaying: playWhenReady, keepChoice: true)
+        }
+    }
+    #endif
+
+    private func monitorSource() {
+        watchdog?.cancel()
+        guard allowsComparison, resolvedURL?.isFileURL == false else { return }
+        let generation = trackGeneration
+        watchdog = Task { [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+                guard let self, !self.closed, self.trackGeneration == generation else { return }
+                self.checkProgress()
+            }
+        }
+    }
+
+    private func cancelRecovery() {
+        recovery?.cancel()
+        recovery = nil
+        recoveringSource = false
+        lastPosition = nil
+        bufferingWindow = BufferingWindow()
+    }
+
+    private func checkProgress() {
+        let now = ContinuousClock.now
+        guard mayRecover, now >= retryAfter else {
+            cancelRecovery()
+            return
+        }
+        let point = mediaPosition
+        let frozen = point.isFinite && lastPosition.map { abs(point - $0) < 0.05 } == true
+        lastPosition = point
+        let waiting = frozen && stalled
+        if !waiting, recovery != nil {
+            // The old player caught up while the alternative was warming up.
+            cancelRecovery()
+            return
+        }
+        guard recovery == nil, bufferingWindow.update(waiting: waiting, now: now),
+            let plan = selectionPlan(recovering: true)
+        else { return }
+        recoveringSource = true
+        let generation = trackGeneration
+        recovery = Task { [weak self] in
+            let alternative = try? await plan.race.best(seed: plan.seed)
+            guard let self, !Task.isCancelled, !self.closed, self.trackGeneration == generation else { return }
+            self.recovery = nil
+            self.recoveringSource = false
+            self.bufferingWindow = BufferingWindow()
+            if let alternative, self.usePreview(alternative, plan: plan, recovering: true) { return }
+            // Leave a recovering stream alone and avoid a hot loop when all
+            // providers are unavailable. Manual retry remains available.
+            self.retryAfter = .now + .seconds(12)
+        }
     }
 }

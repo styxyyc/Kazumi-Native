@@ -3,7 +3,7 @@ import KazumiCore
 import SwiftUI
 
 extension EnvironmentValues {
-    @Entry var macContentSize = CGSize(width: 968, height: 720)
+    @Entry var macBrowserLayout = MacBrowserLayout(CGSize(width: 968, height: 720))
 }
 
 /// AppKit reduces a Menu's label to its title and symbol. Size the menu button itself
@@ -22,23 +22,18 @@ struct MacMenuTarget: ButtonStyle {
 
 extension View {
     /// Keep native trackpad scrolling. A mouse can advance by one visible shelf at a time.
-    func macPaging(step: CGFloat, inset: CGFloat, label: String) -> some View {
-        modifier(MacShelfPaging(step: step, inset: inset, label: label))
+    func macPaging(itemWidth: CGFloat, spacing: CGFloat, inset: CGFloat, label: String) -> some View {
+        modifier(MacShelfPaging(itemWidth: itemWidth, spacing: spacing, inset: inset, label: label))
     }
 }
 
 private struct MacShelfPaging: ViewModifier {
-    private struct Page: Equatable {
-        var offset: CGFloat = 0
-        var width: CGFloat = 0
-        var end: CGFloat = 0
-    }
-
-    let step: CGFloat
+    let itemWidth: CGFloat
+    let spacing: CGFloat
     let inset: CGFloat
     let label: String
     @State private var position = ScrollPosition(edge: .leading)
-    @State private var page = Page()
+    @State private var page = MacShelfPage()
     @State private var hovered = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
@@ -46,37 +41,34 @@ private struct MacShelfPaging: ViewModifier {
     func body(content: Content) -> some View {
         content
             .scrollPosition($position)
-            .onScrollGeometryChange(for: Page.self) { geo in
-                let width = max(0, geo.containerSize.width - 2 * inset)
-                let offset = geo.contentOffset.x + geo.contentInsets.leading
-                return Page(offset: max(0, offset), width: width, end: max(0, geo.contentSize.width - width))
+            .onScrollGeometryChange(for: MacShelfPage.self) { geo in
+                MacShelfPage(
+                    contentWidth: geo.contentSize.width, viewport: geo.containerSize.width - 2 * inset,
+                    offset: geo.contentOffset.x + geo.contentInsets.leading,
+                    itemWidth: itemWidth, spacing: spacing)
             } action: { _, value in page = value }
             .overlay(alignment: .leading) {
-                if (hovered || voiceOver) && page.offset > 1 { arrow(-1) }
+                if hovered || voiceOver, let target = page.previous { arrow(back: true, to: target) }
             }
             .overlay(alignment: .trailing) {
-                if (hovered || voiceOver) && page.offset < page.end - 1 { arrow(1) }
+                if hovered || voiceOver, let target = page.next { arrow(back: false, to: target) }
             }
             .contentShape(Rectangle())
             .onHover { hovered = $0 }
     }
 
-    private func arrow(_ direction: CGFloat) -> some View {
-        MacPageButton(back: direction < 0, label: label) {
-            let delta = max(1, floor(page.width / step)) * step
-            let next = max(0, min(page.end, page.offset + direction * delta))
+    private func arrow(back: Bool, to target: MacShelfPage.Target) -> some View {
+        MacPageButton(back: back, label: label) {
             withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) {
-                if next < 1 {
-                    position.scrollTo(edge: .leading)
-                } else if next >= page.end - 1 {
-                    position.scrollTo(edge: .trailing)
-                } else {
-                    position.scrollTo(x: next - inset)
+                switch target {
+                case .leading: position.scrollTo(edge: .leading)
+                case .trailing: position.scrollTo(edge: .trailing)
+                case .offset(let x): position.scrollTo(x: x - inset)
                 }
             }
         }
-        .accessibilityIdentifier(direction < 0 ? "macShelfPrevious" : "macShelfNext")
-        .padding(.horizontal, 8).padding(.bottom, 42)
+        .accessibilityIdentifier(back ? "macShelfPrevious" : "macShelfNext")
+        .padding(.horizontal, 1).padding(.bottom, 42)
     }
 }
 
@@ -90,7 +82,8 @@ struct MacPageButton: View {
             Image(systemName: back ? "chevron.left" : "chevron.right")
                 .font(.body.bold()).foregroundStyle(.white)
                 .frame(width: 30, height: 30)
-                .background(.black.opacity(0.52), in: Circle()).contentShape(Circle())
+                .background(.black.opacity(0.52), in: Circle())
+                .frame(width: 44, height: 44).contentShape(Circle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label + (back ? "上一页" : "下一页"))
@@ -129,11 +122,11 @@ struct MacLocalWelcome: View {
     let issue: String?
     let retry: () -> Void
     @Environment(MacWorkspace.self) private var workspace
-    @Environment(\.macContentSize) private var pane
+    @Environment(\.macBrowserLayout) private var layout
     @State private var image: CGImage?
 
     var body: some View {
-        let wide = pane.width >= 690
+        let wide = layout.wide
         VStack(alignment: .leading, spacing: 16) {
             ZStack(alignment: .bottomLeading) {
                 Color(red: 0.10, green: 0.16, blue: 0.29)
@@ -160,7 +153,7 @@ struct MacLocalWelcome: View {
                     .disabled(!workspace.canOpen)
                 }.foregroundStyle(.white).padding(wide ? 36 : 22)
             }
-            .frame(height: min(372, max(258, pane.height * 0.49)))
+            .frame(height: layout.welcomeHeight)
             .clipShape(.rect(cornerRadius: wide ? 27 : 24))
             Button("播放《暮色湖畔》 · 40 秒静音样片", systemImage: "play.fill") { workspace.preview() }
                 .buttonStyle(.link).accessibilityIdentifier("macPreview")

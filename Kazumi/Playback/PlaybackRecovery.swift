@@ -7,6 +7,7 @@ struct PlaybackRecovery: View {
     let chooseSource: () -> Void
 
     private var message: String {
+        if session.recoveringSource { return "正在当前进度试播备用源，原视频恢复后会停止切换。" }
         if let issue = session.issue { return issue }
         if session.resolving { return "正在等待视频源响应。" }
         if session.track.url.isFileURL { return "正在读取视频文件。" }

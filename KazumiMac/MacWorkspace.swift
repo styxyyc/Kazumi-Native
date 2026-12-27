@@ -25,6 +25,47 @@ final class MacWorkspace {
         app.sheet == nil && app.notice == nil && !app.resolving && !choosingFiles && !choosingFolder && scanning == nil
     }
 
+    // History, favorites, local media and individual lists are sidebar roots.
+    // Pop only the detail routes above the selected root.
+    var libraryRoot: Destination? {
+        switch app.libraryPath.first {
+        case .history, .favorites, .group, .storage: app.libraryPath.first
+        default: nil
+        }
+    }
+
+    var browserPath: Binding<[Destination]> {
+        let tab = app.tab
+        let root = tab == .library ? libraryRoot : nil
+        return Binding { [weak self] in
+            guard let self, app.tab == tab else { return [] }
+            switch tab {
+            case .home: return homePath
+            case .search: return searchPath
+            case .schedule: return app.schedulePath
+            case .library:
+                guard libraryRoot == root else { return [] }
+                return Array(app.libraryPath.dropFirst(root == nil ? 0 : 1))
+            }
+        } set: { [weak self] next in
+            // SwiftUI may finish an old pop after a sidebar change.
+            guard let self, app.tab == tab else { return }
+            switch tab {
+            case .home: homePath = next
+            case .search: searchPath = next
+            case .schedule: app.schedulePath = next
+            case .library:
+                guard libraryRoot == root else { return }
+                app.libraryPath = (root.map { [$0] } ?? []) + next
+            }
+        }
+    }
+
+    func goBack(in focused: Binding<[Destination]>?) {
+        guard canOpen, let focused, !focused.wrappedValue.isEmpty else { return }
+        focused.wrappedValue.removeLast()
+    }
+
     func show(_ tab: MainTab) {
         switch tab {
         case .home: homePath = []
@@ -101,9 +142,11 @@ final class MacWorkspace {
     }
 
     func closePlayer() {
-        player?.stop()
-        player = nil
-        app.playback = nil
+        guard let player else { return }
+        player.stop()
+        self.player = nil
+        videoWindow = nil
+        if app.playback?.id == player.queue.id { app.playback = nil }
         app.presentReceivedVideos()
     }
 
@@ -117,7 +160,7 @@ final class MacWorkspace {
 @MainActor
 final class MacDelegate: NSObject, NSApplicationDelegate {
     weak var workspace: MacWorkspace?
-    private var saving = false
+    private let quit = MacQuitCoordinator()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         #if DEBUG
@@ -131,22 +174,18 @@ final class MacDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let workspace else { return .terminateNow }
-        guard !saving else { return .terminateLater }
-        saving = true
-        workspace.player?.save()
-        Task {
-            do {
-                try await workspace.app.flushLibrary()
-                sender.reply(toApplicationShouldTerminate: true)
-            } catch {
-                let alert = NSAlert()
-                alert.messageText = "未能保存最新观看进度"
-                alert.informativeText = readableError(error)
-                alert.addButton(withTitle: "取消退出")
-                alert.addButton(withTitle: "仍然退出")
-                saving = false
-                sender.reply(toApplicationShouldTerminate: alert.runModal() == .alertSecondButtonReturn)
-            }
+        quit.request {
+            workspace.player?.save()
+            try await workspace.app.flushLibrary()
+        } quitOnFailure: { error in
+            let alert = NSAlert()
+            alert.messageText = "未能保存最新观看进度"
+            alert.informativeText = readableError(error)
+            alert.addButton(withTitle: "取消退出")
+            alert.addButton(withTitle: "仍然退出")
+            return alert.runModal() == .alertSecondButtonReturn
+        } reply: { allowed in
+            sender.reply(toApplicationShouldTerminate: allowed)
         }
         return .terminateLater
     }

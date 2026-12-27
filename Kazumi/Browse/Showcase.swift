@@ -5,7 +5,7 @@ struct Showcase: View {
     let shows: [Show]
     let wide: Bool
     #if os(macOS)
-    @Environment(\.macContentSize) private var pane
+    @Environment(\.macBrowserLayout) private var layout
     @State private var hovering = false
     #endif
     @State private var selected: Int?
@@ -60,9 +60,7 @@ struct Showcase: View {
         .onScrollPhaseChange { _, phase in scrolling = phase != .idle }
         .onScrollVisibilityChange(threshold: 0.55) { visible = $0 }
         #if os(macOS)
-        .frame(
-            height: typeSize.isAccessibilitySize
-                ? height : min(425, max(260, min(pane.width * 0.40, pane.height * 0.52))))
+        .frame(height: layout.showcaseHeight(accessibilityHeight: typeSize.isAccessibilitySize ? height : nil))
         #else
         .frame(height: height)
         #endif
@@ -75,7 +73,7 @@ struct Showcase: View {
                     .accessibilityIdentifier("macFeaturedPrevious")
                     MacPageButton(back: false, label: "精选") { turn(1) }
                     .accessibilityIdentifier("macFeaturedNext")
-                }.padding(14)
+                }.padding(7)
             }
         }
         .onHover { hovering = $0 }

@@ -6,13 +6,7 @@
 
 本版本使用 Apple 芯片 Mac、macOS 26.7.4、Xcode 27.3、Swift 6.4.4 和 macOS SDK 27.3 验证，应用部署下限为 macOS 26.0。准备完整 Xcode、其命令行开发工具和 Python 3。工程只引用本地 [KazumiCore](Core/Package.swift) 与系统 SDK，主图标、静音示例和隐私清单均随源码提供。
 
-```sh
-git clone --single-branch --branch macos https://github.com/styxyyc/Kazumi-Native.git
-cd Kazumi-Native
-bash Scripts/CheckMac.sh
-```
-
-复现发布版时改用 `--branch macos-v0.2.1`。如要在 Xcode 调试，打开 `Kazumi.xcodeproj`，选 `KazumiMac` 和“我的 Mac”。这个分支只有原生 Mac 目标。
+继续开发可检出 `macos` 分支。复现 0.2.2 时，从[统一发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.2)解压 `Kazumi-macOS-0.2.2-Source.zip`，或运行 `git clone --single-branch --branch macos-v0.2.2 https://github.com/styxyyc/Kazumi-Native.git`。独立 Mac 工程只有原生 Mac 目标。需要实窗调试时在独占测试桌面打开 `Kazumi.xcodeproj`，选 `KazumiMac` 和“我的 Mac”。
 
 ## 日常后台检查
 
@@ -22,7 +16,18 @@ bash Scripts/CheckMac.sh /Applications/Kazumi.app
 python3 Scripts/CheckDocumentation.py
 ```
 
-第一条低优先级运行核心测试，以 `build-for-testing` 编译 Debug 应用和宿主测试，并用 AVFoundation 解码四帧。第二条直接核对现成安装包、双架构、签名和随包样片，省略 Xcode 编译。均不启动 Kazumi、XCTest 宿主或键鼠自动化。命令行结果不能代替窗口交互测试。
+第一条低优先级运行核心测试，以 `build-for-testing` 编译 Debug 应用和宿主测试，再用 AVFoundation 解码四帧。命令行程序链接同一次编译生成的 Debug 动态库，在临时目录运行真实的导入、播放、选源和进度保存逻辑。程序禁用外部播放、系统媒体命令和防休眠，仅读取无音轨的自制样片。第二条核对现成应用的双架构、签名和样片，省略 Xcode 编译及动态库检查。均不启动 Kazumi、XCTest 宿主或键鼠自动化。
+
+第一条通过后可选以下复测。修改应用代码后应先重新运行上面的第一条。
+
+```sh
+# 复测已编译的播放逻辑，无需窗口
+bash Scripts/CheckMacPlayback.sh
+# 使用临时回环端口，专门检验真实断流
+python3 Scripts/VerifyMacRecovery.py
+```
+
+[回环检查](Scripts/VerifyMacRecovery.py) 将 40 秒静音片临时切成十段，只提供本机可访问的测试响应。第三段延迟发送，一轮验证切换，一轮验证原流恢复。检查结束会停止监听。两项均无需联网到外部站点。像素取自播放器自己的视频输出，不捕获桌面。命令行无法证明窗口焦点、鼠标命中和系统全屏动画正确。
 
 干净目录默认跳过两个网络用例与两个本地规则样本用例。可选项分别如下。后者需要另行准备的规则样本目录，不要把样本加入源码版本。
 

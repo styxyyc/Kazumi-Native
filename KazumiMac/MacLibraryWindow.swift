@@ -20,13 +20,14 @@ struct MacLibraryWindow: View {
                 .navigationSplitViewColumnWidth(min: 178, ideal: 212, max: 286)
         } detail: {
             GeometryReader { geometry in
+                let layout = MacBrowserLayout(geometry.size)
                 navigation
-                    .environment(\.macContentSize, geometry.size)
-                    .environment(\.wideLayout, geometry.size.width >= 690)
+                    .environment(\.macBrowserLayout, layout)
+                    .environment(\.wideLayout, layout.wide)
             }
         }
         .navigationSplitViewStyle(.balanced)
-        .focusedSceneValue(\.kazumiBrowserPath, path)
+        .focusedSceneValue(\.kazumiBrowserPath, removingGroup == nil && workspace.canOpen ? workspace.browserPath : nil)
         .overlay { loading }
         .dropDestination(for: IncomingMovie.self, isEnabled: workspace.canOpen) { movies, _ in
             app.receiveMovies(movies)
@@ -61,7 +62,9 @@ struct MacLibraryWindow: View {
             }
         }
         .onChange(of: app.playback?.id, initial: true) { _, _ in
-            if let queue = app.playback {
+            // A better line in the same session must not raise the player
+            // over another window while the viewer is browsing.
+            if let queue = app.playback, workspace.player?.queue.id != queue.id {
                 workspace.play(queue)
                 openWindow(id: "player")
             }
@@ -173,37 +176,13 @@ struct MacLibraryWindow: View {
         }
     }
 
-    // Sidebar choices are roots. Only drill-down pages should appear on the Back stack.
-    private var libraryRoot: Destination? {
-        switch app.libraryPath.first {
-        case .history, .favorites, .group, .storage: app.libraryPath.first
-        default: nil
-        }
-    }
-
-    private var path: Binding<[Destination]> {
-        @Bindable var app = app
-        switch app.tab {
-        case .home: return $workspace.homePath
-        case .library:
-            guard let root = libraryRoot else { return $app.libraryPath }
-            return Binding {
-                Array(app.libraryPath.dropFirst())
-            } set: { next in
-                if app.libraryPath.first == root { app.libraryPath = [root] + next }
-            }
-        case .schedule: return $app.schedulePath
-        case .search: return $workspace.searchPath
-        }
-    }
-
     private var navigation: some View {
-        NavigationStack(path: path) {
+        NavigationStack(path: workspace.browserPath) {
             Group {
                 switch app.tab {
                 case .home: HomeView()
                 case .library:
-                    if let root = libraryRoot { destination(root) }
+                    if let root = workspace.libraryRoot { destination(root) }
                     else { MacCollectionView(collection: .library) }
                 case .schedule: ScheduleView().id(app.scheduleGeneration)
                 case .search: SearchView()

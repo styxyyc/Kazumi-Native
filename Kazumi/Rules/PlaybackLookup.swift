@@ -17,6 +17,9 @@ final class PlaybackLookup {
     private var remaining: ArraySlice<SourceRule>
     private let count: Int
     private var suggestions: [Suggestion] = []
+    // Reuse verified chapter lists if a preview cannot be decoded and the
+    // regular player needs to try that provider. Never cache resolved URLs.
+    private var matched: [String: Playlist] = [:]
     private var failure: String?
     private(set) var currentRule: SourceRule?
     var status: String {
@@ -24,6 +27,22 @@ final class PlaybackLookup {
         return currentRule.name + (count > 1 ? " · \(count - remaining.count)/\(count)" : "")
     }
     var hasNext: Bool { !remaining.isEmpty }
+    var comparisonRules: [SourceRule] {
+        guard store.automaticMatching else { return [] }
+        let enabled = store.enabled
+        return remaining.filter { enabled.contains($0) }
+    }
+
+    func permits(_ rule: SourceRule) -> Bool {
+        store.automaticMatching && store.enabled.contains(rule)
+    }
+
+    func selected(_ rule: SourceRule) {
+        remaining.removeAll { $0.id == rule.id }
+        currentRule = rule
+        failure = nil
+    }
+
     var manualRequest: PlayRequest {
         var result = request
         result.suggestions = suggestions.filter { store.enabled.contains($0.rule) }
@@ -56,6 +75,9 @@ final class PlaybackLookup {
             ? transport : TimedRuleTransport(base: transport, timeout: timeout)
     }
 
+    /// Start presenting the player as soon as one episode is identified.
+    /// This seed isn't a speed measurement. The player compares media at
+    /// its actual resume point before committing an automatic selection.
     func next() async throws -> Playlist? {
         while let first = remaining.popFirst() {
             try Task.checkCancellation()
@@ -81,19 +103,22 @@ final class PlaybackLookup {
             remaining = (pending + remaining)[...]
             if var winner {
                 failure = nil
-                if hasNext || !suggestions.isEmpty { winner.lookup = self }
+                if hasNext || !suggestions.isEmpty || winner.binding?.requiresExplicitNumbers == true {
+                    winner.lookup = self
+                }
                 return winner
             }
         }
         return nil
     }
 
-    private func attempt(_ rule: SourceRule) async throws -> Playlist? {
+    func attempt(_ rule: SourceRule) async throws -> Playlist? {
         let binding = saved?.ruleID == rule.id ? saved : nil
         func allowed() -> Bool {
             (binding != nil || store.automaticMatching) && store.enabled.contains(rule)
         }
-        guard allowed() else { return nil }
+        guard allowed(), !Task.isCancelled else { return nil }
+        if let cached = matched[rule.id] { return cached }
         do {
             let match: RuleBinding
             let roads: [SourceRoad]
@@ -105,7 +130,7 @@ final class PlaybackLookup {
                 try Task.checkCancellation()
                 guard allowed() else { return nil }
                 let hit = AutomaticSourceMatch.uniqueHit(for: request.show, in: hits)
-                if suggestions.count < 8 {
+                if suggestions.count < 8, !suggestions.contains(where: { $0.rule == rule }) {
                     let candidates = hit.map { [$0] } ?? Array(hits.prefix(3))
                     suggestions += candidates.prefix(8 - suggestions.count).map {
                         Suggestion(rule: rule, hit: $0)
@@ -135,8 +160,7 @@ final class PlaybackLookup {
             guard allowed() else { return nil }
             let queue = try Playlist.provider(request, rule: rule, match: match, roads: roads)
             failure = nil
-            // Retain matches until the player is ready, including the last
-            // candidate. A failed media URL can then be changed without re-searching.
+            matched[rule.id] = queue
             return queue
         } catch {
             try Task.checkCancellation()

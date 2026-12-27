@@ -123,12 +123,14 @@ extension View {
 
 extension FocusedValues {
     @Entry var kazumiBrowserPath: Binding<[Destination]>?
+    @Entry var kazumiPlayerShortcuts: Bool?
 }
 
 struct MacCommands: Commands {
     let workspace: MacWorkspace
     @Environment(\.openWindow) private var openWindow
-    @FocusedBinding(\.kazumiBrowserPath) private var browserPath
+    @FocusedValue(\.kazumiBrowserPath) private var browserPath
+    @FocusedValue(\.kazumiPlayerShortcuts) private var playerShortcuts
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
@@ -146,11 +148,11 @@ struct MacCommands: Commands {
         }
         CommandMenu("前往") {
             Button("返回") {
-                guard browserPath?.isEmpty == false else { return }
-                browserPath?.removeLast()
+                guard NSApp.modalWindow == nil, NSApp.keyWindow?.attachedSheet == nil else { return }
+                workspace.goBack(in: browserPath)
             }
             .keyboardShortcut("[")
-            .disabled(!workspace.canOpen || browserPath?.isEmpty != false)
+            .disabled(!workspace.canOpen || browserPath?.wrappedValue.isEmpty != false)
             Divider()
             Group {
                 Button("首页") { library { workspace.show(.home) } }.keyboardShortcut("1")
@@ -167,14 +169,15 @@ struct MacCommands: Commands {
             if let session = workspace.player {
                 Group {
                     Button(session.engine.intendsPlayback ? "暂停" : "播放") { session.toggle() }
-                    Button("上一集") { session.select(session.index - 1) }
-                        .keyboardShortcut(.leftArrow, modifiers: .command)
+                    Button("上一集") { changeEpisode(-1, in: session) }
+                        .keyboardShortcut(playerShortcuts == true ? KeyboardShortcut(.leftArrow, modifiers: .command) : nil)
                         .disabled(!session.hasPrevious || session.together.active)
-                    Button("下一集") { session.select(session.index + 1) }
-                        .keyboardShortcut(.rightArrow, modifiers: .command)
+                    Button("下一集") { changeEpisode(1, in: session) }
+                        .keyboardShortcut(playerShortcuts == true ? KeyboardShortcut(.rightArrow, modifiers: .command) : nil)
                         .disabled(!session.hasNext || session.together.active)
                 }
-                .disabled(session.showingSheet || session.renderer.active || session.issue != nil)
+                .disabled(session.showingSheet || session.notice != nil || session.locked
+                    || session.renderer.active || session.renderer.preparing || session.issue != nil)
                 Divider()
                 Button("显示播放器") { openWindow(id: "player") }
             } else {
@@ -186,6 +189,16 @@ struct MacCommands: Commands {
                 .disabled(workspace.app.library.continuing.isEmpty || !workspace.canOpen)
             }
         }
+    }
+
+    private func changeEpisode(_ offset: Int, in session: PlaybackSession) {
+        // The menu is still usable with a mouse in the library. Only key
+        // equivalents are scoped to the active video window.
+        if NSApp.currentEvent?.type == .keyDown {
+            guard playerShortcuts == true, workspace.videoWindow?.macPlayerInput.allowsShortcuts == true,
+                NSApp.currentEvent?.isARepeat != true else { return }
+        }
+        session.select(session.index + offset)
     }
 
     private func library(_ action: () -> Void) {

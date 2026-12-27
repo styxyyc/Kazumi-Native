@@ -16,7 +16,9 @@ protocol VideoEngine: AnyObject {
 
 @MainActor @Observable
 final class AppleEngine: VideoEngine {
-    let player = AVPlayer()
+    private(set) var player = AVPlayer()
+    private(set) var surface = AVPlayerLayer()
+    var isSeeking: Bool { pendingSeek != nil }
     let resolution = ResolutionControl()
     private(set) var position: Double = 0
     private(set) var duration: Double = 0
@@ -72,18 +74,55 @@ final class AppleEngine: VideoEngine {
         self.preferences = preferences
     }
 
+    static func mediaItem(_ url: URL, userAgent: String?) -> AVPlayerItem {
+        let options: [String: Any] = userAgent.map { [AVURLAssetHTTPUserAgentKey: $0] } ?? [:]
+        let item = AVPlayerItem(asset: AVURLAsset(url: url, options: options))
+        item.audioTimePitchAlgorithm = .timeDomain
+        return item
+    }
+
     func load(_ url: URL, userAgent: String? = nil, referer: String? = nil, resumeAt seconds: Double = 0) {
         stop()
+        attach(Self.mediaItem(url, userAgent: userAgent), url: url, referer: referer, resumeAt: seconds)
+    }
+
+    /// Keep the winning player's loaded segments and decoder. A player item must
+    /// never be attached to a second AVPlayer, even briefly.
+    func adopt(_ preview: MediaPreview, referer: String?) -> Bool {
+        let prepared = preview.player
+        guard preview.layer.isReadyForDisplay, preview.layer.player === prepared,
+            let item = prepared.currentItem, item.status == .readyToPlay, prepared !== player
+        else {
+            return false
+        }
+        stop()
+        prepared.pause()
+        prepared.isMuted = player.isMuted
+        prepared.volume = player.volume
+        prepared.defaultRate = speed
+        prepared.preventsDisplaySleepDuringVideoPlayback = player.preventsDisplaySleepDuringVideoPlayback
+        #if os(iOS)
+        prepared.audiovisualBackgroundPlaybackPolicy = player.audiovisualBackgroundPlaybackPolicy
+        #endif
+        item.preferredForwardBufferDuration = 0
+        player = prepared
+        surface = preview.layer
+        attach(item, url: preview.url, referer: referer, resumeAt: preview.point)
+        return true
+    }
+
+    private func attach(_ item: AVPlayerItem, url: URL, referer: String?, resumeAt seconds: Double) {
         let key = UUID()
         generation = key
         // Apple's supported AVURLAsset options do not include arbitrary per-segment request headers.
         requiresReferrer = referer?.nonEmpty != nil
-        let options: [String: Any] = userAgent.map { [AVURLAssetHTTPUserAgentKey: $0] } ?? [:]
-        let asset = AVURLAsset(url: url, options: options)
-        let item = AVPlayerItem(asset: asset)
-        item.audioTimePitchAlgorithm = .timeDomain
         hasNetworkStream = !url.isFileURL && url.pathExtension.lowercased() == "m3u8"
+        #if DEBUG && os(macOS)
+        player.allowsExternalPlayback = !LocalFiles.verifyingPlayback
+        if LocalFiles.verifyingPlayback { player.isMuted = true }
+        #else
         player.allowsExternalPlayback = true
+        #endif
         player.actionAtItemEnd = .pause
         buffering = true
         wasPlaying = true
@@ -129,7 +168,7 @@ final class AppleEngine: VideoEngine {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick(key: key) }
         }
-        player.replaceCurrentItem(with: item)
+        if player.currentItem !== item { player.replaceCurrentItem(with: item) }
         applyHeightLimit()
     }
 
@@ -140,7 +179,16 @@ final class AppleEngine: VideoEngine {
             if item.duration.seconds.isFinite { duration = max(0, item.duration.seconds) }
             ready = true
             videoSize = item.presentationSize
-            if resumeAt > 0 && (duration == 0 || resumeAt < duration - 0.5) { seek(resumeAt) }
+            // Avoid a second HLS seek to the frame just decoded by the probe.
+            // Re-seeking can discard buffered segments and block the clock.
+            let loaded = item.currentTime().seconds
+            if loaded.isFinite, abs(loaded - resumeAt) < 0.2 {
+                position = max(0, loaded)
+            } else if resumeAt > 0 && (duration == 0 || resumeAt < duration - 0.5) {
+                seek(resumeAt)
+            } else if resumeAt == 0, item.currentTime().seconds > 0 {
+                seek(0)
+            }
             if wasPlaying { player.playImmediately(atRate: speed) } else { buffering = false }
             selectionTask = Task { [weak self] in await self?.loadTracks(key: key) }
             resolution.inspect(player: player)

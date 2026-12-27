@@ -20,8 +20,18 @@ extension UserDefaults {
 }
 
 enum LocalFiles {
+    #if DEBUG && os(macOS)
+    // The standalone verifier has no application bundle or XCTest host.
+    // Use the same isolated directory and preferences as unit tests.
+    static let verifyingPlayback = Bundle.main.bundleURL.pathExtension != "app"
+        && ProcessInfo.processInfo.arguments.contains("--verify-mac-playback")
+    #endif
+
     #if DEBUG && (targetEnvironment(simulator) || os(macOS))
     static let hostsUnitTests: Bool = {
+        #if os(macOS)
+        if verifyingPlayback { return true }
+        #endif
         let process = ProcessInfo.processInfo
         guard !process.arguments.contains("-UITesting") else { return false }
         return process.environment["XCTestConfigurationFilePath"] != nil || NSClassFromString("XCTestCase") != nil
@@ -185,6 +195,14 @@ final class RuleStore {
     var automaticMatching: Bool {
         didSet { defaults.set(automaticMatching, forKey: "automaticSourceMatching") }
     }
+    #if os(macOS)
+    // Comparing media can use considerably more data than metadata lookup.
+    // Existing libraries keep their original behavior until opted in.
+    var macCompareSources: Bool {
+        didSet { defaults.set(macCompareSources, forKey: "macCompareSources") }
+    }
+    var macPreviewsAllowed: Bool { automaticMatching && macCompareSources }
+    #endif
     private(set) var lastSuccessfulID: String?
 
     private let file: URL
@@ -193,6 +211,9 @@ final class RuleStore {
         self.file = file
         self.defaults = defaults
         automaticMatching = defaults.playbackEnabled("automaticSourceMatching")
+        #if os(macOS)
+        macCompareSources = defaults.bool(forKey: "macCompareSources")
+        #endif
         lastSuccessfulID = defaults.string(forKey: "lastSuccessfulSource")
         guard FileManager.default.fileExists(atPath: file.path) else { return }
         do {

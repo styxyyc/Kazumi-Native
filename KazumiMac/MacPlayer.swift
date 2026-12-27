@@ -20,7 +20,6 @@ struct MacPlayerHost: View {
             guard let window = note.object as? NSWindow, window === workspace.videoWindow else { return }
             workspace.closePlayer()
         }
-        .onDisappear { workspace.closePlayer() }
         .onAppear { if workspace.player == nil { dismissWindow(id: "player") } }
     }
 }
@@ -30,6 +29,7 @@ private struct MacPlayer: View {
     @Environment(MacWorkspace.self) private var workspace
     @Environment(\.kazumiTint) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @State private var sheet: PlayerSheet?
     @State private var waiting: UUID?
     @State private var isFullScreen = false
@@ -45,7 +45,9 @@ private struct MacPlayer: View {
     var body: some View {
         GeometryReader { geo in
             ZStack {
-                MacVideoSurface(workspace: workspace, session: session, action: handle)
+                MacVideoSurface(
+                    workspace: workspace, session: session, player: engine.player,
+                    video: engine.surface, action: handle)
                     .contentShape(Rectangle())
                     .onTapGesture(count: 2) { handle(.fullScreen) }
                     .onTapGesture { handle(.toggle) }
@@ -73,7 +75,7 @@ private struct MacPlayer: View {
                                 } else {
                                     Spacer(minLength: 0)
                                     next
-                                    deck(wide: geo.size.width > 808)
+                                    deck(layout: MacPlayerLayout(width: geo.size.width))
                                 }
                             }
                             .padding(.horizontal, 18).padding(.bottom, 18)
@@ -102,10 +104,14 @@ private struct MacPlayer: View {
         .buttonStyle(.plain)
         .environment(\.colorScheme, .dark)
         .navigationTitle(session.show.title)
+        .focusedSceneValue(\.kazumiPlayerShortcuts, !voiceOver && sheet == nil && !session.showingSheet
+            && session.notice == nil && !session.locked && !session.renderer.active && !session.renderer.preparing)
         .onAppear { applyVolume() }
         .onChange(of: volume) { _, _ in applyVolume() }
         .onChange(of: muted) { _, _ in applyVolume() }
-        .onChange(of: session.queue.id) { _, _ in workspace.app.playback = session.queue }
+        .onChange(of: workspace.app.ruleStore.macPreviewsAllowed) { _, _ in
+            session.macPreviewSettingChanged()
+        }
         .onChange(of: workspace.app.resumeRequest) { _, _ in
             if !session.showingSheet, !session.locked, !session.renderer.active, !recovery { session.play(true) }
         }
@@ -218,7 +224,7 @@ private struct MacPlayer: View {
         } else { UpNextPrompt(session: session) }
     }
 
-    private func deck(wide: Bool) -> some View {
+    private func deck(layout: MacPlayerLayout) -> some View {
         VStack(spacing: 6) {
             timeBar
             ZStack {
@@ -230,7 +236,7 @@ private struct MacPlayer: View {
                     control(muted ? "取消静音" : "静音", muted || volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill",
                             "mutePlayback") { handle(.mute) }
                     Slider(value: Binding(get: { muted ? 0 : volume }, set: { volume = $0; muted = false }), in: 0...1)
-                        .frame(width: wide ? 88 : 54).accessibilityLabel("音量").accessibilityIdentifier("mediaVolume")
+                        .frame(width: layout.volumeWidth).accessibilityLabel("音量").accessibilityIdentifier("mediaVolume")
                     if session.queue.tracks.count > 1 {
                         control("选集", "list.bullet", "showEpisodes") { sheet = .episodes }
                     }
@@ -238,7 +244,7 @@ private struct MacPlayer: View {
                             isFullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                             "toggleFullScreen") { handle(.fullScreen) }
                 }
-                HStack(spacing: wide ? 16 : 7) {
+                HStack(spacing: layout.transportSpacing) {
                     if session.queue.tracks.count > 1 {
                         control("上一集", "backward.end.fill", "previousEpisode") { session.select(session.index - 1) }
                             .disabled(!session.hasPrevious || session.together.active)
@@ -320,15 +326,16 @@ private struct MacPlayer: View {
 
     private func handle(_ key: MacVideoSurface.Key) {
         guard !session.showingSheet, session.notice == nil, !session.renderer.active else { return }
-        guard !session.locked else { reveal(); return }
         let window = workspace.videoWindow
-        switch key {
-        case .escape:
-            if window?.styleMask.contains(.fullScreen) == true { workspace.toggleFullScreen() }
-            else { window?.performClose(nil) }
-        case .fullScreen: workspace.toggleFullScreen()
-        default:
-            guard !recovery, !session.picture.active else { return }
+        switch key.action(
+            locked: session.locked, fullScreen: window?.styleMask.contains(.fullScreen) == true,
+            transportAvailable: !recovery && !session.picture.active)
+        {
+        case nil: return
+        case .revealControls: reveal(); return
+        case .toggleFullScreen: workspace.toggleFullScreen()
+        case .closePlayer: window?.performClose(nil); return
+        case .playback:
             switch key {
             case .toggle: session.toggle()
             case .back: session.jump(-Double(skip))

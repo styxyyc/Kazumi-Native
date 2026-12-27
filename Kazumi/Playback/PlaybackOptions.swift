@@ -20,6 +20,15 @@ struct PlaybackOptions: View {
         Form {
             Section {
                 LabeledContent("当前来源", value: session.track.provider).accessibilityIdentifier("currentSource")
+                if let sample = session.sourcePerformance {
+                    let seconds = sample.startup.formatted(.number.precision(.fractionLength(2)))
+                    let rate = sample.throughput.map {
+                        ($0 / 1_000_000).formatted(.number.precision(.fractionLength(1)))
+                    }
+                    Text("试播首帧 " + seconds + " 秒" + (rate.map { " · 下载 " + $0 + " Mbps" } ?? ""))
+                        .font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                        .accessibilityIdentifier("sourcePerformance")
+                }
                 if session.castURL != nil {
                     NavigationLink {
                         RendererSetup(session: session).onAppear { expand() }

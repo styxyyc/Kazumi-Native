@@ -20,6 +20,14 @@
 | [KazumiTests](KazumiTests)、[KazumiMacTests](KazumiMacTests) | 宿主集成测试和 Mac 窗口测试。 |
 | [KazumiMacUITests](KazumiMacUITests) | 只在独占桌面运行的端到端测试。 |
 
+## 桌面交互与播放切换
+
+- [MacLayout](Core/Sources/KazumiCore/Desktop/MacLayout.swift) 只读取扣除侧栏后的几何尺寸。片架以完整卡片的宽度和间距计算页首，交给 SwiftUI 滚动。原生触控板滚动继续交由系统处理。
+- [MacInput](Core/Sources/KazumiCore/Desktop/MacInput.swift) 根据当前窗口、编辑状态、弹窗、旁白、修饰键及按键重复情况决定是否处理事件。播放器视图重新挂载时不主动索取输入焦点。浏览路径由工作区维护，并拒绝已切换的侧栏页面写回。
+- [SourceSelection](Kazumi/Playback/SourceSelection.swift) 只比较已经确认集号的线路。[MediaPreview](Kazumi/Playback/MediaPreview.swift) 在目标位置试播。[SourcePerformance](Core/Sources/KazumiCore/Playback/SourcePerformance.swift) 比较首帧和实际下载速度，缺失测速时保留未知值。最多并行三个任务，最多试播六个候选，总比较时限八秒。
+- 只有开启试播、处于自动匹配且有备选时才启动缓冲监测。持续等待四秒或三十秒内反复等待累计六秒后才尝试恢复。新画面、可用缓冲和分集都符合要求时，[MacVideoLayerHost](KazumiMac/MacVideoLayerHost.swift) 接收原有解码层。旧宿主卸载时不能移除新宿主的画面。
+- [MacPlaybackProgress](Core/Sources/KazumiCore/Desktop/MacPlaybackProgress.swift) 使用单调时钟限制周期写入。完成、暂停、换源、切集、退出立即检查进度。重复位置不改历史时间。退出等待最新修订写盘，取消退出时保留播放会话。
+
 ## 关键不变量
 
 - 同一播放器只有一个会话写进度。切线和切集时保留正确的作品、分集与播放意图。

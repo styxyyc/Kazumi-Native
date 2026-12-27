@@ -43,7 +43,7 @@ else
     nice -n 15 xcodebuild -quiet -project Kazumi.xcodeproj -scheme KazumiMac \
         -configuration Debug -destination "platform=macOS,arch=$(uname -m)" \
         -derivedDataPath "$work/DerivedData" -jobs 2 -disableAutomaticPackageResolution \
-        CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build-for-testing
+        CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO ENABLE_DEBUG_DYLIB=YES build-for-testing
     app="$work/DerivedData/Build/Products/Debug/KazumiMac.app"
     echo "Mac 应用与宿主测试目标编译完成，未启动测试宿主和界面自动化。"
 fi
@@ -57,3 +57,6 @@ done
 movie="$app/Contents/Resources/Dusk.mp4"
 cmp Kazumi/Resources/Dusk.mp4 "$movie"
 nice -n 15 xcrun swift Scripts/VerifyMacSample.swift "$movie"
+if [[ $# -eq 0 ]]; then
+    bash Scripts/CheckMacPlayback.sh
+fi

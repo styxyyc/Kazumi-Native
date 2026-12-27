@@ -270,7 +270,7 @@ struct PosterShelf: View {
                 .scrollTargetBehavior(.viewAligned)
                 .contentMargins(.horizontal, inset, for: .scrollContent)
                 #if os(macOS)
-                .macPaging(step: width + 13, inset: inset, label: title)
+                .macPaging(itemWidth: width, spacing: 13, inset: inset, label: title)
                 #endif
             }
         }
@@ -338,7 +338,7 @@ struct ContinueShelf: View {
                 .contentMargins(.horizontal, inset, for: .scrollContent)
                 .scrollTargetBehavior(.viewAligned).scrollIndicators(.hidden)
                 #if os(macOS)
-                .macPaging(step: wide ? 290 : 236, inset: inset, label: "继续观看")
+                .macPaging(itemWidth: wide ? 276 : 222, spacing: 14, inset: inset, label: "继续观看")
                 #endif
             }
         }

@@ -1,6 +1,6 @@
 # 非官方版本声明与许可
 
-**Kazumi Native 0.2.1 · 2026-12-27 · macOS**
+**Kazumi Native 0.2.2 · 2026-12-27 · macOS**
 
 这是由 Kazumi Native 贡献者独立维护的 Swift 原生实现。项目参考 [Predidit 及贡献者维护的 Kazumi](https://github.com/Predidit/Kazumi) 的功能设计、规则格式和交互流程。与 Kazumi 官方团队没有隶属关系，未获其背书。需要原版客户端请访问 [kazumi.app](https://kazumi.app/)。本项目的问题请在本仓库反馈，避免把本版本的行为归因于上游。
 
@@ -14,7 +14,7 @@
 | 图标与字体 | [上游美术说明](https://github.com/Predidit/Kazumi#美术资源)列明官方图标归 Yuquanaaa 所有，需单独获得授权。本项目使用自行设计的[分层图标](Kazumi/Kazumi.icon)及系统字体，不打包官方角色插画、图标或 Mi Sans 字体。 |
 | 演示及界面截图 | 《暮色湖畔》为本项目制作的静音演示片。播放截图使用同一原创样片，详见[素材归属和许可](THIRD_PARTY_LICENSES.md)。画面中出现的番剧海报、剧照、标志与条目资料等第三方内容，权利归各自权利人所有。 |
 
-本版本的[完整对应源码和构建脚本](https://github.com/styxyyc/Kazumi-Native/tree/macos-v0.2.1)与应用同时提供。
+Mac 版 0.2.2 的完整对应源码和构建脚本与应用一同提供。它改进了桌面片架翻页、快捷键和进度保存，加入可选的静音试播与断流换源。本版源码见 [macos-v0.2.2](https://github.com/styxyyc/Kazumi-Native/tree/macos-v0.2.2)。
 
 ## 软件许可和再分发
 

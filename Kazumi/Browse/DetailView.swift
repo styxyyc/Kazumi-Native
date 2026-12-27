@@ -6,7 +6,7 @@ struct DetailView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dynamicTypeSize) private var typeSize
     #if os(macOS)
-    @Environment(\.macContentSize) private var pane
+    @Environment(\.macBrowserLayout) private var layout
     #endif
     @State private var show: Show
     @State private var episodes: [Episode] = []
@@ -81,7 +81,11 @@ struct DetailView: View {
 
     var body: some View {
         GeometryReader { geo in
+            #if os(macOS)
+            let wide = MacBrowserLayout.wideDetail(width: geo.size.width, accessibility: typeSize.isAccessibilitySize)
+            #else
             let wide = geo.size.width > 760 && !typeSize.isAccessibilitySize
+            #endif
             let inset: CGFloat = wide ? 32 : 20
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 25) {
@@ -308,7 +312,7 @@ struct DetailView: View {
             #endif
         }
         #if os(macOS)
-        .frame(minHeight: min(wide ? 410 : 330, max(wide ? 332 : 244, pane.height * 0.48)))
+        .frame(minHeight: layout.detailHeight(wide: wide))
         #else
         .frame(minHeight: wide ? 390 : 415)
         #endif

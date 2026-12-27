@@ -93,7 +93,7 @@ struct LibraryView: View {
                             }
                         }.scrollIndicators(.hidden).contentMargins(.horizontal, inset, for: .scrollContent)
                         #if os(macOS)
-                        .macPaging(step: 218, inset: inset, label: "片单")
+                        .macPaging(itemWidth: 206, spacing: 12, inset: inset, label: "片单")
                         #endif
                     }
                 }

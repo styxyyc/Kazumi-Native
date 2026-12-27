@@ -164,7 +164,12 @@ final class AppModel {
     let ruleStore: RuleStore
     let ruleTransport: any RuleTransport
     @ObservationIgnored var resolveTrack: @MainActor (PlayTrack) async throws -> URL = { try await $0.resolve() }
+    #if os(macOS)
+    // Alternate, isolated libraries need no system download sessions.
+    var downloads: DownloadCenter { .shared }
+    #else
     let downloads = DownloadCenter.shared
+    #endif
     private(set) var sourceLookup: PlaybackLookup?
     var resolving: Bool { sourceLookup != nil }
     private enum PendingPlayback {
@@ -206,6 +211,9 @@ final class AppModel {
         persist()
     }
     func persist() {
+        #if os(macOS)
+        if storageProblem { unwritableChanges = true }
+        #endif
         guard !storageProblem else { notice = "媒体库读取异常，已暂停写入以保护原文件。"; return }
         revision += 1
         let value = library, number = revision
@@ -214,12 +222,19 @@ final class AppModel {
         }
     }
     #if os(macOS)
+    @ObservationIgnored private var unwritableChanges = false
+
     /// A desktop quit may arrive while the last periodic save is still queued.
     /// Wait for the actor and never replace an unreadable library with an empty one.
     func flushLibrary() async throws {
+        guard !unwritableChanges else { throw MediaError.message("无法读取原媒体库，已保留原文件。本次修改尚未保存。") }
         guard !storageProblem, revision > 0 else { return }
-        revision += 1
-        try await disk.save(library, revision: revision)
+        while true {
+            revision += 1
+            let number = revision
+            try await disk.save(library, revision: number)
+            if number == revision { return }
+        }
     }
     #endif
     /// Stage the new library on disk before displaying success. If a download completes concurrently,

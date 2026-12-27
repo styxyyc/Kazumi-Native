@@ -48,6 +48,9 @@ final class RemotePlayback {
     }
 
     func prepare(_ player: PlaybackSession) {
+        #if DEBUG && os(macOS)
+        guard !LocalFiles.verifyingPlayback else { return }
+        #endif
         artworkRequest?.cancel()
         artwork = nil
         showDetails = defaults.playbackEnabled("showPlaybackInfo")
@@ -64,6 +67,9 @@ final class RemotePlayback {
     }
 
     func bind(_ player: PlaybackSession) {
+        #if DEBUG && os(macOS)
+        guard !LocalFiles.verifyingPlayback else { return }
+        #endif
         let center = MPRemoteCommandCenter.shared()
         handle(center.playCommand) { [weak player] in player?.play(true) }
         handle(center.pauseCommand) { [weak player] in player?.play(false) }
@@ -106,6 +112,9 @@ final class RemotePlayback {
         title: String, chapter: String, time: Double, duration: Double, rate: Float, hasNext: Bool,
         hasPrevious: Bool
     ) {
+        #if DEBUG && os(macOS)
+        guard !LocalFiles.verifyingPlayback else { return }
+        #endif
         let center = MPRemoteCommandCenter.shared()
         center.nextTrackCommand.isEnabled = hasNext
         center.previousTrackCommand.isEnabled = hasPrevious
@@ -129,6 +138,9 @@ final class RemotePlayback {
         publish(info)
     }
     func unbind() {
+        #if DEBUG && os(macOS)
+        guard !LocalFiles.verifyingPlayback else { return }
+        #endif
         artworkRequest?.cancel()
         artworkRequest = nil
         artwork = nil
