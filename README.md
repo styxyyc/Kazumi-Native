@@ -2,8 +2,8 @@
   <img src="docs/screenshots/icon.png" width="86" alt="Kazumi 暖霞琥珀图标">
   <h1>Kazumi for Windows</h1>
   <p>在 Windows 上整理动画、匹配分集，接着上次的进度看。</p>
-  <p><strong>0.6.0 预览 · Windows 10 / 11 x64 · 简体中文</strong></p>
-  <p><a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v0.6.0/Kazumi-0.6.0-win-x64.zip"><strong>下载 Windows x64 便携 ZIP</strong></a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v0.6.0">校验值与版本说明</a></p>
+  <p><strong>0.6.1 预览 · Windows 10 / 11 x64 · 简体中文</strong></p>
+  <p><a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v0.6.1/Kazumi-0.6.1-win-x64.zip"><strong>下载 Windows x64 便携 ZIP</strong></a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v0.6.1">校验值与版本说明</a></p>
   <p><a href="https://github.com/styxyyc/Kazumi-Native/tree/main">iPhone 和 iPad</a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/tree/macos">Mac</a>　·　<a href="CHANGELOG.md">Windows 版本记录</a></p>
 </div>
 
@@ -14,12 +14,20 @@
 
 [首页与片库](docs/LIBRARY.md) · [播放指南](docs/PLAYER.md) · [画面增强、投屏与一起看](docs/ADVANCED.md) · [下载与同步](docs/SYNC.md) · [软件更新](docs/UPDATES.md) · [来源与隐私](docs/SOURCES.md) · [开发计划](docs/PLAN.md) · [76 项功能对照](docs/STATUS.md) · [验收记录](docs/VERIFICATION.md) · [许可](docs/NOTICE.md)
 
-## 0.6.0 新增内容
+## 0.6.1 新增内容
+
+- 离开首页去搜索，再点「首页」回到刚才看的作品。再次点「首页」回到片架顶部。媒体库、时间表和片单也会在当前窗口中分别记住浏览位置。
+- 首页片架可以按整张海报翻页。悬停或用键盘聚焦后，点击两侧箭头，也可按 PgUp / PgDn 翻页、Home / End 跳到首尾。缩窄窗口后，侧栏只显示图标，详情和播放控件根据可用宽度调整。
+- 线上视频卡住时，可以在原进度试播备用线路。确认有连续画面再切换。原线路恢复或手动操作会取消试播。[设置方法和限制](docs/PLAYER.md)。
+- 试播会增加流量，新安装默认关闭，升级沿用已有设置。可在[设置 → 视频源规则](docs/screenshots/windows-sourcePrefs.png)打开「比较候选线路及卡顿时尝试切换」。有记录时可在播放器「更多 → 查看试播结果」查看用时和估算带宽。
+- 修复 2× 画面增强偶尔长时间等待显示缓冲区、提前回到原画的问题。
+
+## 画面增强与共享播放
 
 - 播放器的「更多 → 画面与画质」可开启 [2× 画面增强](docs/screenshots/windows-enhanced.png)。限部分本机 SDR H.264 文件，最高约 720p、30 帧。处理速度不足会恢复原画。
 - 从「更多 → 共享与外部播放」打开 DLNA 投屏、Syncplay 一起看或交给本机 mpv。系统媒体键默认可用，显示片名与封面需主动开启。详见[支持范围和隐私](docs/ADVANCED.md)。
-- 新增[公开资料代理和图片加速](docs/screenshots/windows-network.png)、[缓存管理](docs/screenshots/windows-cache-populated.png)与[播放诊断](docs/screenshots/windows-diagnostic.png)。更新器可在下载中断后自动重连。
-- Windows 10 保留贴边直角侧栏。改进[窄窗首页](docs/screenshots/windows-minimum.png)的文字对比度，支持横向滚轮和触控板横滑。修正暂停后立即切换来源的进度偏差。
+- 设置中可以调整[公开资料代理和图片加速](docs/screenshots/windows-network.png)、[缓存管理](docs/screenshots/windows-cache-populated.png)与[播放诊断](docs/screenshots/windows-diagnostic.png)。更新器可在下载中断后自动重连。
+- Windows 10 的主窗和设置使用贴边直角侧栏。[窄窗首页](docs/screenshots/windows-minimum.png)缩小侧栏并加强封面文字的对比度。片架支持横向滚动。
 
 真实电视、跨设备房间、外部 mpv、Apple 设备与个人账号仍有待验证的场景。参阅[分项状态](docs/STATUS.md)和[测试记录](docs/VERIFICATION.md)。
 
@@ -77,4 +85,4 @@ dotnet run --project src/Kazumi -c Release
 ./verify.ps1 -Package
 ```
 
-窗口测试需要交互桌面，隔离数据位于 `.builds`。传 `-Online` 可附加公开资料回归。依赖已还原时可加 `-Offline` 跳过还原。只打包可运行 `./publish.ps1`。发布目录、便携 ZIP 和 SHA-256 文件生成在 `out`，不进入 Git。
+窗口测试需要交互桌面，隔离数据位于 `.builds`。传 `-Online` 可附加公开资料回归，`-Recovery` 在本机生成双线路 HLS 并模拟播放中断。可合用 `./verify.ps1 -Online -Recovery -Package` 执行完整检查。依赖已还原时可加 `-Offline` 跳过还原。只打包可运行 `./publish.ps1`。发布目录、便携 ZIP 和 SHA-256 文件生成在 `out`，不进入 Git。

@@ -25,6 +25,7 @@ public partial class PlayerWindow
     private void AddMediaOptions()
     {
         if (entry.Show.Id != 0) Option("切换来源与线路…", false, ShowSources);
+        if (sources.Trials.Count > 0) Option("查看试播结果…", false, ShowTrials);
         Option("弹幕…", false, DanmakuMenu);
         Option($"画面与画质    {VideoSize()}", false, ImageMenu);
         Option(SyncplayActive ? "一起看 · 已连接" : "共享与外部播放…", SyncplayActive, ShareMenu);
@@ -92,8 +93,35 @@ public partial class PlayerWindow
             });
     });
 
+    private void ShowTrials() => MediaMenu("本集试播结果", () =>
+    {
+        foreach (var trial in sources.Trials.AsEnumerable().Reverse())
+        {
+            Heading(trial.Name);
+            string text = trial.Result;
+            if (trial.Sample is { } stats)
+            {
+                text += $"  ·  {stats.FirstFrameSeconds:0.00} 秒";
+                if (stats.HasSample) text += $"  ·  {stats.DownloadBps / 1000000:0.0} Mbps";
+            }
+            Options.Children.Add(new TextBlock
+            {
+                Text = text, Foreground = System.Windows.Media.Brushes.White, TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(10,0,10,6), FontSize = 12
+            });
+        }
+        Options.Children.Add(new TextBlock
+        {
+            Text = "按出画耗时和试播期间的估算带宽比较。实际播放速度会随网络变化。",
+            Foreground = System.Windows.Media.Brushes.LightGray, TextWrapping = TextWrapping.Wrap, FontSize = 12,
+            Margin = new Thickness(10,10,10,8)
+        });
+        Option("返回播放", false, () => { });
+    });
+
     private void ShowSources()
     {
+        CancelRecovery();
         if (openMenu == SourceButton) { HideMenu(); return; }
         if (!ToggleMenu(SourceButton)) return;
         Heading($"第 {episode.Number} 集 · 保留当前进度");
@@ -167,12 +195,14 @@ public partial class PlayerWindow
         }
         bufferingStatus = true;
         Toast.Visibility = Visibility.Collapsed;
-        Message.Text = $"正在缓冲 · {elapsed / 1000} 秒";
+        Message.Text = IsRecovering ? $"正在 {Format(position)} 试播备用源，原线路恢复后会取消"
+            : $"正在缓冲 · {elapsed / 1000} 秒";
         Status.Visibility = WaitLonger.Visibility = Visibility.Visible;
     }
 
     private void WaitClick(object sender, RoutedEventArgs e)
     {
+        CancelRecovery();
         waitBegan = Now;
         waitDeadline = extendUntil = Now + 30000;
         WaitLonger.Visibility = Visibility.Collapsed;

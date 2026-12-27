@@ -21,6 +21,7 @@ public partial class PlayerWindow : Window
     private Episode episode;
     private LibVLC? engine;
     private MediaPlayer? player;
+    internal MediaPlayer? CurrentPlayer => player;
     private Media? activeMedia;
     private SourcePlayback sources;
     private CandidateRun? run;
@@ -70,15 +71,16 @@ public partial class PlayerWindow : Window
 
     private void PlayEpisode(Episode target, PlaySource? preferred = null, ScalePlan? enhancement = null)
     {
+        CancelRecovery();
+        blockedRoutes.Clear();
+        recoveryAfter = 0;
         nextEnhancement = enhancement != null && chosen != null ? (enhancement, chosen.Playable) : null;
         openSharingOnReady = false;
         bool same = target == episode && (retryPlayback || preferred != null && (ready && !stopped || switching));
         retryPlayback = false;
         // A switch often follows Pause before the next UI tick. Snapshot the decoder's
         // final position, except while a seek is still reporting the old frame.
-        if (same && ready && !dragging && player is { Time: var actual } && actual >= 0 &&
-            (Now >= seekUntil || Math.Abs(actual - position) < 1200))
-            position = actual;
+        CaptureNativePosition();
         long point = same && ready ? position : resumeAt;
         long previous = same && ready ? duration : resumeDuration;
         pauseAfterSwitch = same && (pauseAfterSwitch || pausedIntent || player?.State == VLCState.Paused);
@@ -163,6 +165,11 @@ public partial class PlayerWindow : Window
             if (library.MaxStreamHeight > 0) activeMedia.AddOption($":adaptive-maxheight={library.MaxStreamHeight}");
             PrepareSubtitles(activeMedia, target);
             ConnectVideo(player, activeMedia, choice);
+            if (choice.Source.Online && player.Hwnd != 0)
+            {
+                onlineSlot = NativeVideoSlot.Create(player.Hwnd, player);
+                onlineSlot?.Fit(true);
+            }
             player.Volume = pauseAfterSwitch ? 0 : library.Volume;
             if (!player.Play(activeMedia)) Failed();
         }
@@ -187,17 +194,8 @@ public partial class PlayerWindow : Window
             Failed();
             return;
         }
-        if (ready && chosen?.Source.Online == true && !dragging && Now >= seekUntil)
-        {
-            if (state == VLCState.Paused || player.Time != position) lastAdvance = Now;
-            bool buffering = state == VLCState.Buffering || (state == VLCState.Playing && Now - lastAdvance > 900);
-            if (stalls.Observe(buffering, Now) && Now >= extendUntil && !triedAgain && (episode.Sources.Count > 1 || chosen?.Source.Rule != null) && library.ProbeSources)
-            {
-                Failed("网络长时间缓冲，正在尝试其他来源。");
-                return;
-            }
-            Buffering(stalls.Waiting(Now));
-        }
+        onlineSlot?.Fit();
+        if (ready && chosen?.Source.Online == true) CheckOnlineRecovery(state);
         if (state == VLCState.Ended)
         {
             if (!ready) { Failed(); return; }
@@ -255,6 +253,7 @@ public partial class PlayerWindow : Window
         ApplyTrackPreferences();
         var playbackState = player.State;
         bool playing = playbackState == VLCState.Playing;
+        if (playbackState == VLCState.Paused && !pausedIntent) SaveProgress(capture: true);
         if (playbackState is VLCState.Playing or VLCState.Paused) pausedIntent = !playing;
         SetPlaying(playing);
         Timeline.IsEnabled = player.IsSeekable && duration > 0;
@@ -274,16 +273,29 @@ public partial class PlayerWindow : Window
         else if (!playing) Reveal();
     }
 
-    private void SaveProgress(bool ended = false)
+    private void CaptureNativePosition()
     {
-        if (stopped || (!ready && !ended) || entry.Show.Id == 0) return;
+        if (!ready || dragging || stopped || AwayFromPlayer || player == null || player.State is not (VLCState.Playing or VLCState.Paused)) return;
+        long current = player.Time;
+        if (current >= 0 && Now >= seekUntil) position = current;
+    }
+
+    private bool SaveProgress(bool ended = false, bool capture = false)
+    {
+        if (stopped || (!ready && !ended) || entry.Show.Id == 0) return false;
         lastSave = Now;
+        if (capture && !ended) CaptureNativePosition();
+        if (!ended && position < 250) return false;
+        var previous = episode.Updated;
         entry.Record(episode, position, duration, ended);
+        if (previous == episode.Updated) return false;
         save();
+        return true;
     }
 
     private void Failed(string? message = null)
     {
+        CancelRecovery();
         if (RestoreOriginal("增强播放失败，正在恢复原画")) return;
         var hadPlayback = ready;
         if (!ready && switching) retryPlayback = true;
@@ -326,13 +338,25 @@ public partial class PlayerWindow : Window
 
     private void ReleasePlayer()
     {
+        CancelRecovery();
         LeaveSyncplay();
         CloseRenderer();
         CloseExternal();
         if (player == null) return;
-        player.Stop();
-        Video.MediaPlayer = null;
-        player.Dispose();
+        if (onlineSlot != null && activeMedia != null && engine != null)
+        {
+            Video.MediaPlayer = null;
+            RetireSlot(onlineSlot, engine, player, activeMedia);
+            onlineSlot = null;
+            activeMedia = null;
+            engine = null;
+        }
+        else
+        {
+            player.Stop();
+            Video.MediaPlayer = null;
+            player.Dispose();
+        }
         ReleaseEnhancedVideo();
         player = null;
         activeMedia?.Dispose();
@@ -352,9 +376,8 @@ public partial class PlayerWindow : Window
     {
         base.OnClosing(e);
         if (e.Cancel) return;
-        SaveProgress();
-        // Volume is a global setting, even for the bundled sample.
-        if (entry.Show.Id == 0 || !ready || stopped) save();
+        // Persist changed volume and timing settings even when the playhead has not moved.
+        if (!SaveProgress(capture: true)) save();
         if (CanLeave?.Invoke(this) == false) { e.Cancel = true; ManualRequest = null; return; }
         closing = true;
         StopSystemMedia();
@@ -386,6 +409,7 @@ public partial class PlayerWindow : Window
     private void Seek(long target)
     {
         if (!ready || stopped || player?.IsSeekable != true) return;
+        CancelRecovery();
         position = Math.Clamp(target, 0, duration > 0 ? duration : long.MaxValue);
         player.Time = position;
         TransportSeek(position);
@@ -400,6 +424,7 @@ public partial class PlayerWindow : Window
     {
         if (!Timeline.IsEnabled) return;
         e.Handled = true;
+        CancelRecovery();
         dragging = Timeline.CaptureMouse();
         if (dragging) Scrub(e);
     }
@@ -434,7 +459,10 @@ public partial class PlayerWindow : Window
         if (!ready || player == null) return;
         if (player.CanPause)
         {
-            player.SetPause(pausedIntent = player.IsPlaying);
+            CancelRecovery();
+            bool pause = player.IsPlaying || player.State == VLCState.Buffering && !pausedIntent;
+            player.SetPause(pausedIntent = pause);
+            if (pause) SaveProgress(capture: true);
             SyncplayChanged(false);
         }
         else Notify("此来源不支持暂停");

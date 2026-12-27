@@ -1,5 +1,17 @@
 # Windows 构建与验收记录
 
+## 0.6.1
+
+2026-12-27，Windows 10 x64，150% 缩放。主窗口和设置的侧栏与窗口边缘贴合，选中项保留小圆角。浅色、深色与 760 × 520 窄窗截图来自实际 WPF 窗口。对照 [Mac 0.2.2](https://github.com/styxyyc/Kazumi-Native/blob/89caa901c2b876e3f76fd20ceb3d924209bebebe/CHANGELOG.md) 和 [iOS / iPadOS 0.2.2](https://github.com/styxyyc/Kazumi-Native/blob/68e858d62e478cbcd3a22b2b20c5e82229b90bf0/CHANGELOG.md) 的交互变更。
+
+- 片架覆盖 240 组卡宽、数量和视口组合。WPF 窗口使用自动化按钮及 PgUp、PgDn、Home、End，记录到 853.33 → 1706.67 → 2488 → 1706.67 的滚动偏移。检查窄窗换栏、选集布局、音量滑块和控件间距。未用实体精密触控板或讲述人验收。
+- 隔离媒体库包含 167 个合成条目。验证筛选分页、搜索、片架与同名侧栏入口独立、片单改名与删除、私有条目 ID 复用及备份合并。在线窗口检查从搜索返回首页详情、重选首页回到片架。
+- 运行 `./verify.ps1 -Recovery` 时，只为断流测试在本机回环临时提供两条 HLS。使用 LibVLC 将自带静音片重封装为分段视频，阻塞主线路第四段。测试接管、原线路恢复、暂停、继续等待、关闭和跳转，核对视频子窗口、实际进度与落盘记录。没有放宽成品的公网地址校验。
+- 曾复现备用线路已出画但播放器报时从 4.86 秒跳到 5.86 秒，跨过判断区间。减少重复定位后，核对时长、缓存、连续画面和时间推进，同时容许分段报时。覆盖 1,000 种整秒报时起点。10 次额外接管实测中，主线路停在 5042 毫秒，试播通过时备用线路报时为 5027 至 5526 毫秒，窗口心跳最大间隔 96 毫秒。该测试不涵盖真实公网、声音衔接或不同剪辑版本。
+- 本地换源核对暂停时立即记住进度、重复保存不刷新同步时间，试播菜单用合成地址验证隐藏查询参数。切换 2× 增强时复现了画面写入等待超过 600 毫秒的情况。改用 [WPF 限时锁定](https://learn.microsoft.com/en-us/dotnet/api/system.windows.media.imaging.writeablebitmap.trylock?view=windowsdesktop-10.0) 和[单窗口渲染模式](https://learn.microsoft.com/en-us/dotnet/api/system.windows.interop.hwndtarget.rendermode?view=windowsdesktop-10.0)，仅增强时为覆盖层启用软件渲染。检查 2560 × 1440 位图、连续输出、恢复原画与进入迷你窗口后的渲染模式。用 `dotnet run --project tests/Kazumi.Smoke -c Release -- --player` 单独复测 5 轮通过，自带 24 帧样片在 1.25 倍速时的短测约为 26.5 至 31.8 帧/秒。不同配置和负载下的持续帧率仍需单独验证。
+- 已从 GitHub 使用 Windows 更新器取回 0.6.0，核对 SHA-256、清单并实际解压。0.6.1 可用 `./verify.ps1 -Online -Recovery -Package` 复查构建、窗口、播放器、公开资料、更新接口和便携包的升级回退流程。
+- 本版沿用[功能表](STATUS.md)中的待联调范围。Windows 11、真实 Apple 设备、个人账号、实体电视及 NAS 尚未实测。
+
 ## 0.6.0
 
 2026-12-27，Windows 10 x64。Release 构建无警告、无错误。核心、离线桌面、在线公开资料及 GitHub 检查通过。测试数据隔离，不需要登录用户账号。

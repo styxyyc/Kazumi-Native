@@ -92,14 +92,14 @@ public partial class MainWindow
             Navigation.Children.Add(header.Gap(7, shortWindow ? 10 : 17, 4, 3));
             foreach (var group in library.Groups.Take(60))
             {
-                var link = Item("list",group,() => OpenGroup(group),place == Place.Group && currentGroup == group,Pale);
+                var link = Item("list",group,() => OpenGroup(group),section.Group == group,Pale);
                 link.ToolTip = group;
                 link.PreviewMouseRightButtonUp += (_, e) => { e.Handled = true; GroupNameSheet(group); };
                 Navigation.Children.Add(link);
             }
             if (library.Groups.Count > 60) Navigation.Children.Add(Item("more","更多片单",ManageGroups,false,Muted));
         }
-        else Navigation.Children.Add(Item("list", "管理片单", ManageGroups, place == Place.Group, Pale));
+        else Navigation.Children.Add(Item("list", "管理片单", ManageGroups, section.Group != null, Pale));
         if (activePlayer != null) Utilities.Children.Add(Item("play","正在播放",RevealPlayer,true,Amber));
         Utilities.Children.Add(Line().Gap(4,0,4,8));
         var bottom = new DockPanel();
@@ -114,7 +114,7 @@ public partial class MainWindow
 
         void Navigate(Place placeToOpen)
         {
-            var active = place switch { Place.Popular or Place.Highlights => Place.Home, Place.Following => Place.Library, _ => place };
+            var active = section.Root;
             var item = Menu[(int)placeToOpen];
             Navigation.Children.Add(Item(item.Icon, item.Label, () => Go(placeToOpen), active == placeToOpen, Pale));
         }
@@ -141,11 +141,11 @@ public partial class MainWindow
     {
         ToolsLeft.Children.Clear();
         ToolsRight.Children.Clear();
-        if (details != null || previous != null)
+        if (parents.Count > 0)
             ToolsLeft.Children.Add(Circle("back","返回",Back));
         if (details == null)
         {
-            var title = Text(PageTitle(),16,Pale,true).Gap(previous == null ? 1 : 10);
+            var title = Text(PageTitle(),16,Pale,true).Gap(parents.Count == 0 ? 1 : 10);
             title.MaxWidth = Math.Max(86, Interior - 425);
             title.ToolTip = title.Text;
             ToolsLeft.Children.Add(title);

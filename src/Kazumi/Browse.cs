@@ -55,8 +55,26 @@ public partial class MainWindow
 
     private void Open(Entry entry)
     {
-        if (details == null) offsets[place] = Scroll.VerticalOffset;
+        if (entry.Private && !library.Entries.Contains(entry))
+        {
+            var current = entry.PortableId is < 0
+                ? library.Entries.FirstOrDefault(e => e.Private && e.PortableId == entry.PortableId) : null;
+            if (current == null) { Refresh(); return; }
+            entry = current;
+        }
+        if (!entry.Private && entry.LibraryId > 0)
+            entry = library.Entries.FirstOrDefault(e => e.LibraryId == entry.LibraryId) ?? entry;
+        if (details == entry || details is { Private: false } open && open.LibraryId == entry.LibraryId ||
+            details is { Private: true } prior && entry.Private && entry.PortableId is < 0 && prior.PortableId == entry.PortableId)
+        {
+            Refresh();
+            return;
+        }
+        bool fromList = details == null && Listed(entry, place);
+        parents.Add(CaptureVisit());
         details = entry;
+        openedFromList = fromList;
+        wasStored = library.Entries.Contains(entry);
         Render();
         Enrich(entry);
     }

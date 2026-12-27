@@ -7,7 +7,7 @@ namespace Kazumi;
 
 public partial class MainWindow
 {
-    private string? currentGroup;
+    private string? currentGroup => section.Group;
     private string fullShelfTitle = "";
     private List<Show> fullShelf = [];
 
@@ -22,11 +22,7 @@ public partial class MainWindow
     private void OpenGroup(string name)
     {
         if (!library.Groups.Contains(name)) { ManageGroups(); return; }
-        currentGroup = name;
-        libraryQuery = "";
-        filterStatus = WatchStatus.None;
-        offsets.Remove(Place.Group);
-        Go(Place.Group);
+        SelectSection(new(Place.Group, name));
     }
 
     private void GroupNameSheet(string? oldName = null, Entry? member = null)
@@ -48,7 +44,9 @@ public partial class MainWindow
                 if (oldName != null)
                 {
                     library.ChangeGroup(oldName, value);
-                    if (currentGroup == oldName) currentGroup = value;
+                    if (parked.Remove(new(Place.Group, oldName), out var path)) parked[new(Place.Group, value)] = path;
+                    if (currentGroup == oldName) section = new(Place.Group, value);
+                    if (libraryFilters.Group == oldName) libraryFilters = libraryFilters with { Group = value };
                 }
                 else
                 {
@@ -71,11 +69,9 @@ public partial class MainWindow
         if (!library.Groups.Contains(name)) return;
         library.ChangeGroup(name, null);
         Save();
-        if (currentGroup == name)
-        {
-            currentGroup = null;
-            if (place == Place.Group) { Go(Place.Library); return; }
-        }
+        parked.Remove(new(Place.Group, name));
+        if (libraryFilters.Group == name) libraryFilters = libraryFilters with { Group = null };
+        if (section.Group == name) { Go(Place.Library); return; }
         BuildRail();
         Refresh();
     });

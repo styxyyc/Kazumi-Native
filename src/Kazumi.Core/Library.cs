@@ -150,12 +150,17 @@ public sealed partial class Entry(Show show)
     public void Record(Episode episode, long position, long duration, bool ended)
     {
         if (position < 0 || !Items.Contains(episode)) return;
+        long length = Math.Max(0, duration);
+        long point = length > 0 ? Math.Min(position, length) : position;
+        bool finished = ended || length >= 10000 && point >= length - Math.Min(60000, length * .04);
+        if (episode.Updated != null && episode.Duration == length && episode.Position == point && episode.Finished == finished)
+            return;
         LastNumber = episode.Number;
         Watched = episode.Updated = Modified = DateTimeOffset.UtcNow;
         if (Status == WatchStatus.Wish && (position > 0 || ended)) Status = WatchStatus.Watching;
-        episode.Duration = Math.Max(0, duration);
-        episode.Position = duration > 0 ? Math.Min(position, duration) : position;
-        episode.Finished = ended || (duration >= 10000 && episode.Position >= duration - Math.Min(60000, duration * .04));
+        episode.Duration = length;
+        episode.Position = point;
+        episode.Finished = finished;
     }
 
     public void ClearHistory()
@@ -188,7 +193,7 @@ public sealed partial class Library
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Rule { get; set; }
     public RuleBook Rules { get; set; } = new();
     public bool AutoMatch { get; set; } = true;
-    public bool ProbeSources { get; set; } = true;
+    public bool ProbeSources { get; set; }
     public string? LastGoodRule { get; set; }
     [JsonIgnore] public IEnumerable<Entry> History =>
         Entries.Where(e => e.Watched.HasValue).OrderByDescending(e => e.Watched);

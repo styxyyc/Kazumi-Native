@@ -1,4 +1,4 @@
-param([switch]$Offline, [switch]$Online, [switch]$Package)
+param([switch]$Offline, [switch]$Online, [switch]$Recovery, [switch]$Package)
 $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
 try {
@@ -10,6 +10,10 @@ try {
     if ($LASTEXITCODE) { throw 'Core tests failed' }
     dotnet run --project tests/Kazumi.Smoke --no-build -c Release
     if ($LASTEXITCODE) { throw 'Desktop verification failed' }
+    if ($Recovery) {
+        dotnet run --project tests/Kazumi.Smoke --no-build -c Release -- --recovery
+        if ($LASTEXITCODE) { throw 'HLS stall recovery verification failed' }
+    }
     if ($Online) {
         dotnet run --project tests/Kazumi.Smoke --no-build -c Release -- --online
         if ($LASTEXITCODE) { throw 'Online catalogue verification failed' }

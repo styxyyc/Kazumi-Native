@@ -8,9 +8,17 @@ namespace Kazumi;
 internal sealed record StreamChoice(PlaySource Source, string Playable, List<Episode>? Pending = null);
 
 // The player owns a single enumerator per requested episode. Nothing is committed until the first picture.
-internal sealed class SourcePlayback(Library library, Entry entry, string root)
+internal class SourcePlayback(Library library, Entry entry, string root)
 {
     public readonly List<RuleHit> Suggestions = [];
+    internal readonly List<TrialReport> Trials = [];
+    internal sealed record TrialReport(string Name, SourcePerformance? Sample, string Result);
+
+    internal void AddTrial(PlaySource source, SourcePerformance? sample, string result)
+    {
+        if (Trials.Count >= 12) Trials.RemoveAt(0);
+        Trials.Add(new(source.Description, sample, result));
+    }
     public bool Automatic => !entry.Private && entry.Show.Id > 0 && library.AutoMatch;
     private readonly Dictionary<PlaySource, PlaySource> justConfirmed = [];
 
@@ -20,9 +28,11 @@ internal sealed class SourcePlayback(Library library, Entry entry, string root)
     }
 
     public async IAsyncEnumerable<StreamChoice> Options(Episode ep, double speed, Action<string> status, PlaySource? preferred,
-        [EnumeratorCancellation] CancellationToken ct)
+        [EnumeratorCancellation] CancellationToken ct, IReadOnlyList<PlaySource>? excluded = null)
     {
-        Suggestions.Clear();
+        bool recovery = excluded != null;
+        bool Skip(PlaySource source) => excluded?.Any(e => RecoveryGate.SameRoute(e, source)) == true;
+        if (!recovery) { Suggestions.Clear(); Trials.Clear(); }
         var clients = SourceDiscovery.Enabled(library, true).ToList();
         var used = new HashSet<string>();
         var alternate = new List<PlaySource>();
@@ -43,7 +53,7 @@ internal sealed class SourcePlayback(Library library, Entry entry, string root)
                 used.Add(rule.Name);
                 var client = clients.FirstOrDefault(c => c.Name == rule.Name && c.Host == rule.Host);
                 if (client == null) continue;
-                if (!justConfirmed.ContainsKey(saved))
+                if (recovery || !justConfirmed.ContainsKey(saved))
                 {
                     status($"正在核对 {rule.Name} · {rule.Line}");
                     try
@@ -61,7 +71,7 @@ internal sealed class SourcePlayback(Library library, Entry entry, string root)
                     catch (Exception e) when (SourceDiscovery.Recoverable(e)) { continue; }
                 }
             }
-            if (source == null || !seen.Add(source.Address)) continue;
+            if (source == null || Skip(source) || !seen.Add(source.Address)) continue;
             string? address = await Address(source, ct);
             ct.ThrowIfCancellationRequested();
             if (address != null) yield return new(source, address);
@@ -70,7 +80,7 @@ internal sealed class SourcePlayback(Library library, Entry entry, string root)
         foreach (var backup in alternate)
         {
             ct.ThrowIfCancellationRequested();
-            if (!seen.Add(backup.Address)) continue;
+            if (Skip(backup) || !seen.Add(backup.Address)) continue;
             status($"正在尝试 {backup.Description}");
             var address = await Address(backup, ct);
             ct.ThrowIfCancellationRequested();
@@ -80,11 +90,11 @@ internal sealed class SourcePlayback(Library library, Entry entry, string root)
         status($"正在匹配第 {ep.Number} 集 · 仅查询已启用的来源");
         var remaining = clients.Where(c => !used.Contains(c.Name));
         await foreach (var batch in SourceDiscovery.MatchAsync(entry.Show, ep.Number, remaining,
-            hit => { if (Suggestions.Count < 8) Suggestions.Add(hit); }, ct))
+            hit => { if (!recovery && Suggestions.Count < 8) Suggestions.Add(hit); }, ct))
         {
             var candidates = batch.Select(line => line.Episodes()).Select(group =>
                 (group, source: group.Single(e => e.Number == ep.Number).Primary!))
-                .Where(x => seen.Add(x.source.Address));
+                .Where(x => !Skip(x.source) && seen.Add(x.source.Address));
             foreach (var chunk in candidates.Chunk(3))
             {
                 ct.ThrowIfCancellationRequested();
@@ -95,10 +105,11 @@ internal sealed class SourcePlayback(Library library, Entry entry, string root)
                     return media == null ? null : new StreamChoice(x.source, media, x.group);
                 }));
                 var choices = results.OfType<StreamChoice>().ToList();
-                if (choices.Count > 1 && library.ProbeSources)
+                if (!recovery && choices.Count > 1 && library.ProbeSources)
                 {
                     status("正在比较首帧和传输速度");
-                    choices = await StreamProbe.OrderAsync(choices, speed, ct);
+                    choices = await StreamProbe.OrderAsync(choices, speed, ct, (option, sample) =>
+                        AddTrial(option.Source, sample, sample == null ? "未能出画" : sample.Shortfall(speed) ? "带宽可能不足" : "已出画"));
                 }
                 foreach (var item in choices)
                 {
@@ -109,7 +120,7 @@ internal sealed class SourcePlayback(Library library, Entry entry, string root)
         }
     }
 
-    private async Task<string?> Address(PlaySource source, CancellationToken ct)
+    internal virtual async Task<string?> Address(PlaySource source, CancellationToken ct)
     {
         if (source.Rule == null) return source.Address;
         try
@@ -137,13 +148,15 @@ internal sealed class SourcePlayback(Library library, Entry entry, string root)
 
 internal static class StreamProbe
 {
-    public static async Task<List<StreamChoice>> OrderAsync(List<StreamChoice> candidates, double speed, CancellationToken ct)
+    public static async Task<List<StreamChoice>> OrderAsync(List<StreamChoice> candidates, double speed, CancellationToken ct,
+        Action<StreamChoice, SourcePerformance?>? report = null)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(6));
         var samples = await Task.WhenAll(candidates.Select(async item => (item, score:
             await Task.Run(() => Measure(item.Playable, timeout.Token), CancellationToken.None))));
         ct.ThrowIfCancellationRequested();
+        foreach (var (item, score) in samples) report?.Invoke(item, score);
         return samples.OrderBy(x => x.score == null)
             .ThenBy(x => x.score?.Shortfall(speed)).ThenBy(x => x.score?.Cost(speed)).Select(x => x.item).ToList();
     }

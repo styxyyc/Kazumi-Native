@@ -18,21 +18,31 @@ public partial class PlayerWindow
 
     private void PrepareSubtitles(Media media, Episode target)
     {
-        appliedAudio = appliedCaptions = startedTracks = false;
+        ResetTrackSelection(target, AttachSavedSubtitle(media, target));
+    }
+
+    private void ResetTrackSelection(Episode target, bool stored)
+    {
+        appliedAudio = startedTracks = false;
+        appliedCaptions = stored;
         checkTracks = finishTracks = 0;
-        pendingSibling = target.Subtitle;
-        if (!library.RestoreSubtitles || target.ManualSubtitle == null) return;
+        pendingSibling = stored ? null : target.Subtitle;
+    }
+
+    private bool AttachSavedSubtitle(Media media, Episode target)
+    {
+        if (!library.RestoreSubtitles || target.ManualSubtitle == null) return false;
         try
         {
             if (SubtitleFiles.Resolve(target.ManualSubtitle) is { } stored &&
                 media.AddSlave(MediaSlaveType.Subtitle, 4, new Uri(stored)))
             {
-                appliedCaptions = true;
-                pendingSibling = null;
+                return true;
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or VLCException)
         { /* If the saved copy disappeared, the original sibling file is still available. */ }
+        return false;
     }
 
     // Called from the UI timer after the new media is playable. Tracks may arrive after the first frame.

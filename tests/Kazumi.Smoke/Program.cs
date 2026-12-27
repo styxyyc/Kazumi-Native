@@ -13,6 +13,7 @@ internal static class Program
     [STAThread]
     static int Main(string[] args)
     {
+        if (args.Contains("--recovery")) return HlsRecoverySmoke.Run();
         bool live = args.Contains("--online");
         string output = Path.GetFullPath(".builds/screens");
         string root = Path.GetFullPath(live ? ".builds/live" : ".builds/offline");
@@ -36,6 +37,12 @@ internal static class Program
             try
             {
                 if (app.Windows.Count != 1 || app.MainWindow != w) throw new Exception("Unexpected window outside isolated smoke");
+                if (args.Contains("--player"))
+                {
+                    await PlayerSmoke.Run(w, root, sample);
+                    status = 0;
+                    return;
+                }
                 if (live)
                 {
                     for (int i = 0; i < 50 && Find("人气番剧") == null; i++) await Task.Delay(300);
@@ -118,6 +125,12 @@ internal static class Program
                     if (store.Load().History.Any()) throw new Exception("Episode unmark");
                     Click("返回");
                     Click("首页");
+                    if (Find("返回") == null || Find("查看详情") != null)
+                        throw new Exception("Home did not restore the previous detail");
+                    Click("首页");
+                    if (Find("查看详情") == null || Find("返回") != null)
+                        throw new Exception("Reselecting Home did not return to its root");
+                    Console.WriteLine("Restored Home details after Search and returned to the shelf on reselect.");
                     w.Width = 1600; w.Height = 940;
                     await Shot("wide",3700);
                     w.Width = 860; w.Height = 630;
@@ -212,6 +225,8 @@ internal static class Program
                     Click("关于 Kazumi");
                     await Shot("about", 150);
                     Click("视频源规则");
+                    await Shot("sourcePrefs", 180);
+                    if (store.Load().ProbeSources) throw new Exception("Trial must default to off for a fresh library");
                     Click("管理规则");
                     scope = w;
                     await Shot("rules",250);

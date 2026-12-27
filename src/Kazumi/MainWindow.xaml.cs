@@ -26,9 +26,7 @@ public partial class MainWindow : Window
     private readonly Entry demo;
     private readonly DispatcherTimer toastTimer = new() { Interval = TimeSpan.FromSeconds(3.5) };
     private readonly DispatcherTimer reflow = new() { Interval = TimeSpan.FromMilliseconds(130) };
-    private readonly Dictionary<Place, double> offsets = [];
     private Place place;
-    private Place? previous;
     private Entry? details;
     private bool narrow, shortWindow, folded, busy, ready;
     private double Inset => Main.ActualWidth < 690 ? 18 : 28;
@@ -56,6 +54,10 @@ public partial class MainWindow : Window
         SetAppearance(library.Theme, library.Accent);
         InitializeComponent();
         AttachHorizontalWheel();
+        Scroll.PreviewMouseWheel += (_, _) => ForgetPendingScroll();
+        Scroll.PreviewMouseDown += (_, _) => ForgetPendingScroll();
+        Scroll.PreviewTouchDown += (_, _) => ForgetPendingScroll();
+        Scroll.PreviewKeyDown += (_, _) => ForgetPendingScroll();
         SystemEvents.UserPreferenceChanged += ThemeChanged;
         Icon = new System.Windows.Media.Imaging.BitmapImage(new Uri(Asset("AppIcon.png")));
         Mark.Source = Icon;
@@ -122,29 +124,20 @@ public partial class MainWindow : Window
     private void Go(Place to, bool nested = false)
     {
         if (to == Place.Settings) { OpenPreferences(); return; }
-        if (Shade.IsVisible) Dismiss();
-        if (details == null) offsets[place] = to == place ? 0 : Scroll.VerticalOffset;
-        previous = nested ? place : null;
-        details = null;
-        if (place != to) { libraryQuery = ""; filterStatus = WatchStatus.None; }
-        place = to;
-        BuildRail();
-        Render(offsets.GetValueOrDefault(place));
+        if (nested) OpenShelf(to);
+        else SelectSection(new(to));
     }
 
     private void Back()
     {
-        if (Shade.IsVisible) Dismiss();
-        else if (details != null)
+        if (Shade.IsVisible) { Dismiss(); return; }
+        if (parents.Count > 0)
         {
-            details = null;
-            Render(offsets.GetValueOrDefault(place));
+            if (details == null && section.Root == Place.Home) offsets[place] = CaptureVisit();
+            RestoreParent();
         }
-        else if (previous is { } p) Go(p);
-        else if (place != Place.Home) Go(Place.Home);
+        else if (section.Root != Place.Home) Go(Place.Home);
     }
-
-    private void Refresh() => Render(Scroll.VerticalOffset);
 
     private void Render(double offset = 0)
     {
@@ -164,8 +157,7 @@ public partial class MainWindow : Window
             case Place.Settings: OpenPreferences(); break;
             default: CollectionPage(); break;
         }
-        Scroll.ScrollToVerticalOffset(offset);
-        UpdateBar(offset);
+        PositionPage(offset);
     }
 
     private void OnKey(object sender, KeyEventArgs e)
@@ -207,7 +199,14 @@ public partial class MainWindow : Window
         else if (e.LeftButton == MouseButtonState.Pressed) DragMove();
     }
     private void ToggleWindow() => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
-    private void Scrolled(object sender, ScrollChangedEventArgs e) => UpdateBar(Scroll.VerticalOffset);
+    private void Scrolled(object sender, ScrollChangedEventArgs e)
+    {
+        if (e.OriginalSource != Scroll) return;
+        UpdateBar(Scroll.VerticalOffset);
+        if (restoringOffset is not { } offset || e.ExtentHeightChange <= 0) return;
+        Scroll.ScrollToVerticalOffset(offset);
+        if (Scroll.ScrollableHeight + .5 >= offset) restoringOffset = null;
+    }
     private void UpdateBar(double offset)
     {
         Bar.Background = details != null && offset < 15 ? Brushes.Transparent : Ink(Base);

@@ -1,4 +1,4 @@
-# Windows 0.6.0 功能对照
+# Windows 0.6.1 功能对照
 
 Windows 0.1.0 的[原始统计](Windows-Gaps.md)将 iOS、iPadOS 和 macOS 当时具备的操作合并为 76 项。以下保留原编号，以方便逐条回查。同一行可能包含多个子功能。按这一口径，**54 项可用，13 项有限支持，9 项待实机联调**。
 
@@ -9,6 +9,8 @@ Windows 0.1.0 的[原始统计](Windows-Gaps.md)将 iOS、iPadOS 和 macOS 当�
 | 待联调 | 代码及测试路径已有，仍需真实服务、账号、硬件或跨端操作确认。 |
 
 优先复核备份往返、WebDAV 冲突和账号写入。再用真实电视、外部播放器及第二台设备核对共享播放。Windows 11、触控板及不同显卡仍需独立验证。发行包目前为未签名的 x64 便携预览版。此表只统计原清单，不把后续 Apple 分支新功能计入覆盖率。
+
+0.6.1 还参照 [macOS 0.2.2](https://github.com/styxyyc/Kazumi-Native/blob/89caa901c2b876e3f76fd20ceb3d924209bebebe/CHANGELOG.md) 和 [iPhone、iPad 0.2.2](https://github.com/styxyyc/Kazumi-Native/blob/68e858d62e478cbcd3a22b2b20c5e82229b90bf0/CHANGELOG.md)，更新了片架翻页、导航记忆、播放进度和卡顿续播。Windows 使用 LibVLC，根据实际出画和时间推进判断备用线路是否可用。各平台的解码器和适用条件有差别。
 
 另外，Windows 增加了[GitHub 版本检查和便携更新](UPDATES.md)。在设置中可查看版本、说明、手动或定期检查、取消下载、校验和确认重启。
 
@@ -26,7 +28,7 @@ Windows 0.1.0 的[原始统计](Windows-Gaps.md)将 iOS、iPadOS 和 macOS 当�
 | 06 | 网页播放页解析 | 有限 | WebView2 InPrivate 识别静态媒体标签，支持取消和超时。依赖脚本、登录、验证码或受保护的网页不在范围内。 |
 | 07 | 跨站手动搜索 | 可用 | 每轮至多三个已启用来源，分站显示、继续查找和单独重试。 |
 | 08 | 点播放自动找源 | 可用 | 首选与备选优先，公开作品分批匹配，标题或集号不明确时手选。 |
-| 09 | 首次失败自动换源 | 可用 | 首帧前失败自动尝试下一项，丢弃已取消请求，出画后再记录首选。 |
+| 09 | 首次失败自动换源 | 可用 | 首帧前失败自动尝试下一项，出画后再记录首选。可选比较首次出画与带宽，试播默认关闭。 |
 | 10 | 线路与剧集对应 | 可用 | 保留缺号，核对偏移、重复号和预告，按线路名与集号重新定位。 |
 | 11 | 单集绑定与来源并存 | 可用 | 本地文件、链接、规则和离线副本可以并存。按集切换并记忆。 |
 
@@ -51,8 +53,8 @@ Windows 0.1.0 的[原始统计](Windows-Gaps.md)将 iOS、iPadOS 和 macOS 当�
 | 编号 | 功能 | 状态 | 当前范围 |
 | --- | --- | --- | --- |
 | 19 | 播放时继续浏览 | 可用 | 独立播放窗口，侧栏找回，单会话切换。 |
-| 20 | 播放器内换线路或来源 | 可用 | 按集换源、换线路，保留可兼容的进度及暂停状态。已修正暂停后立刻换源的时间差。 |
-| 21 | 缓冲与失败恢复 | 可用 | 首帧等待提示、延长等待、卡顿提示与备选恢复。 |
+| 20 | 播放器内换线路或来源 | 可用 | 按集换源、换线路，保留可兼容的进度及暂停状态。可查看本集试播耗时和估算带宽。 |
+| 21 | 缓冲与失败恢复 | 可用 | 可延长等待。可选在原进度试播备用线路，原视频恢复或手动操作会取消。已用本机 HLS 测试。 |
 | 22 | 播放器选集面板 | 可用 | 选集面板按编号、标题、文件名搜索，并显示进度和缺集状态。 |
 | 23 | 续播目标选择 | 可用 | 优先续看未完成集，播完可找其他未看集，与自动连播分开。 |
 | 24 | 自动连播控制 | 可用 | 相邻集倒计时、立即播放或取消本次连播。缺集时停止。 |
@@ -99,7 +101,7 @@ Windows 0.1.0 的[原始统计](Windows-Gaps.md)将 iOS、iPadOS 和 macOS 当�
 
 | 编号 | 功能 | 状态 | 当前范围 |
 | --- | --- | --- | --- |
-| 40 | 首页片架 | 可用 | 11 类栏目，包括追番新集、当季、喜爱推荐和高分榜。无内容时隐藏。 |
+| 40 | 首页片架 | 可用 | 11 类栏目，按可用宽度布局，支持整卡翻页和回到上一组。无内容时隐藏。 |
 | 41 | 首页个性化 | 可用 | 自定义隐藏、拖动、逐行移动及恢复布局。 |
 | 42 | 精选轮播与换批 | 可用 | 每 8 秒轮播、暂停记忆、多榜单去重、换一批与跨日刷新。 |
 | 43 | 继续观看卡片 | 可用 | 播放键直接续看，卡面进详情，剩余时间与逐部历史管理。 |
@@ -153,9 +155,9 @@ Windows 0.1.0 的[原始统计](Windows-Gaps.md)将 iOS、iPadOS 和 macOS 当�
 
 | 编号 | 功能 | 状态 | 当前范围 |
 | --- | --- | --- | --- |
-| 66 | 桌面导航与窗口 | 可用 | 直角贴边、单分隔线、侧栏折叠调宽、片单和独立设置。 |
-| 67 | 桌面菜单和快捷键 | 有限 | 作品右键、悬停、专用快捷键、横向滚轮及 Shift 加滚轮。已检查滚动偏移，实体精密触控板待验证。 |
-| 68 | 退出时进度写入失败处理 | 可用 | 退出前保存失败会再试，仍失败时可取消关闭并保留会话。 |
+| 66 | 桌面导航与窗口 | 可用 | 侧栏直角贴边、可调宽。各入口独立保留浏览路径与位置，重选当前入口回顶。 |
+| 67 | 桌面菜单和快捷键 | 有限 | 支持右键、悬停、片架翻页键、横向滚轮及 Shift 加滚轮。实体精密触控板待验证。 |
+| 68 | 退出时进度写入失败处理 | 可用 | 暂停、切集、换源和关窗时保存进度。退出前写入失败会重试，仍失败时可取消关闭。 |
 
 ## 系统控制与共享播放
 
@@ -181,4 +183,4 @@ Windows 0.1.0 的[原始统计](Windows-Gaps.md)将 iOS、iPadOS 和 macOS 当�
 
 ## 可复核的专项测试
 
-[规则解析](https://github.com/styxyyc/Kazumi-Native/blob/windows/tests/Kazumi.Tests/RuleTests.cs) · [选源](https://github.com/styxyyc/Kazumi-Native/blob/windows/tests/Kazumi.Tests/SourceTests.cs) · [详情](https://github.com/styxyyc/Kazumi-Native/blob/windows/tests/Kazumi.Tests/DetailTests.cs) · [搜索](https://github.com/styxyyc/Kazumi-Native/blob/windows/tests/Kazumi.Tests/SearchTests.cs) · [WebDAV](https://github.com/styxyyc/Kazumi-Native/blob/windows/tests/Kazumi.Tests/WebDavTests.cs) · [账号](https://github.com/styxyyc/Kazumi-Native/blob/windows/tests/Kazumi.Tests/AccountTests.cs) · [投屏](https://github.com/styxyyc/Kazumi-Native/blob/windows/tests/Kazumi.Tests/RendererTests.cs) · [一起看](https://github.com/styxyyc/Kazumi-Native/blob/windows/tests/Kazumi.Tests/SyncplayTests.cs) · [更新](https://github.com/styxyyc/Kazumi-Native/blob/windows/tests/Kazumi.Tests/UpdateTests.cs) · [实际窗口播放](https://github.com/styxyyc/Kazumi-Native/blob/windows/tests/Kazumi.Smoke/PlayerSmoke.cs)
+[规则解析](https://github.com/styxyyc/Kazumi-Native/blob/windows/tests/Kazumi.Tests/RuleTests.cs) · [选源](https://github.com/styxyyc/Kazumi-Native/blob/windows/tests/Kazumi.Tests/SourceTests.cs) · [详情](https://github.com/styxyyc/Kazumi-Native/blob/windows/tests/Kazumi.Tests/DetailTests.cs) · [搜索](https://github.com/styxyyc/Kazumi-Native/blob/windows/tests/Kazumi.Tests/SearchTests.cs) · [WebDAV](https://github.com/styxyyc/Kazumi-Native/blob/windows/tests/Kazumi.Tests/WebDavTests.cs) · [账号](https://github.com/styxyyc/Kazumi-Native/blob/windows/tests/Kazumi.Tests/AccountTests.cs) · [投屏](https://github.com/styxyyc/Kazumi-Native/blob/windows/tests/Kazumi.Tests/RendererTests.cs) · [一起看](https://github.com/styxyyc/Kazumi-Native/blob/windows/tests/Kazumi.Tests/SyncplayTests.cs) · [更新](https://github.com/styxyyc/Kazumi-Native/blob/windows/tests/Kazumi.Tests/UpdateTests.cs) · [实际窗口播放](https://github.com/styxyyc/Kazumi-Native/blob/windows/tests/Kazumi.Smoke/PlayerSmoke.cs) · [片架翻页](https://github.com/styxyyc/Kazumi-Native/blob/windows/tests/Kazumi.Tests/ShelfPageTests.cs) · [进度与换源](https://github.com/styxyyc/Kazumi-Native/blob/windows/tests/Kazumi.Tests/RecoveryTests.cs) · [HLS 双线路](https://github.com/styxyyc/Kazumi-Native/blob/windows/tests/Kazumi.Smoke/HlsRecoverySmoke.cs)

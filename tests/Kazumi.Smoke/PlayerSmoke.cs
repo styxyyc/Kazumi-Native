@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Interop;
 using System.Windows.Media.Imaging;
 using Kazumi;
 using Kazumi.Core;
@@ -70,7 +71,10 @@ internal static class PlayerSmoke
             await Until(() => window.PlayButton.IsEnabled && window.Video.MediaPlayer?.Time > 3100, "skip opening");
             Click(window.PlayButton);
             await Until(() => window.Video.MediaPlayer?.State == VLCState.Paused, "pause");
+            if (work.Current!.Position < 3000 || !work.Current.Updated.HasValue) throw new Exception("No immediate pause checkpoint");
+            var pausedAt = work.Current.Updated;
             await Task.Delay(400);
+            if (work.Current.Updated != pausedAt) throw new Exception("Repeated pause write");
             var before = window.Video.MediaPlayer!.Time;
             Click(window.SourceButton);
             Choose("alternate.mp4");
@@ -78,6 +82,15 @@ internal static class PlayerSmoke
             await Task.Delay(900);
             var after = window.Video.MediaPlayer!.Time;
             if (Math.Abs(before - after) > 320) throw new Exception($"Position changed {before} -> {after}");
+            window.Sources.AddTrial(new PlaySource("https://preview.invalid/ep.mp4?token=hidden", ""),
+                new SourcePerformance(.6, 11_000_000, 2_000_000), "已出画");
+            Click(window.MoreButton);
+            Choose("查看试播结果");
+            var report = string.Join(" ", window.Options.Children.OfType<TextBlock>().Select(t => t.Text));
+            if (!report.Contains("Mbps") || !report.Contains("preview.invalid") || report.Contains("token") || report.Contains("hidden"))
+                throw new Exception("Trial statistics or address privacy");
+            Capture(window.Overlay, "trial-preview");
+            Choose("返回播放");
             Click(window.MoreButton);
             Choose("画面与画质");
             Choose("铺满窗口");
@@ -103,12 +116,16 @@ internal static class PlayerSmoke
             var hint = string.Join(" | ", window.Options.Children.OfType<Button>().Select(c => c.ToolTip));
             if (hint.Contains("360p")) throw new Exception("Adaptive stream menu on local MP4");
             Console.WriteLine("Enhancement eligibility: " + hint);
+            var overlay = (HwndSource)PresentationSource.FromVisual(window.Overlay);
+            var previousMode = overlay.CompositionTarget.RenderMode;
             var at = window.Video.MediaPlayer.Time;
             Click(window.PlayButton);
             await Until(() => window.Video.MediaPlayer?.State == VLCState.Paused, "enhancement pause");
             Choose("2× 画面增强");
             await Until(() => window.Enhanced?.Presented > 0 && window.PlayButton.IsEnabled, "2x first output " + hint);
+            await Until(() => window.CurrentPlayer?.State == VLCState.Paused, "preserve pause in 2x mode");
             await Task.Delay(600);
+            if (overlay.CompositionTarget.RenderMode != RenderMode.SoftwareOnly) throw new Exception("Unexpected enhanced renderer");
             if (window.Enhanced?.View.IsVisible != true) throw new Exception("Enhanced output detached");
             var image = window.Enhanced.View.Source as BitmapSource;
             if (image?.PixelWidth != 2560 || image.PixelHeight != 1440) throw new Exception("Unexpected 2x dimensions");
@@ -119,9 +136,21 @@ internal static class PlayerSmoke
             var clock = System.Diagnostics.Stopwatch.StartNew();
             var count = window.Enhanced.Presented;
             Click(window.PlayButton);
-            await Until(() => window.Enhanced?.Presented >= count + 48, "2x sustained playback");
+            var enhanced = window.Enhanced;
+            await Until(() => window.CurrentPlayer?.IsPlaying == true, "resume in 2x mode");
+            try
+            {
+                await Until(() => window.Enhanced?.Presented >= count + 48, "2x sustained playback");
+            }
+            catch
+            {
+                Console.Error.WriteLine($"Enhanced playback state={window.CurrentPlayer?.State} " +
+                    $"active={window.Enhanced == enhanced} failed={enhanced.Failed} " +
+                    $"presented={enhanced.Presented - count} last frame={enhanced.LastProcessingMs:0.0}ms");
+                throw;
+            }
             double fps = (window.Enhanced.Presented - count) / clock.Elapsed.TotalSeconds;
-            Console.WriteLine($"Enhanced 1280x720 -> 2560x1440 at {fps:0.0} fps, last frame processing {window.Enhanced.LastProcessingMs:0.0}ms.");
+            Console.WriteLine($"Enhanced 1280x720 -> 2560x1440 at {fps:0.0} fps, last frame processing {window.Enhanced.LastProcessingMs:0.0}ms, busy surfaces {window.Enhanced.Skipped}.");
             var position = window.Timeline.Value;
             Click(window.MoreButton);
             Choose("画面与画质");
@@ -130,6 +159,7 @@ internal static class PlayerSmoke
             await Until(() => window.Enhanced == null && window.Video.MediaPlayer?.Time >= position - 900 &&
                 window.Video.MediaPlayer.State == VLCState.Playing, "native output restored");
             await Until(() => window.Video.MediaPlayer?.Time > position + 850, "restored native frames");
+            if (overlay.CompositionTarget.RenderMode != previousMode) throw new Exception("Restore overlay render mode");
             Click(window.MoreButton);
             Choose("画面与画质");
             Choose("2× 画面增强");
@@ -138,6 +168,7 @@ internal static class PlayerSmoke
             Click(window.MiniButton);
             await Until(() => window.Enhanced == null && window.Topmost && window.Video.MediaPlayer?.Time > miniAt + 500,
                 "mini automatically restores native output");
+            if (overlay.CompositionTarget.RenderMode != previousMode) throw new Exception("Restore overlay in mini mode");
             Click(window.MiniButton);
             Click(window.MoreButton);
             Choose("共享与外部播放");

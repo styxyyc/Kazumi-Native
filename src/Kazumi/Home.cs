@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Input;
 using System.Windows.Threading;
 using System.Windows.Controls;
@@ -132,7 +133,12 @@ public partial class MainWindow
             if (slides.Count > 1 && library.RotateFeatured) rotation.Start();
         }
         rotation.Tick += Rotate;
-        rotateSlide = () => { if (!spotlight.IsMouseOver) { feature = (feature + 1) % slides.Count; Rebuild(); } };
+        rotateSlide = () =>
+        {
+            if (spotlight.IsMouseOver || spotlight.IsKeyboardFocusWithin) return;
+            feature = (feature + 1) % slides.Count;
+            Rebuild();
+        };
         Rebuild();
     }
 
@@ -140,7 +146,7 @@ public partial class MainWindow
     {
         var s = entry.Show;
         bool large = Main.ActualWidth >= 690;
-        double height = Math.Min(large ? 378 : 342, Math.Max(286, ActualHeight * .56));
+        double height = Math.Clamp(Math.Min(Main.ActualWidth * .40, Main.ActualHeight * .52), 260, 425);
         var hero = new Grid { Height = height, ClipToBounds = true };
         hero.SizeChanged += (_,_) => hero.Clip = new RectangleGeometry(new(0,0,hero.ActualWidth,hero.ActualHeight),27,27);
         double inset = large ? 36 : 23;
@@ -215,10 +221,10 @@ public partial class MainWindow
             pause.VerticalAlignment = VerticalAlignment.Bottom;
             hero.Children.Add(pause.Gap(0,0,14,14));
             var commands = Row(HoverArrow("left","上一部",() => select((feature+count-1)%count)),
-                               HoverArrow("right","下一部", () => select((feature+1)%count)).Gap(6));
+                               HoverArrow("right","下一部", () => select((feature+1)%count)));
             commands.HorizontalAlignment = HorizontalAlignment.Right;
             commands.VerticalAlignment = VerticalAlignment.Top;
-            hero.Children.Add(commands.Gap(0,13,13));
+            hero.Children.Add(commands.Gap(0,6,6));
             HoverOnly(hero, commands);
         }
         return hero;
@@ -226,18 +232,28 @@ public partial class MainWindow
 
     private static Button HoverArrow(string icon, string text, Action action)
     {
-        var b = Tool(icon,text,action,30,15,"#FFFFFF");
-        b.SetResourceReference(StyleProperty,"Rounded");
-        b.Background = Ink("#970D0E10");
+        var circle = new Border { Width = 30, Height = 30, CornerRadius = new(15),
+            Background = Ink("#85000000"), Child = IconOf(icon, 15, "#FFFFFF") };
+        var b = ButtonOf(circle, text, action);
+        b.Width = b.Height = 44;
+        b.ToolTip = text;
+        b.Resources["HoverBrush"] = Brushes.Transparent;
+        b.MouseEnter += (_, _) => circle.Background = Ink("#B5000000");
+        b.MouseLeave += (_, _) => circle.Background = Ink("#85000000");
         return b;
     }
 
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")]
+    private static extern bool ReadScreenReaderSetting(uint action, uint parameter, out bool enabled, uint flags);
+
     private static void HoverOnly(FrameworkElement area, FrameworkElement commands)
     {
-        void Update() => commands.Opacity = area.IsMouseOver || commands.IsKeyboardFocusWithin ? 1 : 0;
+        const uint getScreenReader = 0x0046;
+        bool alwaysShow = SystemParameters.HighContrast || ReadScreenReaderSetting(getScreenReader, 0, out bool on, 0) && on;
+        void Update() => commands.Opacity = area.IsMouseOver || area.IsKeyboardFocusWithin || alwaysShow ? 1 : 0;
         area.MouseEnter += (_,_) => Update();
         area.MouseLeave += (_,_) => Update();
-        commands.IsKeyboardFocusWithinChanged += (_,_) => Update();
+        area.IsKeyboardFocusWithinChanged += (_,_) => Update();
         Update();
     }
 
@@ -308,6 +324,7 @@ public partial class MainWindow
         List<Show>? all = null, Dictionary<int,string>? captions = null)
     {
         double width = wide ? Main.ActualWidth >= 690 ? 276 : 222 : Main.ActualWidth >= 690 ? 157 : 127;
+        double inset = Inset, spacing = wide ? 14 : 13;
         var block = new StackPanel().Gap(0,Page.Children.Count == 0 ? 64 : 29,0,0);
         var header = new Grid().Gap(Inset,0,Inset,11);
         var more = ButtonOf(Row(Text(title,16,bold:true), IconOf("right", 14, Muted).Gap(5,2)), title, () =>
@@ -326,7 +343,7 @@ public partial class MainWindow
         var items = Row();
         var strip = new ScrollViewer { Content = items, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, PanningMode = PanningMode.HorizontalOnly };
-        strip.ScrollChanged += (_,_) => offsetsByShelf[title] = strip.HorizontalOffset;
+        strip.Focusable = false;
         strip.PreviewMouseWheel += (_,e) =>
         {
             if (!Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) return;
@@ -335,25 +352,76 @@ public partial class MainWindow
         };
         foreach (var e in entries)
         {
-            var tile = Card(e,width,wide,captions?.GetValueOrDefault(e.Show.Id)).Gap(l:items.Children.Count == 0 ? Inset : 13);
+            var tile = Card(e,width,wide,captions?.GetValueOrDefault(e.Show.Id)).Gap(l:items.Children.Count == 0 ? inset : spacing);
             tile.VerticalAlignment = VerticalAlignment.Top;
             items.Children.Add(tile);
         }
-        items.Margin = new(0,0,Inset,0);
-        void Turn(int delta)
+        items.Margin = new(0,0,inset,0);
+        var shelf = new Grid();
+        shelf.Children.Add(strip);
+        KeyboardNavigation.SetTabNavigation(shelf, KeyboardNavigationMode.Local);
+        ShelfPage PageAtOffset()
         {
-            double step = width + 13;
-            double count = Math.Max(1,Math.Floor(Interior/step));
-            strip.ScrollToHorizontalOffset(Math.Clamp(strip.HorizontalOffset + delta * count * step, 0, strip.ScrollableWidth));
+            // WPF rounds each card and margin separately at fractional DPI. The second tile
+            // includes the inter-card gap in DesiredSize, while the first includes the inset.
+            if (items.Children.Count < 2 || items.Children[1] is not FrameworkElement tile) return default;
+            double pitch = tile.DesiredSize.Width;
+            double card = tile.ActualWidth;
+            double content = card + (items.Children.Count - 1) * pitch;
+            return ShelfPage.Measure(content, content - strip.ScrollableWidth, strip.HorizontalOffset, card, pitch - card);
         }
-        var prev = Tool("left", "上一页", () => Turn(-1), 24, 14);
-        var next = Tool("right", "下一页", () => Turn(1), 24, 14);
-        var arrows = Row(prev, next.Gap(4));
-        arrows.HorizontalAlignment = HorizontalAlignment.Right;
-        if (entries.Count * (width+13) > Interior) header.Children.Add(arrows);
-        HoverOnly(block, arrows);
+        void Turn(double? destination)
+        {
+            if (destination is not double offset) return;
+            if (strip.IsKeyboardFocusWithin) more.Focus();
+            strip.ScrollToHorizontalOffset(offset);
+        }
+        Button Arrow(bool back)
+        {
+            var button = HoverArrow(back ? "left" : "right", title + (back ? " 上一页" : " 下一页"),
+                () => Turn(back ? PageAtOffset().Previous : PageAtOffset().Next));
+            button.HorizontalAlignment = back ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+            button.VerticalAlignment = VerticalAlignment.Center;
+            KeyboardNavigation.SetTabIndex(button, back ? 0 : 1);
+            AutomationProperties.SetAutomationId(button, back ? "ShelfPrevious" : "ShelfNext");
+            AutomationProperties.SetAcceleratorKey(button, back ? "PageUp" : "PageDown");
+            HoverOnly(block, button);
+            shelf.Children.Add(button.Gap(1, 0, 1, 42));
+            return button;
+        }
+        var prev = Arrow(true);
+        var next = Arrow(false);
+        void UpdateArrows()
+        {
+            var page = PageAtOffset();
+            if ((prev.IsKeyboardFocused && page.Previous == null) || (next.IsKeyboardFocused && page.Next == null))
+                more.Focus();
+            prev.Visibility = page.Previous.HasValue ? Visibility.Visible : Visibility.Collapsed;
+            next.Visibility = page.Next.HasValue ? Visibility.Visible : Visibility.Collapsed;
+        }
+        strip.ScrollChanged += (_, _) =>
+        {
+            offsetsByShelf[title] = strip.HorizontalOffset;
+            UpdateArrows();
+        };
+        strip.Loaded += (_, _) => UpdateArrows();
+        block.PreviewKeyDown += (_, e) =>
+        {
+            if (Keyboard.Modifiers != ModifierKeys.None || Shade.IsVisible) return;
+            var page = PageAtOffset();
+            if (page == default) return;
+            switch (e.Key)
+            {
+                case Key.PageUp: Turn(page.Previous); break;
+                case Key.PageDown: Turn(page.Next); break;
+                case Key.Home: Turn(0); break;
+                case Key.End: Turn(strip.ScrollableWidth); break;
+                default: return;
+            }
+            e.Handled = true;
+        };
         block.Children.Add(header);
-        block.Children.Add(strip);
+        block.Children.Add(shelf);
         Page.Children.Add(block);
         strip.ScrollToHorizontalOffset(offsetsByShelf.GetValueOrDefault(title));
     }

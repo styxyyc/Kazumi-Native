@@ -41,11 +41,14 @@ public partial class MainWindow
     {
         bool local = localSearch || !library.Online;
         if (libraryFilters.Group is { } group && !library.Groups.Contains(group))
+        {
             libraryFilters = libraryFilters with { Group = null };
+            listPage = 0;
+        }
         var filters = local ? libraryFilters : catalogFilters;
         Header("搜索");
-        var tabs = Row(Tab("在线番剧", !local, () => { localSearch = false; Render(); }),
-            Tab("本机媒体", local, () => { localSearch = true; Render(); }));
+        var tabs = Row(Tab("在线番剧", !local, () => { localSearch = false; listPage = 0; Render(); }),
+            Tab("本机媒体", local, () => { localSearch = true; listPage = 0; Render(); }));
         tabs.Children[0].IsEnabled = library.Online;
         Page.Children.Add(tabs.Gap(Inset, 14));
 
@@ -71,6 +74,7 @@ public partial class MainWindow
         line.Children.Add(submit.Gap(l: 10));
         var image = SearchImageButton(() => SearchImage(local, title =>
         {
+            listPage = 0;
             if (local) { localQuery = title; libraryFilters = new(); }
             else
             {
@@ -87,6 +91,7 @@ public partial class MainWindow
         Page.Children.Add(line);
         SearchFilterBar(filters, local, selected =>
         {
+            listPage = 0;
             if (local) libraryFilters = selected;
             else catalogFilters = selected;
             Render();
@@ -95,7 +100,7 @@ public partial class MainWindow
         field.TextChanged += (_, _) =>
         {
             Prompt();
-            if (local) { localQuery = field.Text; Draw(); }
+            if (local) { localQuery = field.Text; listPage = 0; Draw(); }
             else
             {
                 onlineQuery = field.Text;
@@ -120,6 +125,7 @@ public partial class MainWindow
 
         void Commit()
         {
+            listPage = 0;
             if (!local)
             {
                 submitted = field.Text.Trim();
@@ -136,11 +142,16 @@ public partial class MainWindow
             if (local)
             {
                 var list = (filters with { Keyword = localQuery }).MatchLocal(library.Entries);
-                if (list.Count == 0) Empty(body, "folder", "没有匹配的本机条目", "添加媒体", () => Sources(null));
+                if (list.Count == 0)
+                {
+                    listPage = 0;
+                    Empty(body, "folder", "没有匹配的本机条目", "添加媒体", () => Sources(null));
+                }
                 else
                 {
                     void Display(int page)
                     {
+                        listPage = page;
                         body.Children.Clear();
                         if (list.Count > 96)
                         {
@@ -150,7 +161,7 @@ public partial class MainWindow
                         }
                         Wall(body, list.Skip(page * 96).Take(96));
                     }
-                    Display(0);
+                    Display(Math.Clamp(listPage, 0, (list.Count - 1) / 96));
                 }
                 return;
             }

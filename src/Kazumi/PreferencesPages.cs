@@ -180,7 +180,7 @@ public partial class MainWindow
             Group("自动匹配",
                 Switch("播放公开条目时自动匹配来源", Settings.AutoMatch, v => Settings.AutoMatch = v),
                 Switch("比较候选线路及卡顿时尝试切换", Settings.ProbeSources, v => Settings.ProbeSources = v));
-            Note("自动匹配会将公开片名发给已启用的网站。本地作品不会自动搜索。比较线路时会短暂静音试播同一集，产生额外流量。");
+            Note("自动匹配会将公开片名发给已启用的网站。本地作品不会自动搜索。试播比较会增加流量，新安装时默认关闭。开启后，卡顿时会在原进度静音试播备用线路。原画恢复、暂停或拖动时取消试播。");
         }
 
         private void Network()

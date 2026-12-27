@@ -85,6 +85,7 @@ public partial class MainWindow
             var tab = ButtonOf(Text(label,13,active ? OnAccent : Pale,active),label,() =>
             {
                 filterStatus = state;
+                listPage = 0;
                 Render();
             }, active ? Amber : "#00000000");
             tab.Padding = new(10,5,10,5);
@@ -103,7 +104,7 @@ public partial class MainWindow
         row.Children.Add(Tool("list","排序",SortSheet,30,14).Gap(7,0,0,6));
         Page.Children.Add(row);
         Page.Children.Add(target);
-        filter.TextChanged += (_,_) => { libraryQuery = filter.Text; Draw(); };
+        filter.TextChanged += (_,_) => { libraryQuery = filter.Text; listPage = 0; Draw(); };
         Draw();
 
         void SortSheet()
@@ -118,6 +119,7 @@ public partial class MainWindow
         {
             sortDescending = sortColumn == index ? !sortDescending : index is 4 or -1;
             sortColumn = index;
+            listPage = 0;
             Draw();
         }
 
@@ -139,6 +141,7 @@ public partial class MainWindow
             count.Text = $"{selected.Count} 部";
             if (selected.Count == 0)
             {
+                listPage = 0;
                 bool narrowing = filterStatus != WatchStatus.None || query.Length != 0;
                 string message = narrowing ? "没有符合条件的作品" : place switch
                 {
@@ -158,6 +161,7 @@ public partial class MainWindow
             const int limit = 96;
             void Display(int index)
             {
+                listPage = index;
                 target.Children.Clear();
                 if (selected.Count > limit)
                 {
@@ -176,7 +180,7 @@ public partial class MainWindow
                             Save(); Refresh();
                         }))).Gap(Inset,14,Inset));
             }
-            Display(0);
+            Display(Math.Clamp(listPage, 0, (selected.Count - 1) / limit));
         }
     }
 

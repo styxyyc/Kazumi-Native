@@ -3,6 +3,7 @@ using MediaPlayer = LibVLCSharp.Shared.MediaPlayer;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -17,13 +18,16 @@ internal sealed class EnhancedFrames : IDisposable
     private readonly IntPtr allocation, aligned;
     private readonly Dispatcher ui;
     private readonly ScalePlan plan;
-    private readonly WriteableBitmap frame;
+    private WriteableBitmap frame;
+    private WriteableBitmap? spareFrame;
+    internal int Skipped { get; private set; }
     private readonly int[] output;
     private int[] input, latest;
     private bool busy, pending;
     private volatile bool disposed;
     private int failed;
     private int slow, dropped;
+    private readonly long warmUpUntil = Environment.TickCount64 + 1200;
     private long lastFrame;
     internal long Presented { get; private set; }
     internal double LastProcessingMs { get; private set; }
@@ -103,25 +107,62 @@ internal sealed class EnhancedFrames : IDisposable
         catch (Exception) { Interlocked.Exchange(ref failed, 1); }
     }
 
-    private void Present(double elapsed)
+    // The compositor may still be reading the previous frame. Never let its lock block
+    // input, pause or close. Reuse a second surface only after actual contention.
+    private bool TryPresent()
     {
-        if (disposed || Failed) return;
+        if (!frame.TryLock(TimeSpan.Zero))
+        {
+            spareFrame ??= new WriteableBitmap(plan.OutputWidth, plan.OutputHeight, 96, 96, PixelFormats.Bgr32, null);
+            if (!spareFrame.TryLock(TimeSpan.Zero)) return false;
+            (frame, spareFrame) = (spareFrame, frame);
+        }
         try
         {
             frame.WritePixels(new Int32Rect(0, 0, plan.OutputWidth, plan.OutputHeight), output, plan.OutputWidth * 4, 0);
-            View.Visibility = Visibility.Visible;
-            LastProcessingMs = elapsed;
-            Presented++;
-            Interlocked.Exchange(ref lastFrame, Environment.TickCount64);
-            lock (gate)
+        }
+        finally { frame.Unlock(); }
+        if (View.Source != frame) View.Source = frame;
+        return true;
+    }
+
+    private async void Present(double elapsed)
+    {
+        try
+        {
+            while (!disposed && !Failed)
             {
-                if (elapsed > 1000 / plan.FramesPerSecond || dropped >= 2) slow++;
-                else slow = Math.Max(0, slow-1);
-                dropped = 0;
-                if (slow >= 12) { Interlocked.Exchange(ref failed, 1); return; }
-                if (!pending) { busy = false; return; }
+                bool shown = TryPresent();
+                if (shown)
+                {
+                    View.Visibility = Visibility.Visible;
+                    LastProcessingMs = elapsed;
+                    Presented++;
+                    Interlocked.Exchange(ref lastFrame, Environment.TickCount64);
+                }
+                else
+                {
+                    // Retry a paused or final frame. During playback prefer the latest
+                    // decoded picture. Keep at most one outstanding presentation.
+                    Skipped++;
+                    await Task.Delay(25);
+                    if (disposed || Failed) return;
+                }
+                lock (gate)
+                {
+                    // Switching compositor mode and cold JIT can span several frames.
+                    if (Environment.TickCount64 >= warmUpUntil)
+                    {
+                        if (!shown || elapsed > 1000 / plan.FramesPerSecond || dropped >= 2) slow++;
+                        else slow = Math.Max(0, slow - 1);
+                        if (slow >= 12) { Interlocked.Exchange(ref failed, 1); return; }
+                    }
+                    dropped = 0;
+                    if (pending) break;
+                    if (shown) { busy = false; return; }
+                }
             }
-            ThreadPool.QueueUserWorkItem(_ => ProcessFrame());
+            if (!disposed && !Failed) ThreadPool.QueueUserWorkItem(_ => ProcessFrame());
         }
         catch (Exception) { Interlocked.Exchange(ref failed, 1); }
     }
@@ -144,6 +185,8 @@ public partial class PlayerWindow
     internal EnhancedFrames? Enhanced { get; private set; }
     private (ScalePlan Plan, string File)? nextEnhancement;
     private bool probingScale;
+    private HwndSource? enhancedHost;
+    private RenderMode previousRenderMode;
     private long lastFrameDemand;
     private int firstEnhancedFrame;
 
@@ -207,13 +250,21 @@ public partial class PlayerWindow
             {
                 Enhanced = new EnhancedFrames(pending.Plan, library.FillVideo);
                 Overlay.Children.Insert(0, Enhanced.View);
+                // This transparent overlay receives CPU-rendered frames. Keep its bitmap
+                // transfers local to the CPU without changing any other window or decoder.
+                if (PresentationSource.FromVisual(Overlay) is HwndSource { CompositionTarget: { } target } surface)
+                {
+                    previousRenderMode = target.RenderMode;
+                    target.RenderMode = RenderMode.SoftwareOnly;
+                    enhancedHost = surface;
+                }
                 firstEnhancedFrame = 0;
                 lastFrameDemand = Now;
                 media.AddOption(":avcodec-hw=none");
                 Enhanced.Attach(native);
                 return;
             }
-            catch (Exception ex) when (ex is VLCException or ArgumentException or NotSupportedException or OutOfMemoryException)
+            catch (Exception ex) when (ex is VLCException or ArgumentException or NotSupportedException or OutOfMemoryException or InvalidOperationException or COMException)
             {
                 if (Enhanced != null) { ReleaseEnhancedVideo(); }
                 Notify("暂时无法启动增强，使用原画");
@@ -251,5 +302,9 @@ public partial class PlayerWindow
         Overlay.Children.Remove(Enhanced.View);
         Enhanced.Dispose();
         Enhanced = null;
+        var host = enhancedHost;
+        enhancedHost = null;
+        if (host is { IsDisposed: false, CompositionTarget: { } target })
+            target.RenderMode = previousRenderMode;
     }
 }

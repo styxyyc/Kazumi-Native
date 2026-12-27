@@ -15,6 +15,8 @@ await SubtitleTests.Run();
 await DanmakuTests.Run();
 PlayerMediaTests.Run();
 SpatialTests.Run();
+ShelfPageTests.Run();
+RecoveryTests.Run();
 await FolderReviewTests.Run();
 await DiscoveryTests.Run();
 await DetailTests.Run();

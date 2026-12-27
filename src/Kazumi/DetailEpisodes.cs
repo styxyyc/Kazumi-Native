@@ -9,6 +9,12 @@ namespace Kazumi;
 
 public partial class MainWindow
 {
+    private static bool LargeEpisodeText()
+    {
+        try { return new global::Windows.UI.ViewManagement.UISettings().TextScaleFactor > 1.2; }
+        catch (System.Runtime.InteropServices.COMException) { return SystemFonts.MessageFontSize > 15; }
+    }
+
     private void DetailEpisodes(StackPanel section, Entry entry, List<CatalogEpisode> rows, CatalogEpisode current)
     {
         var heading = new DockPanel();
@@ -138,7 +144,8 @@ public partial class MainWindow
                 episodes.Children.Add(controls);
             }
 
-            int columns = grid ? Math.Clamp((int)(Interior / 62), 4, 18) : Interior >= 675 && rows.Count > 1 ? 2 : 1;
+            int columns = grid ? Math.Clamp((int)(Interior / 62), 4, 18)
+                : rows.Count > 1 && Main.ActualWidth > 760 && !LargeEpisodeText() ? 2 : 1;
             double gap = grid ? 9 : columns == 2 ? 31 : 0;
             var items = new UniformGrid { Columns = columns }.Gap(t: grid ? 10 : 0, r: -gap);
             int start = detailPageIndex * size, end = Math.Min(rows.Count, start + size);
