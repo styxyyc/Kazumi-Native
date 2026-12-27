@@ -18,7 +18,8 @@ import java.time.LocalDate
 import java.util.concurrent.TimeUnit
 
 class Catalog(context: Context) {
-    val selection = context.assets.open("selection.json").bufferedReader().use { JSONArray(it.readText()).shows() }
+    internal val snapshots=DiscoveryCache(context.cacheDir.resolve("discovery"))
+    val selection = context.assets.open("selection.json").bufferedReader().use { JSONArray(it.readText()).shows(publicApi=true) }
     private val preferences=context.getSharedPreferences("network",Context.MODE_PRIVATE)
     var proxy=preferences.getString("api","").orEmpty()
         private set
@@ -39,9 +40,10 @@ class Catalog(context: Context) {
     init { runCatching {updateProxy(proxy)} }
     private val base = "https://api.bgm.tv/"
 
-    private fun fetch(url: String, payload: JSONObject? = null): String {
+    private fun fetch(url: String, payload: JSONObject? = null,refresh:Boolean=false): String {
         val request = Request.Builder().url(url)
             .header("User-Agent","Kazumi-Android/0.4 (https://github.com/styxyyc/Kazumi-Native)")
+        if(refresh)request.cacheControl(okhttp3.CacheControl.FORCE_NETWORK)
         payload?.let { request.post(it.toString().toRequestBody("application/json".toMediaType())) }
         return http.newCall(request.build()).execute().use {
             if (!it.isSuccessful) throw IOException("HTTP " + it.code)
@@ -50,12 +52,12 @@ class Catalog(context: Context) {
     }
 
     suspend fun week()=withContext(Dispatchers.IO){
-        val rows=JSONArray(fetch(base+"calendar")).rows()
+        val rows=JSONArray(fetch(base+"calendar",refresh=true)).rows()
         val week=rows.associate {day->
-            day.getJSONObject("weekday").getInt("id") to day.getJSONArray("items").shows()
+            day.getJSONObject("weekday").getInt("id") to day.getJSONArray("items").shows(publicApi=true)
                 .sortedByDescending {it.votes}
         }
-        require(week.size==7)
+        require(week.keys==(1..7).toSet())
         week
     }
 
@@ -77,7 +79,7 @@ class Catalog(context: Context) {
     }
 
     suspend fun ranked()=withContext(Dispatchers.IO){
-        JSONObject(fetch(base+"v0/subjects?type=2&sort=rank&limit=24")).getJSONArray("data").shows()
+        JSONObject(fetch(base+"v0/subjects?type=2&sort=rank&limit=24",refresh=true)).getJSONArray("data").shows(publicApi=true)
     }
 
     internal suspend fun seasonal(q:Quarter):List<Show> = kotlinx.coroutines.supervisorScope {
@@ -86,8 +88,8 @@ class Catalog(context: Context) {
         } catch(e:IOException){
             (0..2).map {i-> async(Dispatchers.IO){
                 try {
-                    val data=fetch(base+"v0/subjects?type=2&sort=rank&year=${q.year}&month=${q.month+i}&limit=24")
-                    JSONObject(data).getJSONArray("data").shows()
+                    val data=fetch(base+"v0/subjects?type=2&sort=rank&year=${q.year}&month=${q.month+i}&limit=24",refresh=true)
+                    JSONObject(data).getJSONArray("data").shows(publicApi=true)
                 }catch(e:kotlinx.coroutines.CancellationException){throw e}
                 catch(_:Exception){emptyList<Show>()}
             }}.awaitAll().flatten().distinctBy {it.id}.sortedByDescending {it.votes}.ifEmpty {throw e}
@@ -95,11 +97,11 @@ class Catalog(context: Context) {
     }
 
     suspend fun related(id:Int)=withContext(Dispatchers.IO){
-        JSONArray(fetch(base+"v0/subjects/$id/subjects")).shows().filterNot {it.id==id}
+        JSONArray(fetch(base+"v0/subjects/$id/subjects")).shows(publicApi=true).filterNot {it.id==id}
     }
 
     suspend fun info(id: Int) = withContext(Dispatchers.IO) {
-        Show.read(JSONObject(fetch(base+"v0/subjects/$id"))).also { require(it.id == id) }
+        Show.read(JSONObject(fetch(base+"v0/subjects/$id"))).forDisplay().also { require(it.id == id) }
     }
 
     suspend fun episodes(id: Int) = withContext(Dispatchers.IO) {

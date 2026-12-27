@@ -131,9 +131,9 @@ internal fun Shell(s: Session, activity: MainActivity) {
             Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()){
                 saved.SaveableStateProvider(s.tab) {
                     when(s.tab){
-                        0 -> Home(s,activity.appearance)
+                        0 -> RefreshSurface(s){Home(s,activity.appearance)}
                         1 -> Shelf(s)
-                        2 -> Schedule(s)
+                        2 -> RefreshSurface(s){Schedule(s)}
                         3 -> SearchPage(s)
                     }
                 }

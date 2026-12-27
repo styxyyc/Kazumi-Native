@@ -15,6 +15,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 class Library(context: Context) {
+    internal val reminders=ReminderBook(context.applicationContext)
     private val prefs = context.getSharedPreferences("kazumi", Context.MODE_PRIVATE)
     private val catalogCache = context.getSharedPreferences("directories", Context.MODE_PRIVATE)
     private val resolver = context.contentResolver

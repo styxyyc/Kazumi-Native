@@ -29,6 +29,11 @@ fun Sources(s: Session, show: Show) {
     val n = s.selected
     val current = s.library.source(show.id,n)
     val scope = rememberCoroutineScope()
+    var trial by remember(show.id,n) {mutableStateOf(false)}
+    if(trial){
+        TrialPanel(s,show,n){trial=false}
+        return
+    }
     var showAddress by remember {mutableStateOf(false)}
     var remove by remember {mutableStateOf<Source?>(null)}
     var address by remember { mutableStateOf("") }
@@ -157,7 +162,12 @@ fun Sources(s: Session, show: Show) {
                 Column(Modifier.weight(1f,fill=false).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
                     if(current!=null){
                         Text("本集来源",fontWeight=FontWeight.Bold)
-                        s.library.active(show.id,n).forEach {src->
+                        val candidates=s.library.active(show.id,n).distinctBy {it.uri}
+                        if(candidates.size>1){
+                            val total=candidates.size.coerceAtMost(TRIAL_LIMIT)
+                            ActionLine(Icons.Default.PlayArrow,"试播择优","静音比较前 $total 个来源的首帧耗时，在线试播会消耗流量",!busy){trial=true}
+                        }
+                        candidates.forEach {src->
                             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                                 TextButton({close();s.play(n,src)},Modifier.weight(1f),enabled=!busy){
                                     Icon(Icons.Default.PlayArrow,null)

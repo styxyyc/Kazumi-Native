@@ -27,7 +27,7 @@ internal data class SearchResult(val works:List<Show>,val next:Int?)
 internal fun searchPage(data:JSONObject,offset:Int):SearchResult{
     val rows=data.getJSONArray("data")
     val next=offset+rows.length()
-    return SearchResult(rows.shows(),next.takeIf {rows.length()>0 && it<data.optInt("total") && it<=10000})
+    return SearchResult(rows.shows(publicApi=true),next.takeIf {rows.length()>0 && it<data.optInt("total") && it<=10000})
 }
 internal fun dayIndex(date:LocalDate)=date.dayOfWeek.value
 internal fun newSearches(old:List<String>,query:String)=if(query.isBlank())old else

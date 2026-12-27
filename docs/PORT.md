@@ -8,6 +8,10 @@ GitHub [Kazumi-Native](https://github.com/styxyyc/Kazumi-Native) 的 HEAD 指向
 | macOS | [macos · 89caa90](https://github.com/styxyyc/Kazumi-Native/tree/89caa901c2b876e3f76fd20ceb3d924209bebebe) | README、Documentation/Images/Home.jpg、LocalMedia.swift，核对来源引用与副本管理 |
 | Windows | [windows · 9cecc48](https://github.com/styxyyc/Kazumi-Native/tree/9cecc483a8a97da28fbc4a8ce2f4afb4e6c9c8c4) | 本地 Windows 工作区 的 HEAD 与远端相同。README、STATUS、PLAYER、SOURCES、NOTICE、首页截图、MediaImport、CatalogEpisodes、CatalogSearch 和 ImportTests |
 
+## 0.4.1 更新
+
+放送提醒和试播选择均复用圆角底部面板，保留用户对联网、通知和开始播放的决定权。首页、时间表支持下拉刷新，缓存条目在弱网下可继续浏览。见[本版验收](ACCEPTANCE-041.md)。
+
 ## 0.4.0 更新
 
 最低 Android 14。底栏恢复为「首页、媒体库、时间表、搜索」，历史并入媒体库，喜爱和追番独立。当前界面与功能以[版本记录](ACCEPTANCE-040.md)和[来源说明](SOURCES-040.md)为准。后续还核对了 iPhone 的设计说明、搜索与时间表、播放偏好和片库格式，以及 Windows 的规则索引格式。

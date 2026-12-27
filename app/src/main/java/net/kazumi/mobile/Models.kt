@@ -35,10 +35,20 @@ data class Show(
     }
 }
 
+private val entity=Regex("&(?:[a-zA-Z][a-zA-Z0-9]{1,30}|#[0-9]{1,7}|#[xX][a-fA-F0-9]{1,6});")
+private fun String.plainText()=if('&' !in this)this else entity.replace(this) {
+    org.jsoup.parser.Parser.unescapeEntities(it.value,false)
+}
+
+// Decode text only when reading the public API, leaving file names and media URLs untouched.
+internal fun Show.forDisplay()=copy(title=title.plainText(),original=original.plainText(),summary=summary.plainText(),
+    tags=tags.map {it.plainText()})
+
 fun JSONObject.text(field: String) = if (isNull(field)) "" else optString(field).trim()
 fun JSONArray.rows() = (0 until length()).mapNotNull { optJSONObject(it) }
-fun JSONArray.shows() = rows().filter { it.optInt("type", 2) == 2 && !it.optBoolean("nsfw") }
+fun JSONArray.shows(publicApi:Boolean=false) = rows().filter { it.optInt("type", 2) == 2 && !it.optBoolean("nsfw") }
     .mapNotNull { runCatching { Show.read(it) }.getOrNull() }
+    .map {if(publicApi)it.forDisplay() else it}
     .filter { it.id > 0 && it.title.isNotBlank() }.distinctBy { it.id }
 
 data class Episode(val number: Int, val label: String, val title: String, val date: String, val description:String="") {
@@ -57,7 +67,7 @@ fun published(rows: List<JSONObject>, subject: Int): List<Episode> {
         // Never use the provider's cumulative ep field as a progress key.
         val n = index + 1
         Episode(n, o.text("sort").removeSuffix(".0").ifBlank { n.toString() },
-            o.text("name_cn").ifBlank { o.text("name") }, o.text("airdate"),o.text("desc").take(1200))
+            o.text("name_cn").ifBlank { o.text("name") }.plainText(), o.text("airdate"),o.text("desc").take(1200).plainText())
     }
 }
 

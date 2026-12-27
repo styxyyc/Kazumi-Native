@@ -41,11 +41,29 @@ class MainActivity : ComponentActivity() {
             val uri=runCatching {intent.getParcelableExtra<android.net.Uri>(android.content.Intent.EXTRA_STREAM)}.getOrNull()
             if(uri?.scheme=="content" && !uri.authority.isNullOrBlank()) session.privateShow(uri)
         }
+        if(savedInstanceState==null)openReminder(intent)
         setContent {
             KazumiTheme(appearance) {
-                Surface(Modifier.fillMaxSize()) { CompositionLocalProvider(LocalLibrary provides session.library){Shell(session,this)} }
+                Surface(Modifier.fillMaxSize()) { CompositionLocalProvider(LocalLibrary provides session.library,LocalArtworkRetry provides session.refresh){Shell(session,this)} }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        session.library.reminders.restore(onlyMissing=true)
+    }
+
+    override fun onNewIntent(intent:android.content.Intent) {
+        super.onNewIntent(intent)
+        openReminder(intent)
+    }
+
+    private fun openReminder(intent:android.content.Intent) {
+        val show=session.library.reminders.fromIntent(intent) ?: return
+        session.playing=false
+        session.switchTo(2,false)
+        session.open(show)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -85,15 +103,19 @@ class Session(val catalog: Catalog, val library: Library) {
     internal val onlineQuery=SearchModel()
     internal val deviceQuery=SearchModel()
     var localSearch by mutableStateOf(false)
-    var today by mutableStateOf<List<Show>?>(null)
+    internal val feeds=mutableStateMapOf<Feed,FeedPage>()
+    internal var failedFeeds by mutableStateOf<Set<Feed>>(emptySet())
+    internal var date by mutableStateOf(java.time.LocalDate.now())
+    val today get()=week?.get(dayIndex(date))
     var libraryTab by mutableStateOf("喜爱")
     var libraryPanel by mutableStateOf("")
-    var week by mutableStateOf<Map<Int,List<Show>>?>(null)
-    var season by mutableStateOf<List<Show>?>(null)
-    var ranked by mutableStateOf<List<Show>?>(null)
-    var popular by mutableStateOf<List<Show>?>(null)
+    val week get()=feeds[Feed.WEEK]?.rows
+    val season get()=feeds[Feed.SEASON]?.rows?.get(0)
+    val ranked get()=feeds[Feed.RANKED]?.rows?.get(0)
+    val popular get()=feeds[Feed.POPULAR]?.rows?.get(0)
+        ?: if(Feed.POPULAR in failedFeeds)week?.values?.flatten()?.distinctBy {it.id}?.sortedByDescending{it.votes}?.take(18) else null
     var refresh by mutableIntStateOf(0)
-    var dayError by mutableStateOf(false)
+    internal var refreshing by mutableStateOf(false)
 
 
     var incoming by mutableStateOf<android.net.Uri?>(null)

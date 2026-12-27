@@ -73,6 +73,8 @@ fun DetailPage(s: Session, show: Show) {
     var range by rememberSaveable(id){mutableIntStateOf(((n-1)/24).coerceAtLeast(0))}
     var pickRange by remember {mutableStateOf(false)}
     var menu by remember {mutableStateOf(false)}
+    var reminder by remember(id){mutableStateOf(false)}
+    if(reminder && id>0)EditAiring(s,show){reminder=false}
     var showLists by remember {mutableStateOf(false)}
     val context=LocalContext.current
     val lightBar=pinned && !Dark
@@ -224,6 +226,7 @@ fun DetailPage(s: Session, show: Show) {
             Box {
                 RoundAction(Icons.Default.MoreVert,"更多操作",Ink){menu=true}
                 DropdownMenu(menu,{menu=false}){
+                    if(id>0)DropdownMenuItem({Text("放送提醒")},{menu=false;reminder=true})
                     DropdownMenuItem({Text("加入片单")},{menu=false;showLists=true})
                     DropdownMenuItem({Text(if(mark?.completed==true)"取消第 $n 集看完" else "标记第 $n 集看完")},{
                         s.library.setFinished(show,n,mark?.completed!=true)

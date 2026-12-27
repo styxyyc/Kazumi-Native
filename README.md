@@ -1,8 +1,8 @@
-# Kazumi for Android 0.4.0
+# Kazumi for Android 0.4.1
 
 Android 14（API 34）及以上的手机。使用 Kotlin、Jetpack Compose、Media3 和系统文件选择器。源码在 `android` 分支，其他平台独立维护。
 
-[下载 APK](https://github.com/styxyyc/Kazumi-Native/releases/download/android-v0.4.0/Kazumi-Android-0.4.0-debug.apk) · [版本与校验值](https://github.com/styxyyc/Kazumi-Native/releases/tag/android-v0.4.0) · [验收记录](docs/ACCEPTANCE-040.md) · [路线与进度](docs/ROADMAP.md)
+[下载 APK](https://github.com/styxyyc/Kazumi-Native/releases/download/android-v0.4.1/Kazumi-Android-0.4.1-debug.apk) · [版本与校验值](https://github.com/styxyyc/Kazumi-Native/releases/tag/android-v0.4.1) · [验收记录](docs/ACCEPTANCE-041.md) · [路线与进度](docs/ROADMAP.md)
 
 <p align="center">
   <img src="docs/screenshots/home.png" width="31%" alt="首页与续播" />
@@ -13,6 +13,12 @@ Android 14（API 34）及以上的手机。使用 Kotlin、Jetpack Compose、Med
 <p align="center"><img src="docs/screenshots/player.png" width="96%" alt="横屏播放仓库内的 Dusk 测试视频" /></p>
 
 截图来自 Android 15 模拟器。条目和封面由 Bangumi 提供，演示进度使用测试媒体。应用不附带番剧视频。
+
+## 0.4.1 新增
+
+- 同一集已有至少两个启用来源时，在「选源」里点 **试播择优**。按顺序静音比较前四个来源的首帧耗时，可随时停止。在线试播会消耗流量。选择可用来源后才进入播放。
+- 在公开作品详情右上角点「更多操作 → **放送提醒**」，选星期和时间。已设提醒可从时间表右上角的铃铛修改或关闭。提醒按手机当地时间每周触发，系统可能推迟送达。应用不会在后台检查新集是否上线。
+- 首页和时间表支持 **下拉刷新**。弱网时可读取最近七天内的公开目录缓存，跨季度不沿用上一季。图片优先请求高清封面，加载失败时保留可识别的渐变山景。目录缓存不含视频。
 
 ## 开始观看
 

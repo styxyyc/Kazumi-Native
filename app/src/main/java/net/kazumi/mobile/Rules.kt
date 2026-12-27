@@ -106,15 +106,28 @@ class Rule(val raw:JSONObject) {
         require(found==1)
         return builder.build()
     }
-    private fun read(url:HttpUrl,config:JSONObject?):String {
+    private suspend fun read(url:HttpUrl,config:JSONObject?):String {
         val builder=Request.Builder().url(url)
         val headers=config?.getJSONObject("request")?.optJSONObject("headers")
         headers?.keys()?.forEach {builder.header(it,headers.getString(it))}
-        return ruleClient.newCall(builder.build()).execute().use {
-        check(it.isSuccessful)
-        val src=it.body!!.source()
-        require(!src.request(2097153))
-        src.readUtf8()
+        return kotlinx.coroutines.suspendCancellableCoroutine { continuation->
+            val call=ruleClient.newCall(builder.build())
+            continuation.invokeOnCancellation {call.cancel()}
+            call.enqueue(object:okhttp3.Callback {
+                override fun onFailure(call:okhttp3.Call,e:java.io.IOException) {
+                    continuation.resumeWith(Result.failure(e))
+                }
+                override fun onResponse(call:okhttp3.Call,response:okhttp3.Response) {
+                    continuation.resumeWith(runCatching {
+                        response.use {
+                            check(it.isSuccessful)
+                            val src=requireNotNull(it.body).source()
+                            require(!src.request(2097153))
+                            src.readUtf8()
+                        }
+                    })
+                }
+            })
         }
     }
     suspend fun media(clip:Clip)=withContext(Dispatchers.IO) {

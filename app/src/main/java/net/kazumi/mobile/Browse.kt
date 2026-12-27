@@ -33,6 +33,10 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.CancellationException
 import java.time.LocalDate
 
@@ -54,19 +58,63 @@ fun Notice(message: String, label: String = "重试", click: () -> Unit) {
     }
 }
 
+internal val LocalArtworkRetry=compositionLocalOf {0}
+
+private val tones=listOf(
+    Color(0xFF387C91) to Color(0xFFF0C699),Color(0xFF895365) to Color(0xFFFFB788),
+    Color(0xFF575989) to Color(0xFFEDB6AD),Color(0xFF27645B) to Color(0xFFC3D39B),
+    Color(0xFF574765) to Color(0xFFFFAE91),Color(0xFF3F6586) to Color(0xFF87C9D2)
+)
+
+// Draw a quiet landscape while the poster loads, including when offline or no image is supplied.
+private fun Modifier.dusk(id:Int)=drawWithCache {
+    val (tone,light)=tones[Math.floorMod(id,tones.size)]
+    val width=size.width
+    val height=size.height
+    val direction=if(id%2==0)1f else -1f
+    val drift=(Math.floorMod(id/6,11)-5)*.018f
+    fun ridge(y:Float,variation:Float)=Path().apply{
+        moveTo(0f,height*(y-.07f*direction))
+        cubicTo(width*.30f,height*(y-.27f*variation),width*.40f,height*(y+.30f*variation),
+            width,height*(y-.08f*variation))
+        lineTo(width,height)
+        lineTo(0f,height)
+        close()
+    }
+    val back=ridge(.52f,direction)
+    val middle=ridge(.65f+drift*.38f,-direction+drift*2)
+    val foreground=ridge(.87f-drift*.24f,direction*.85f)
+    val sky=Brush.verticalGradient(0f to tone,.65f to light,1f to tone)
+    val center=Offset(width*(.5f+.18f*direction+drift),height*(.34f+drift*.63f))
+    val radius=size.minDimension*.125f
+    val haze=Brush.radialGradient(listOf(light.copy(.7f),Color.Transparent),center,radius=(radius*2.8f).coerceAtLeast(1f))
+    val low=Brush.verticalGradient(listOf(tone,NightInk))
+    onDrawBehind {
+        drawRect(sky)
+        drawRect(haze)
+        drawCircle(Color(0xFFFFF2D4).copy(.92f),radius,center)
+        drawPath(back,tone.copy(.45f))
+        drawPath(middle,tone.copy(.85f))
+        drawPath(foreground,low,alpha=.72f)
+    }
+}
+
 @Composable
 fun Artwork(show: Show, modifier: Modifier,wide:Boolean=false) {
-    val palettes = listOf(0xFF216777,0xFF8D6256,0xFF545576,0xFF416957,0xFF995060)
-    val tone = Color(palettes[Math.floorMod(show.id,palettes.size)])
-    Box(modifier.background(Brush.linearGradient(listOf(tone,NightInk))),contentAlignment=Alignment.Center) {
-        Text(show.title.take(1),color=Color.White.copy(alpha=.23f),fontSize=46.sp,fontWeight=FontWeight.Bold)
+    Box(modifier.dusk(show.id),contentAlignment=Alignment.Center) {
         if(show.image.isBlank() && show.id<0)PrivatePreview(show)
-        if (show.image.isNotBlank()) {
-            val large=if(wide)show.image.replace(Regex("/r/[0-9]+/pic/cover/[cmsl]/"),"/pic/cover/l/")
-                .replace("/pic/cover/c/","/pic/cover/l/") else show.image.replace("/pic/cover/c/","/pic/cover/l/")
-            var failed by remember(large){mutableStateOf(false)}
-            AsyncImage(if(failed)show.image else large,null,Modifier.matchParentSize(),contentScale=ContentScale.Crop,
-                onError={failed=true})
+        if(show.image.isNotBlank())key(show.image,wide,LocalArtworkRetry.current) {
+            val context=LocalContext.current
+            val large=remember {
+                val preferred=show.image.replace("/pic/cover/c/","/pic/cover/l/")
+                if(wide)preferred.replace(Regex("/r/[0-9]+/pic/cover/[cmsl]/"),"/pic/cover/l/") else preferred
+            }
+            var fallback by remember {mutableStateOf(false)}
+            val request=remember(fallback) {
+                ImageRequest.Builder(context).data(if(fallback)show.image else large).crossfade(180).build()
+            }
+            AsyncImage(request,null,Modifier.matchParentSize(),contentScale=ContentScale.Crop,
+                onError={ if(large!=show.image)fallback=true })
         }
     }
 }
@@ -268,9 +316,8 @@ internal fun Home(s:Session,style:Appearance){
                 }
             }
         }
-        if(s.today==null && s.dayError && "今日放送" !in style.hidden)item{
-            Notice("放送表暂时无法连接，仍可使用本地媒体。"){s.refresh++}
-        }
+        val failed=s.failedFeeds.filterTo(mutableSetOf()) {it.section !in style.hidden}
+        if(failed.isNotEmpty())item{FeedNotice(s,failed)}
         style.order.forEach { name->
             val list=shelves[name].orEmpty()
             if(name !in style.hidden && list.isNotEmpty())item(key=name){
