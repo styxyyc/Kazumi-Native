@@ -14,7 +14,6 @@ public partial class MainWindow
     private readonly Dictionary<string, double> offsetsByShelf = [];
     private readonly DispatcherTimer rotation = new() { Interval = TimeSpan.FromSeconds(8) };
     private Action? rotateSlide;
-    private int batch;
     // Public catalog references. The application fetches artwork as needed, never embeds it.
     private static readonly Dictionary<int, string> Banners = new()
     {
@@ -38,20 +37,92 @@ public partial class MainWindow
 
     private void Shuffle()
     {
-        batch++;
-        feature = 0;
-        if (popular.Count < 2) FetchHome();
+        RotateBatch();
+        if (popular.Count < 2 && !busy) FetchHome();
         Render();
     }
 
     private void Home()
     {
-        var all = Banners.Keys.Select(id => popular.FirstOrDefault(s => s.Id == id)).OfType<Show>()
-            .Concat(popular).DistinctBy(x => x.Id).ToList();
-        var slides = all.Count == 0 ? new List<Entry> { demo } :
-            Enumerable.Range(0, Math.Min(6,all.Count)).Select(i => library.Resolve(all[(batch * 5 + i) % all.Count])).ToList();
+        var prefs = library.Layout;
+        var featured = prefs.Spotlight(popular.OrderByDescending(s => Banners.ContainsKey(s.Id)).ToList(), season,
+            prefs.Hidden.Contains(ShelfKind.Ranking) ? [] : ranking);
+        var visible = prefs.Visible.ToList();
+        var seen = new HashSet<int>();
+        foreach (var shelf in visible)
+        {
+            switch (shelf)
+            {
+                case ShelfKind.Featured:
+                    Spotlight(featured);
+                    seen.UnionWith(featured.Select(s => s.Id));
+                    break;
+                case ShelfKind.Continue:
+                    Local(library.History.Where(x => x.Suggested is { Finished: false }), Place.History, true);
+                    break;
+                case ShelfKind.Recent:
+                    Highlights(library.RecentBroadcasts(recentDirectories, DateOnly.FromDateTime(DateTime.Now)));
+                    break;
+                case ShelfKind.Today:
+                    if (calendar.TryGetValue(Today, out var schedule)) Preview(schedule, Place.Calendar);
+                    break;
+                case ShelfKind.Following:
+                    Local(library.Entries.Where(x => x.Following), Place.Following);
+                    break;
+                case ShelfKind.Season: Preview(season); break;
+                case ShelfKind.Recommended:
+                    Highlights(library.SuggestedShows(popular.Concat(season).Concat(ranking)));
+                    break;
+                case ShelfKind.Local: Local(library.Entries.Where(x => x.HasLocal), Place.Local); break;
+                case ShelfKind.Popular: Preview(popular, Place.Popular); break;
+                case ShelfKind.Favorites: Local(library.Entries.Where(x => x.Favorite), Place.Favorites); break;
+                case ShelfKind.Ranking: Preview(ranking); break;
+            }
+
+            void Local(IEnumerable<Entry> rows, Place page, bool wide = false)
+            {
+                var list = rows.Take(20).ToList();
+                if (list.Count > 0) Shelf(ShelfTitle(shelf), list, page, wide);
+                seen.UnionWith(list.Take(wide ? 3 : 6).Select(e => e.Show.Id));
+            }
+            void Preview(List<Show> source, Place page = Place.Highlights)
+            {
+                if (source.Count == 0) return;
+                var list = prefs.Preview(source, seen).Take(20).ToList();
+                Shelf(ShelfTitle(shelf), list.Select(library.Resolve).ToList(), page, all: source);
+                seen.UnionWith(list.Take(6).Select(s => s.Id));
+            }
+            void Highlights(List<Highlight> source)
+            {
+                if (source.Count == 0) return;
+                var list = source.Select(h => h.Show).ToList();
+                Shelf(ShelfTitle(shelf), list.Take(20).Select(library.Resolve).ToList(), Place.Highlights,
+                    all: list, captions: source.ToDictionary(h => h.Show.Id, h => h.Caption));
+                seen.UnionWith(list.Take(6).Select(s => s.Id));
+            }
+        }
+        if (busy && popular.Count == 0) Page.Children.Add(Text("正在获取番剧资料…", 14, Muted).Gap(Inset, 24, 0, 15));
+        if (Page.Children.Count == 0 || Page.Children.Count == 1 && featured.Count == 0 && !busy)
+        {
+            if (Page.Children.Count == 0) Page.Children.Add(new Border { Height = 54 });
+            Page.Children.Add(Text("打开媒体", 17, bold:true).Gap(Inset,28,0,16));
+            Page.Children.Add(Row(Pill("选择视频", "file", () => PickFiles(null)), Pill("导入文件夹", "folder", () => PickFolder(null)).Gap(12),
+                Pill("播放链接", "link", () => Link(null)).Gap(12)).Gap(Inset));
+            Page.Children.Add(Text("也可以将视频或整个文件夹拖到窗口中。", 13, Muted).Gap(Inset,14));
+        }
+        HomeWarnings();
+        var edit = ButtonOf(Row(IconOf("setup",15,Muted), Text("自定义首页",13,Muted).Gap(7)),
+            "自定义首页", () => ShowPreferences(PreferencePage.Home));
+        edit.HorizontalAlignment = HorizontalAlignment.Center;
+        edit.Padding = new(12, 8, 12, 8);
+        Page.Children.Add(edit.Gap(t:24, b:12));
+    }
+
+    private void Spotlight(List<Show> featured)
+    {
+        var slides = featured.Count == 0 ? new List<Entry> { demo } : featured.Select(library.Resolve).ToList();
         feature %= slides.Count;
-        var spotlight = new Grid().Gap(Inset,58,Inset,0);
+        var spotlight = new Grid().Gap(Inset, Page.Children.Count == 0 ? 58 : 29, Inset, 0);
         Page.Children.Add(spotlight);
         void Rebuild()
         {
@@ -63,26 +134,6 @@ public partial class MainWindow
         rotation.Tick += Rotate;
         rotateSlide = () => { if (!spotlight.IsMouseOver) { feature = (feature + 1) % slides.Count; Rebuild(); } };
         Rebuild();
-        var watching = library.History.Where(x => x.Suggested is { Finished: false }).ToList();
-        if (watching.Count != 0) Shelf("继续观看", watching, Place.History, true);
-        if (calendar.TryGetValue(Today, out var schedule) && schedule.Count != 0)
-            Shelf("今日放送", schedule.Select(library.Resolve).ToList(), Place.Calendar);
-        if (popular.Count > 0) Shelf("人气番剧", popular.Select(library.Resolve).ToList(), Place.Popular);
-        else if (library.Online && busy) Page.Children.Add(Text("正在获取番剧资料…", 14, Muted).Gap(Inset,24,0,15));
-        var following = library.Entries.Where(x => x.Following).ToList();
-        if (following.Count != 0) Shelf("我的追番", following, Place.Following);
-        var favorites = library.Entries.Where(x => x.Favorite).ToList();
-        if (favorites.Count != 0) Shelf("我的喜爱", favorites, Place.Favorites);
-        var local = library.Entries.Where(x => x.HasLocal).ToList();
-        if (local.Count != 0) Shelf("本地媒体", local, Place.Local);
-        if (popular.Count == 0 && local.Count == 0 && !busy)
-        {
-            Page.Children.Add(Text("打开媒体", 17, bold:true).Gap(Inset,28,0,16));
-            Page.Children.Add(Row(Pill("选择视频", "file", () => PickFiles(null)), Pill("导入文件夹", "folder", () => PickFolder(null)).Gap(12),
-                Pill("播放链接", "link", () => Link(null)).Gap(12)).Gap(Inset));
-            Page.Children.Add(Text("也可以将视频或整个文件夹拖到窗口中。", 13, Muted).Gap(Inset,14));
-        }
-        if (popular.Count == 0 && library.Online && !busy) CatalogHint();
     }
 
     private Grid Hero(Entry entry, int count, Action<int> select)
@@ -247,14 +298,21 @@ public partial class MainWindow
         return meta;
     }
 
-    private void Shelf(string title, List<Entry> entries, Place target, bool wide = false)
+    private void Shelf(string title, List<Entry> entries, Place target, bool wide = false,
+        List<Show>? all = null, Dictionary<int,string>? captions = null)
     {
         double width = wide ? Main.ActualWidth >= 690 ? 276 : 222 : Main.ActualWidth >= 690 ? 157 : 127;
-        var block = new StackPanel().Gap(0,29,0,0);
+        var block = new StackPanel().Gap(0,Page.Children.Count == 0 ? 64 : 29,0,0);
         var header = new Grid().Gap(Inset,0,Inset,11);
         var more = ButtonOf(Row(Text(title,16,bold:true), IconOf("right", 14, Muted).Gap(5,2)), title, () =>
         {
             if (target == Place.Calendar) day = Today;
+            if (target == Place.Highlights)
+            {
+                fullShelf = all ?? [];
+                fullShelfTitle = title;
+                offsets.Remove(Place.Highlights);
+            }
             Go(target,true);
         });
         more.HorizontalAlignment = HorizontalAlignment.Left;
@@ -271,7 +329,7 @@ public partial class MainWindow
         };
         foreach (var e in entries)
         {
-            var tile = Card(e,width,wide).Gap(l:items.Children.Count == 0 ? Inset : 13);
+            var tile = Card(e,width,wide,captions?.GetValueOrDefault(e.Show.Id)).Gap(l:items.Children.Count == 0 ? Inset : 13);
             tile.VerticalAlignment = VerticalAlignment.Top;
             items.Children.Add(tile);
         }
@@ -296,7 +354,7 @@ public partial class MainWindow
 
     private int Columns() => Math.Clamp((int)Math.Round((Interior+16)/172), 3, 10);
 
-    private Button Card(Entry entry, double width, bool wide = false)
+    private Button Card(Entry entry, double width, bool wide = false, string? caption = null)
     {
         var s = entry.Show;
         var h = Math.Round(width * (wide ? .5625 : 1.43));
@@ -330,8 +388,25 @@ public partial class MainWindow
         label.LineHeight = 18;
         label.MaxHeight = 36;
         stack.Children.Add(label.Gap(1,7));
-        if (entry.Items.Count > 0)
-            stack.Children.Add(Text(Progress(entry),12,Muted).Gap(1,4));
+        if (caption != null || entry.Items.Count > 0)
+        {
+            var note = caption ?? Progress(entry);
+            if (caption == null && wide && entry.Suggested is { Position: > 0, Finished: false } current && current.Duration > current.Position)
+                note = $"第 {current.Number} 集   ·   剩余 {Clock(current.Duration - current.Position)}";
+            else if (caption == null && wide && entry.Current?.Finished == true && entry.Suggested is { Finished: false } next)
+                note = $"接着看第 {next.Number} 集";
+            stack.Children.Add(Text(note,12,Muted).Gap(1,4));
+        }
+        if (s.Id != 0)
+        {
+            var more = Tool("more", "管理 " + s.Title, () => ShowEntryActions(entry), 28, 15, "#FFFFFF");
+            more.VerticalAlignment = VerticalAlignment.Top;
+            more.HorizontalAlignment = HorizontalAlignment.Left;
+            more.SetResourceReference(StyleProperty,"Rounded");
+            more.Background = Ink("#AA09090B");
+            poster.Children.Add(more.Gap(8,8));
+            HoverOnly(poster,more);
+        }
         var b = ButtonOf(stack,s.Title, () => Open(entry));
         b.ToolTip = s.Title;
         b.PreviewMouseRightButtonUp += (_, ev) => { ev.Handled = true; ShowEntryActions(entry); };

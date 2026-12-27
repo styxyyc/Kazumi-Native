@@ -16,6 +16,10 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4258.31" />
+    <PackageReference Include="TesseractOCR" Version="5.5.11" />
+    <PackageReference Include="TesseractOCR.Languages.ChineseSimplified" Version="1.0.0" />
+    <PackageReference Include="TesseractOCR.Languages.Japanese" Version="1.0.0" />
+    <PackageReference Include="TesseractOCR.Languages.English" Version="1.0.0" />
     <InternalsVisibleTo Include="Kazumi.Smoke" />
     <Using Include="System.IO" />
     <Using Include="System.Net.Http" />
@@ -25,4 +29,12 @@
     <ProjectReference Include="../Kazumi.Core/Kazumi.Core.csproj" />
     <Content Include="Assets/*.png;Assets/Dusk.mp4;../../LICENSE;../../docs/NOTICE.md;../../docs/LGPL-2.1.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <!-- The .NET wrapper only uses the native DLLs. Do not redistribute the unrelated CLI. -->
+  <Target Name="OmitOcrCli" BeforeTargets="CopyFilesToOutputDirectory;ComputeFilesToPublish" AfterTargets="ResolvePackageAssets">
+    <ItemGroup>
+      <ReferenceCopyLocalPaths Remove="@(ReferenceCopyLocalPaths)" Condition="'%(ReferenceCopyLocalPaths.Filename)%(ReferenceCopyLocalPaths.Extension)' == 'tesseract.exe'" />
+      <NativeCopyLocalItems Remove="@(NativeCopyLocalItems)" Condition="'%(NativeCopyLocalItems.Filename)%(NativeCopyLocalItems.Extension)' == 'tesseract.exe'" />
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(ResolvedFileToPublish.Filename)%(ResolvedFileToPublish.Extension)' == 'tesseract.exe'" />
+    </ItemGroup>
+  </Target>
 </Project>

@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
 using static Kazumi.Design;
 
 namespace Kazumi;
@@ -45,17 +46,29 @@ public partial class MainWindow
 
     private void CollectionPage()
     {
-        Header(Menu[(int)place].Label);
+        Header(PageTitle());
+        if (place == Place.Group && currentGroup != null)
+        {
+            string group = currentGroup;
+            var commands = Row(Pill("重命名", "list", () => GroupNameSheet(group)),
+                Pill("删除片单", "trash", () => RemoveGroup(group)).Gap(8));
+            Page.Children.Add(commands.Gap(Inset, 10, Inset, 9));
+        }
+        else if (place == Place.Library)
+            Page.Children.Add(Row(Pill("新建片单", "newList", () => GroupNameSheet()),
+                Pill("管理片单", "list", ManageGroups).Gap(8)).Gap(Inset, 10, Inset, 9));
         var source = place switch
         {
             Place.History => library.History.ToList(),
+            Place.Group => library.Entries.Where(e => currentGroup != null && e.Groups.Contains(currentGroup)).ToList(),
+            Place.Highlights => fullShelf.Select(library.Resolve).ToList(),
             Place.Following => library.Entries.Where(x => x.Following).ToList(),
             Place.Favorites => library.Entries.Where(x => x.Favorite).ToList(),
             Place.Local => library.Entries.Where(x => x.HasLocal).ToList(),
             Place.Popular => popular.Select(library.Resolve).ToList(),
             _ => library.Entries
         };
-        if (place == Place.Popular)
+        if (place is Place.Popular or Place.Highlights)
         {
             if (source.Count == 0) CatalogHint();
             else Wall(Page,source);
@@ -129,6 +142,7 @@ public partial class MainWindow
                 bool narrowing = filterStatus != WatchStatus.None || query.Length != 0;
                 string message = narrowing ? "没有符合条件的作品" : place switch
                 {
+                    Place.Group => "在作品详情或右键菜单中选择「加入片单」",
                     Place.Favorites => "在作品详情页点心形按钮加入喜爱",
                     Place.History => "播放后，进度会保存在这里",
                     Place.Local => "拖放视频或文件夹到窗口",
@@ -198,6 +212,21 @@ public partial class MainWindow
         target.Children.Add(Line());
         target.Children.Add(top);
         target.Children.Add(Line());
+        var rows = new List<Button>();
+        int selectedIndex = -1;
+        void Select(int index, bool focus = true)
+        {
+            if (index < 0 || index >= rows.Count) return;
+            if (selectedIndex >= 0)
+            {
+                rows[selectedIndex].Background = Ink(selectedIndex % 2 == 0 ? "#00000000" : Surface);
+                AutomationProperties.SetItemStatus(rows[selectedIndex], "");
+            }
+            selectedIndex = index;
+            rows[index].Background = Ink(AccentFill);
+            AutomationProperties.SetItemStatus(rows[index], "已选择");
+            if (focus) { rows[index].Focus(); rows[index].BringIntoView(); }
+        }
         for (int i=0;i<entries.Count;i++)
         {
             var e = entries[i];
@@ -220,10 +249,33 @@ public partial class MainWindow
             play.Background = Ink(Amber);
             play.SetResourceReference(StyleProperty,"Rounded");
             Cell(row,5,play);
-            var open = ButtonOf(row,e.Show.Title,() => Open(e),i%2 == 0 ? "#00000000" : Surface);
+            int index = i;
+            var open = ButtonOf(row,e.Show.Title,() =>
+            {
+                if (selectedIndex == index) Open(e);
+                else Select(index);
+            },i%2 == 0 ? "#00000000" : Surface);
+            rows.Add(open);
+            open.ToolTip = "单击选中，再次单击或回车查看详情，空格播放，右键管理";
+            open.PreviewKeyDown += (_, key) =>
+            {
+                if (key.OriginalSource != open) return;
+                switch (key.Key)
+                {
+                    case Key.Up: Select(index - 1); break;
+                    case Key.Down: Select(index + 1); break;
+                    case Key.Home: Select(0); break;
+                    case Key.End: Select(rows.Count - 1); break;
+                    case Key.Enter: Open(e); break;
+                    case Key.Space: Play(e); break;
+                    case Key.Apps: ShowEntryActions(e); break;
+                    default: return;
+                }
+                key.Handled = true;
+            };
             open.Padding = new(Inset-10,8,Inset-10,8);
             open.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-            open.PreviewMouseRightButtonUp += (_,ev) => { ev.Handled = true; ShowEntryActions(e); };
+            open.PreviewMouseRightButtonUp += (_,ev) => { ev.Handled = true; Select(index); ShowEntryActions(e); };
             target.Children.Add(open.Gap(10,2,10));
         }
     }

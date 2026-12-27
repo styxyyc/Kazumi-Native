@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
@@ -23,6 +24,33 @@ public sealed partial class Catalog(string cacheRoot)
 
     static Catalog() =>
         Client.DefaultRequestHeaders.UserAgent.ParseAdd(BuildInfo.UserAgent);
+
+    private readonly AsyncLocal<int> forceDepth = new();
+    private readonly ConcurrentDictionary<string, byte> staleKeys = new();
+    private readonly HttpClient? transport;
+    internal Catalog(string cacheRoot, HttpClient transport) : this(cacheRoot) { this.transport = transport; }
+    public bool IsStale(string key) => staleKeys.ContainsKey(key);
+
+    // Scope only the requests started by the refresh action, including their asynchronous continuations.
+    public IDisposable RefreshScope()
+    {
+        forceDepth.Value++;
+        return new Scope(forceDepth);
+    }
+
+    private sealed class Scope(AsyncLocal<int> depth) : IDisposable
+    {
+        private bool disposed;
+        public void Dispose()
+        {
+            if (!disposed) depth.Value = Math.Max(0, depth.Value - 1);
+            disposed = true;
+        }
+    }
+
+    public Task<List<Show>> RankingAsync(CancellationToken ct = default) =>
+        ReadAsync("ranking", TimeSpan.FromHours(12), SearchRequest("", "rank"),
+            root => ReadShows(root.GetProperty("data")), ct);
 
     public Task<List<Show>> SearchAsync(string keyword, CancellationToken ct = default)
     {
@@ -103,7 +131,9 @@ public sealed partial class Catalog(string cacheRoot)
         string[] names = tags.ValueKind == JsonValueKind.Array
             ? tags.EnumerateArray().Select(tag => Text(tag, "name")).Where(s => s.Length > 0).Distinct().Take(10).ToArray()
             : [];
-        return new Show(id, title, name, url, Text(item, "summary"), score, episodes, date, Tags: names);
+        return new Show(id, title, name, url, Text(item, "summary"), score, episodes, date, Tags: names,
+            Rank: Math.Max(0, Number(Field(item, "rating"), "rank")),
+            Votes: Math.Max(0, Number(Field(item, "rating"), "total")), Studio: ReadStudio(item));
     }
 
     private static JsonElement Field(JsonElement item, string name) =>
@@ -120,18 +150,25 @@ public sealed partial class Catalog(string cacheRoot)
         Func<JsonElement, T> parse, CancellationToken ct) where T : class
     {
         using var message = request;
+        bool force = forceDepth.Value > 0;
+        if (force) request.Headers.CacheControl = new() { NoCache = true };
         ct.ThrowIfCancellationRequested();
         string path = Path.Combine(cacheRoot, "bangumi", $"{key}.json");
         T? stale = null;
         try
         {
-            if (File.Exists(path))
+            if (File.Exists(path) && new FileInfo(path).Length <= 8 * 1024 * 1024)
             {
-                var age = DateTime.UtcNow - File.GetLastWriteTimeUtc(path);
+                var saved = File.GetLastWriteTimeUtc(path);
+                var age = DateTime.UtcNow - saved;
                 var bytes = await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false);
                 stale = Decode(bytes, parse);
                 ct.ThrowIfCancellationRequested();
-                if (age >= TimeSpan.Zero && age < lifetime) return stale;
+                if (!force && age >= TimeSpan.Zero && age < lifetime && saved.ToLocalTime().Date == DateTime.Today)
+                {
+                    staleKeys.TryRemove(key, out _);
+                    return stale;
+                }
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
@@ -141,18 +178,20 @@ public sealed partial class Catalog(string cacheRoot)
 
         try
         {
-            using var response = await Client.SendAsync(message, ct).ConfigureAwait(false);
+            using var response = await (transport ?? Client).SendAsync(message, ct).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
             var bytes = await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
             var value = Decode(bytes, parse);
             await SaveAsync(path, bytes, ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
+            staleKeys.TryRemove(key, out _);
             return value;
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException or JsonException)
         {
             ct.ThrowIfCancellationRequested();
-            return stale ?? throw new HttpRequestException("暂时无法获取 Bangumi 资料，请稍后重试。", ex,
+            if (stale != null) { staleKeys[key] = 1; return stale; }
+            throw new HttpRequestException("暂时无法获取 Bangumi 资料，请稍后重试。", ex,
                 (ex as HttpRequestException)?.StatusCode);
         }
     }

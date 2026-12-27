@@ -193,16 +193,16 @@ public sealed partial class Library
     [JsonIgnore] public IEnumerable<Entry> History =>
         Entries.Where(e => e.Watched.HasValue).OrderByDescending(e => e.Watched);
 
-    public Entry Resolve(Show show) => Entries.FirstOrDefault(e => e.Show.Id == show.Id) ?? new Entry(show);
+    public Entry Resolve(Show show) => Entries.FirstOrDefault(e => e.LibraryId == show.Id) ?? new Entry(show);
     public Entry Create(string title) => new(new Show(Entries.Select(e => e.LibraryId).Append(0).Min() - 1, title));
 
-    public bool Match(Entry local, Show subject)
+    public bool Match(Entry local, Show subject, int first = 1)
     {
-        if (!local.Private || subject.Id <= 0 || !Entries.Contains(local)) return false;
-        var other = Entries.FirstOrDefault(x => x.Show.Id == subject.Id && x != local);
-        if (other?.Items.Count > 0 || other?.Private == true) return false;
-        if (other != null) { if (!local.Following) local.Status = other.Status; local.Favorite |= other.Favorite; Entries.Remove(other); }
+        if (!local.Private || subject.Id <= 0 || !Entries.Contains(local) || first is < 1 or > 99999) return false;
+        // Only borrow the catalogue presentation. Library identity, files and history stay independent.
         local.Personal ??= local.Show;
+        local.CatalogStart = first;
+        local.MatchedTitle = null;
         local.Show = subject;
         Store(local);
         return true;
@@ -212,7 +212,7 @@ public sealed partial class Library
     {
         entry.Modified = DateTimeOffset.UtcNow;
         Entries.RemoveAll(e => e.LibraryId == entry.LibraryId);
-        if (entry.Favorite || entry.Following || entry.Items.Count != 0 || entry.Watched.HasValue) Entries.Insert(0, entry);
+        if (entry.KeepInLibrary) Entries.Insert(0, entry);
     }
 }
 
@@ -271,6 +271,7 @@ public sealed class LibraryStore(string root)
             }
             e.Describe();
         }
+        state.NormalizeLayout();
         state.Schema = Library.CurrentSchema;
         return state;
     }

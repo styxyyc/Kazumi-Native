@@ -11,6 +11,7 @@ public partial class MainWindow
 {
     private PlayerWindow? activePlayer;
     private bool shuttingDown, writeFailed;
+    private (Entry Work, int Number)? playFromStart;
 
     private void RevealPlayer()
     {
@@ -22,9 +23,15 @@ public partial class MainWindow
     private void Play(Entry entry, Episode? request = null, IEnumerable<Episode>? confirmed = null, bool fromStart = false)
     {
         var episode = request ?? entry.Suggested ?? new Episode(1, "第 1 集", "");
+        fromStart |= playFromStart == (entry, episode.Number);
+        playFromStart = null;
         var sources = new SourcePlayback(library, entry, dataRoot);
         if (!episode.HasSource && (!sources.Automatic || !SourceDiscovery.Enabled(library).Any()))
-        { Sources(entry, episode.Number); return; }
+        {
+            Sources(entry, episode.Number);
+            if (fromStart) playFromStart = (entry, episode.Number);
+            return;
+        }
         if (confirmed != null) sources.Confirmed(confirmed);
         Dismiss();
         if (activePlayer is { } previousPlayer)
@@ -47,6 +54,7 @@ public partial class MainWindow
                 if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
                 Activate();
                 Sources(entry, manual.Number, sources.Suggestions);
+                if (player.FromStart) playFromStart = (entry, manual.Number);
             }
         };
         BuildRail();
@@ -57,6 +65,8 @@ public partial class MainWindow
     private void CloseSheet(object sender, RoutedEventArgs e) => Dismiss();
     private void Dismiss()
     {
+        if (playFromStart is { } request)
+            Dispatcher.InvokeAsync(() => { if (!Shade.IsVisible && playFromStart == request) playFromStart = null; });
         sheetWork.Cancel();
         Shade.Visibility = Visibility.Collapsed;
         Shell.IsEnabled = true;
@@ -163,44 +173,13 @@ public partial class MainWindow
             var items = await Task.Run(() => MediaImport.Scan(paths,ct),ct);
             if (ct.IsCancellationRequested) return;
             if (items.Count == 0) { Dismiss(); Notify("没有找到视频，请直接选择包含视频的文件夹。"); return; }
-            if (targetNumber.HasValue && items.Count == 1) items[0] = items[0] with { Number = targetNumber.Value };
             if (target == null && items.Count == 1)
             {
                 var existing = library.Entries.FirstOrDefault(x => x.Items.Any(e =>
                     e.Sources.Any(s => string.Equals(s.Address,items[0].Path,StringComparison.OrdinalIgnoreCase))));
                 if (existing != null) { Dismiss(); Open(existing); return; }
             }
-            ShowSheet("核对剧集");
-            var name = target == null ? Field("作品名称", MediaImport.SuggestTitle(items)) : null;
-            if (target != null) Dialog.Children.Add(Text(target.Show.Title,16,bold:true).Gap(b:10));
-            Dialog.Children.Add(Para($"共 {items.Count} 集，匹配 {items.Count(e => e.Subtitle != null)} 个字幕。只记录文件位置，请保留原文件。" +
-                (target?.Items.Count > 0 ? " 同集已有的来源与观看进度会保留。" : "")).Gap(b:13));
-            var selected = items.ToDictionary(x => x.Path, x => library.ImportSubtitles ? x.Subtitle : null);
-            var list = new StackPanel();
-            foreach (var item in items)
-            {
-                var row = new DockPanel();
-                row.Children.Add(Text(item.Number.ToString("00"),14,Amber,true).Gap(2,0,13));
-                if (item.SubtitleOptions.Count > 0)
-                {
-                    var selector = SubtitlePicker(item, selected);
-                    DockPanel.SetDock(selector,Dock.Right);
-                    row.Children.Add(selector);
-                }
-                var file = Text(Path.GetFileName(item.Path));
-                file.ToolTip = item.Path;
-                row.Children.Add(file);
-                list.Children.Add(row.Gap(0,6,0,6));
-            }
-            Dialog.Children.Add(new ScrollViewer { Content = list, MaxHeight = 210, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
-            Dialog.Children.Add(Row(Pill("导入并播放","play",() => Commit(true),true),Pill("仅入库",null,() => Commit(false)).Gap(10)).Gap(t:20));
-
-            void Commit(bool play)
-            {
-                var title = name?.Text.Trim() ?? target!.Show.Title;
-                if (title.Length == 0) { Notify("请填写作品名称。"); return; }
-                Bind(target ?? library.Create(title),items.Select(x => new Episode(x.Number,x.Name,x.Path,selected[x.Path])), "本地视频",play);
-            }
+            ReviewImport(items, target, targetNumber);
         }
         catch (OperationCanceledException) { }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)

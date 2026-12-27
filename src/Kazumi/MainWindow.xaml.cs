@@ -11,11 +11,11 @@ namespace Kazumi;
 
 public partial class MainWindow : Window
 {
-    private enum Place { Home, Library, Calendar, Search, Following, History, Local, Settings, Popular, Favorites }
+    private enum Place { Home, Library, Calendar, Search, Following, History, Local, Settings, Popular, Favorites, Group, Highlights }
     private static readonly (string Icon, string Label)[] Menu =
     [
         ("home","首页"), ("library","媒体库"), ("date","时间表"), ("search","搜索"),
-        ("heart","我的追番"), ("history","观看历史"), ("drive","本地媒体"), ("setup","设置"), ("star","人气番剧"), ("heart","喜爱")
+        ("heart","我的追番"), ("history","观看历史"), ("drive","本地媒体"), ("setup","设置"), ("star","人气番剧"), ("heart","喜爱"), ("list","片单"), ("star","精选")
     ];
 
     private readonly string dataRoot;
@@ -84,6 +84,8 @@ public partial class MainWindow : Window
             BuildRail();
             Caption();
             Render();
+            BeginDiscovery();
+            StartReminders();
             if (library.Online) FetchHome();
             if (library.CheckUpdatesOnStartup && DateTimeOffset.UtcNow - (library.LastUpdateCheck ?? DateTimeOffset.MinValue) > TimeSpan.FromHours(24)) CheckUpdates(true);
             if (args.Length > 0) Import(args, null);
@@ -96,7 +98,7 @@ public partial class MainWindow : Window
             if (activePlayer != null || (writeFailed && !CanLeavePlayer(this)))
             { e.Cancel = true; shuttingDown = false; }
         };
-        Closed += (_, _) => { SystemEvents.UserPreferenceChanged -= ThemeChanged; rotation.Stop(); updateWork?.Cancel(); network.Cancel(); sheetWork.Cancel(); searchWork.Cancel(); reflow.Stop(); toastTimer.Stop(); };
+        Closed += (_, _) => { StopReminders(); SystemEvents.UserPreferenceChanged -= ThemeChanged; rotation.Stop(); updateWork?.Cancel(); network.Cancel(); sheetWork.Cancel(); searchWork.Cancel(); reflow.Stop(); toastTimer.Stop(); };
         MouseDown += (_, e) => { if (e.ChangedButton == MouseButton.XButton1) Back(); };
     }
 
@@ -163,43 +165,6 @@ public partial class MainWindow : Window
         UpdateBar(offset);
     }
 
-    private async void FetchHome()
-    {
-        if (!library.Online) return;
-        network.Cancel();
-        network.Dispose();
-        network = new();
-        var token = network.Token;
-        busy = true;
-        await Task.WhenAll(Popular(), Schedule());
-        if (!token.IsCancellationRequested)
-        {
-            busy = false;
-            if (details == null && place is Place.Home or Place.Calendar or Place.Popular) Refresh();
-        }
-
-        async Task Popular()
-        {
-            try
-            {
-                var list = await catalog.PopularAsync(token);
-                if (token.IsCancellationRequested) return;
-                popular = list;
-                if (details == null && place == Place.Home) Refresh();
-            }
-            catch (Exception e) when (e is HttpRequestException or OperationCanceledException) { }
-        }
-        async Task Schedule()
-        {
-            try
-            {
-                var data = await catalog.CalendarAsync(token);
-                if (!token.IsCancellationRequested) calendar = data;
-            }
-            catch (Exception e) when (e is HttpRequestException or OperationCanceledException) { }
-        }
-    }
-
     private void OnKey(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Escape) { Back(); e.Handled = true; return; }
@@ -217,7 +182,7 @@ public partial class MainWindow : Window
             else return;
             e.Handled = true;
         }
-        else if (e.Key == Key.F5) { FetchHome(); e.Handled = true; }
+        else if (e.Key == Key.F5) { RefreshCatalog(); e.Handled = true; }
         else if (e.Key == Key.System && e.SystemKey == Key.Left) { Back(); e.Handled = true; }
     }
 

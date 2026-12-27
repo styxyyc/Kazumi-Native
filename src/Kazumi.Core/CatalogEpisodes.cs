@@ -9,14 +9,25 @@ public sealed record CatalogEpisode(int Number, string Ordinal, string Title = "
     string AirDate = "", int Seconds = 0, int Id = 0)
 {
     public bool HasAlternateNumber => Ordinal != Number.ToString(CultureInfo.InvariantCulture);
+    public bool LocalMapping { get; init; }
     public string Label => $"第 {Ordinal} 集";
-    public string FullLabel => HasAlternateNumber ? $"{Label}  ·  本季第 {Number} 集" : Label;
+    public string FullLabel => HasAlternateNumber ?
+        $"{Label}  ·  {(LocalMapping ? "本地" : "本季")}第 {Number} 集" : Label;
 
     // A directory is a view. Browsing, refreshing or losing the network must not create library entries.
     public static List<CatalogEpisode> DirectoryFor(Entry entry, IReadOnlyList<CatalogEpisode> published)
     {
         var rows = new Dictionary<int, CatalogEpisode>();
-        if (entry.Show.Id > 0)
+        if (entry.Private && entry.Show.Id > 0)
+        {
+            var available = entry.Items.Select(ep => ep.Number).ToHashSet();
+            foreach (var ep in published)
+            {
+                int number = ep.Number - entry.CatalogStart + 1;
+                if (available.Contains(number)) rows.TryAdd(number, ep with { Number = number, LocalMapping = true });
+            }
+        }
+        else if (entry.Show.Id > 0)
         {
             foreach (var ep in published) rows.TryAdd(ep.Number, ep);
             if (entry.Show.Episodes is > 0 and <= 5000)

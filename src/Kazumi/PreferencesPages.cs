@@ -63,7 +63,7 @@ public partial class MainWindow
             {
                 Settings.RotateFeatured = v;
                 main.Refresh();
-            }));
+            }), Link("自定义首页", "显示与排序", () => SelectPage(PreferencePage.Home)));
         }
 
         // The system thumbnail shows the two palettes side by side, independent of the current OS mode.
@@ -183,16 +183,15 @@ public partial class MainWindow
             {
                 Settings.Online = enabled;
                 if (enabled) main.FetchHome();
-                else
-                {
-                    main.network.Cancel();
-                    main.popular.Clear();
-                    main.calendar.Clear();
-                    main.busy = false;
-                }
+                else main.StopOnlineDiscovery();
                 main.Refresh();
             }));
             Note("番剧资料和播出时间表来自 Bangumi，部分横幅来自 AniList。关闭后仍可查看本地视频和观看记录。");
+            Group("剧集图片", Link("TMDB 分集剧照", "连接与设置", () =>
+            {
+                Close();
+                main.OpenTmdbSettings();
+            }));
         }
 
         private void About()
@@ -210,6 +209,7 @@ public partial class MainWindow
                 Render(true);
                 main.CheckUpdates();
             }),Link("打开 GitHub","Windows 分支",() => main.OpenProject(WindowsBranch)));
+            groups.Children.Add(TmdbCredit());
             Group("键盘快捷键", Setting("打开视频", Text("Ctrl + O", 14, Muted)),
                 Setting("打开播放链接", Text("Ctrl + L", 14, Muted)),
                 Setting("搜索", Text("Ctrl + K", 14, Muted)),

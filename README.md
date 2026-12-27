@@ -2,8 +2,8 @@
   <img src="docs/screenshots/icon.png" width="86" alt="Kazumi 暖霞琥珀图标">
   <h1>Kazumi for Windows</h1>
   <p>在 Windows 上整理动画、匹配分集，接着上次的进度看。</p>
-  <p><strong>0.3.0 预览 · Windows 10 / 11 x64 · 简体中文</strong></p>
-  <p><a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v0.3.0/Kazumi-0.3.0-win-x64.zip"><strong>下载 Windows x64 便携 ZIP</strong></a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v0.3.0">校验值与版本说明</a></p>
+  <p><strong>0.4.0 预览 · Windows 10 / 11 x64 · 简体中文</strong></p>
+  <p><a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v0.4.0/Kazumi-0.4.0-win-x64.zip"><strong>下载 Windows x64 便携 ZIP</strong></a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v0.4.0">校验值与版本说明</a></p>
   <p><a href="https://github.com/styxyyc/Kazumi-Native/tree/main">iPhone 和 iPad</a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/tree/macos">Mac</a>　·　<a href="CHANGELOG.md">Windows 版本记录</a></p>
 </div>
 
@@ -12,7 +12,7 @@
   <img src="docs/screenshots/windows-homeLight.png" alt="Windows 首页，左侧为快速访问，右侧是精选和今日放送">
 </picture>
 
-[播放指南](docs/PLAYER.md) · [软件更新](docs/UPDATES.md) · [来源与隐私](docs/SOURCES.md) · [开发计划](docs/PLAN.md) · [0.1.0 功能基线](docs/Windows-Gaps.md) · [验收记录](docs/VERIFICATION.md) · [许可](docs/NOTICE.md)
+[首页与片库](docs/LIBRARY.md) · [播放指南](docs/PLAYER.md) · [软件更新](docs/UPDATES.md) · [来源与隐私](docs/SOURCES.md) · [开发计划](docs/PLAN.md) · [0.1.0 功能基线](docs/Windows-Gaps.md) · [验收记录](docs/VERIFICATION.md) · [许可](docs/NOTICE.md)
 
 ## 第一次使用
 
@@ -31,6 +31,9 @@
 
 - [播放设置](docs/screenshots/windows-playbackPrefs.png)可调整快进步长、默认倍速和画面模式。右键播放画面管理来源、片头片尾、定时暂停、[弹幕](docs/screenshots/windows-danmakuPrefs.png)与过滤规则。拖动进度条可预览本机视频帧。
 - [字幕与音轨](docs/screenshots/windows-subtitlePrefs.png)支持同名多选一、手选记忆、HTTPS 字幕、编码转换、偏移和语言偏好。
+- [首页布局](docs/screenshots/windows-home-layout.png)可拖动排序或隐藏 11 类栏目。主窗与设置使用直角贴边侧栏，点击折叠，拖动分隔线调整宽度。
+- [搜索](docs/screenshots/windows-search.png)支持年份、类型、本机片单和离线三语文字识别。发送预览图到 trace.moe 前需要单独确认。可在[时间表](docs/screenshots/windows-quarter.png)按季度浏览并设置提醒。
+- [片单](docs/screenshots/windows-mylist.png)与追番独立。导入支持排除、补集、追加和静音试播。可给个人作品匹配公开资料，保留单独的历史和名称。
 - [媒体库](docs/screenshots/windows-table.png)可在海报和可排序表格间切换。右键作品管理追番状态，喜爱与追番分别保存。
 - [独立设置](docs/screenshots/windows-settingsLight.png)提供跟随系统、浅色和深色模式，支持四种强调色。首页精选每 8 秒自动切换，可暂停，Shift + 滚轮横向浏览片架。
 - [软件更新](docs/screenshots/windows-updates.png)只选择 Windows x64 资产。下载校验与退出更新分开确认。详见[更新和回退说明](docs/UPDATES.md)。
@@ -44,6 +47,8 @@ Ctrl + O 选择视频，Ctrl + K / Ctrl + F 搜索，Ctrl + 1 至 4 切换主入
 媒体库、文件路径、观看记录、规则和链接以明文保存在 `%LOCALAPPDATA%\Kazumi.Native` 的 `library.json` 及上一版 `.bak`。不要公开此目录或导入敏感链接。升级前可退出并备份整个目录。旧版规则升级后需重新启用。
 
 手选字幕和导入的弹幕可以按集保存副本，原始网址不会随副本保存。在线弹幕检索需自行提供弹弹play 授权，凭据仅写入 Windows 凭据管理器。详见[播放指南](docs/PLAYER.md)。
+
+OCR 需要 x64 Visual C++ 运行库。TMDB 剧照、弹弹play 在线弹幕需用户自行提供获批凭据。放送提醒在应用运行时工作，当天再次打开可补发。详见[首页、搜索与媒体库](docs/LIBRARY.md)。
 
 默认获取 Bangumi 资料及 AniList 横幅。启用规则后，自动匹配可发送公开片名，手动搜索发送确认的关键词。联网资料和自动匹配分别开关。多线路试播产生额外流量。静态网页解析需要 WebView2 Runtime。
 

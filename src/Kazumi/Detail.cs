@@ -10,19 +10,22 @@ public partial class MainWindow
 {
     private Entry? detailOwner;
     private int detailSubject, detailPageIndex = -1, detailPreferred;
-    private bool detailExpanded, detailReversed, detailGrid, detailDescriptions = true;
-    private bool detailAttempted, detailFailed;
+    private bool detailExpanded, detailReversed, detailGrid;
+    private bool detailAttempted, detailFailed, detailWasOnline;
     private CancellationTokenSource? detailWork;
     private IReadOnlyList<CatalogEpisode> detailCatalog = [];
 
     private string DetailEpisodeLabel(Entry entry, int number) =>
         detailOwner == entry && detailSubject == entry.Show.Id &&
-        detailCatalog.FirstOrDefault(ep => ep.Number == number) is { } ep ? ep.FullLabel : $"第 {number} 集";
+        CatalogEpisode.DirectoryFor(entry, detailCatalog).FirstOrDefault(ep => ep.Number == number) is { } ep
+            ? ep.FullLabel : $"第 {number} 集";
 
     private void ResetDetail()
     {
         if (detailOwner == null) return;
         detailOwner = null;
+        ResetDetailInfo();
+        ResetDetailArtwork();
         detailWork?.Cancel();
         detailWork = null;
         detailAttempted = detailFailed = detailExpanded = detailReversed = false;
@@ -67,16 +70,19 @@ public partial class MainWindow
     private void DetailPage(Entry entry)
     {
         var show = entry.Show;
-        if (entry != detailOwner || show.Id != detailSubject)
+        if (entry != detailOwner || show.Id != detailSubject || detailWasOnline != library.Online)
         {
             ResetDetail();
             detailOwner = entry;
             detailSubject = show.Id;
+            detailWasOnline = library.Online;
         }
         if (!detailAttempted) LoadDetailEpisodes(entry);
+        LoadDetailInfo(entry);
+        LoadDetailArtwork(entry);
 
         var episodes = CatalogEpisode.DirectoryFor(entry, detailCatalog);
-        var preferred = entry.Suggested?.Number ?? episodes.FirstOrDefault()?.Number ?? 1;
+        var preferred = entry.PreferredNumber(episodes);
         var current = episodes.FirstOrDefault(x => x.Number == preferred) ?? new(preferred, preferred.ToString());
         if (detailPreferred != preferred)
         {
@@ -87,14 +93,16 @@ public partial class MainWindow
         Page.Children.Add(DetailHero(entry, current, episodes.Count));
         if (!string.IsNullOrWhiteSpace(show.Summary)) Page.Children.Add(DetailSynopsis(show.Summary));
         if (show.Id == 0) return;
+        DetailShortcuts(entry);
 
         var section = new StackPanel().Gap(Inset, 25, Inset);
         Page.Children.Add(section);
         DetailEpisodes(section, entry, episodes, current);
+        DetailPeople(entry);
 
         var actions = new WrapPanel().Gap(Inset, 26, Inset);
-        if (show.Id < 0 && library.Online)
-            actions.Children.Add(Pill("匹配番剧资料", "search", () => MatchMetadata(entry)).Gap(r: 12, b: 6));
+        if (entry.Private)
+            actions.Children.Add(Pill("整理本地作品", "folder", () => ManageLocal(entry)).Gap(r: 12, b: 6));
         if (entry.HasSources)
             actions.Children.Add(Pill("移除播放来源", "trash", () => Confirm("移除播放来源",
                 "移除所有播放来源，保留进度、追番及磁盘上的原文件。", () =>
@@ -164,7 +172,20 @@ public partial class MainWindow
                 Path.GetExtension(item.Source).TrimStart('.').ToUpperInvariant();
             titleGroup.Children.Add(Text($"{kind}   ·   {entry.Items.Count} 集", 13, "#EEFFFFFF", true).Gap(t: 9));
         }
-        else titleGroup.Children.Add(Meta(show).Gap(t: 9));
+        else
+        {
+            titleGroup.Children.Add(Meta(show).Gap(t: 9));
+            var facts = new List<string>();
+            if (show.Rank > 0) facts.Add($"排名 #{show.Rank}");
+            if (show.Votes > 0) facts.Add($"{show.Votes:N0} 人评分");
+            if (show.Studio.Length > 0) facts.Add(show.Studio);
+            if (facts.Count > 0)
+            {
+                var note = Text(string.Join("   ·   ", facts), 12, "#EEFFFFFF");
+                note.ToolTip = note.Text;
+                titleGroup.Children.Add(note.Gap(t: 8));
+            }
+        }
         header.Children.Add(titleGroup);
         content.Children.Add(header);
         content.Children.Add(DetailActions(entry, current, count).Gap(t: wide ? 34 : 25));
@@ -203,12 +224,12 @@ public partial class MainWindow
         return bar;
     }
 
-    private void PlayDetailEpisode(Entry entry, CatalogEpisode episode)
+    private void PlayDetailEpisode(Entry entry, CatalogEpisode episode, bool fromStart = false)
     {
         // Keep the underlying Episode instance for any existing progress, file, binding or subtitle.
         var item = entry.Find(episode.Number) ?? new Episode(episode.Number,
             episode.Title.Length != 0 ? episode.Title : episode.Label, "");
-        Play(entry, item);
+        Play(entry, item, fromStart: fromStart);
     }
 
     private FrameworkElement DetailSynopsis(string text)

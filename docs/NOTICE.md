@@ -9,3 +9,7 @@
 
 - [Html Agility Pack 1.13.2](https://github.com/zzzprojects/html-agility-pack) 用于解析 HTML，随附 [MIT 许可](https://github.com/styxyyc/Kazumi-Native/blob/windows/docs/HtmlAgilityPack-LICENSE.txt)。
 - [Microsoft.Web.WebView2 1.0.4258.31](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4258.31) 用于隔离网页文档。SDK 声明位于发布包的 WebView2-LICENSE.txt 和 WebView2-NOTICE.txt。系统 WebView2 Runtime 不随程序分发。
+
+- 本地文字识别使用 [TesseractOCR 5.5.11](https://www.nuget.org/packages/TesseractOCR/5.5.11) 和简体中文、日语、英语语言包 1.0.0，Apache License 2.0。其原生 Tesseract 与 Leptonica 组件的许可随发行包提供，文件名为 OCR-tesseract.txt 与 OCR-leptonica.txt。[三语模型来源](https://github.com/tesseract-ocr/tessdata_fast)。
+- Microsoft.Extensions.DependencyInjection.Abstractions、Microsoft.Extensions.Logging.Abstractions、Microsoft.Extensions.ObjectPool © Microsoft Corporation 及 .NET Foundation 贡献者，MIT 许可见包内 Microsoft.NETCore.App 许可文件，各自的附加声明随包提供。
+- 用户可选 [trace.moe](https://trace.moe/) 识别预览图、[弹弹play](https://www.dandanplay.com/) 获取授权弹幕、[TMDB](https://www.themoviedb.org/) 获取剧照。This product uses the TMDB API but is not endorsed or certified by TMDB. TMDB 标志取自 Kazumi Native 上游声明。各在线服务及资料归相应权利人。

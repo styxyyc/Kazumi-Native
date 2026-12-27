@@ -14,20 +14,20 @@
   <Grid x:Name="Shell">
    <Grid.ColumnDefinitions><ColumnDefinition x:Name="Rail" Width="220"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
    <Border x:Name="Sidebar" Background="{DynamicResource RailBrush}" BorderBrush="{DynamicResource LineBrush}"
-           CornerRadius="18" Margin="8,8,0,8" BorderThickness="1">
-    <Grid Margin="9,0">
-     <Grid.RowDefinitions><RowDefinition Height="40"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+           BorderThickness="0,0,1,0" SnapsToDevicePixels="True">
+    <Grid x:Name="RailContent" Margin="12,0,12,0">
+     <Grid.RowDefinitions><RowDefinition Height="52"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
      <Grid Background="Transparent" MouseLeftButtonDown="DragTitle">
       <Image x:Name="Mark" Width="23" Height="23" Margin="9,0" HorizontalAlignment="Left" RenderOptions.BitmapScalingMode="HighQuality"/>
       <StackPanel x:Name="RailActions" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"/>
      </Grid>
      <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-      <StackPanel x:Name="Navigation" Margin="0,4,0,0"/>
+      <StackPanel x:Name="Navigation" Margin="0,2,0,0"/>
      </ScrollViewer>
-     <StackPanel x:Name="Utilities" Grid.Row="2" Margin="0,5,0,8"/>
+     <StackPanel x:Name="Utilities" Grid.Row="2" Margin="0,7,0,12"/>
     </Grid>
    </Border>
-   <Thumb x:Name="Divider" Width="7" HorizontalAlignment="Right" Margin="0,18,-4,18"
+   <Thumb x:Name="Divider" Width="7" HorizontalAlignment="Right" Margin="0,6,-3,6"
           Panel.ZIndex="3" Cursor="SizeWE" DragDelta="ResizeRail" DragCompleted="RailResized">
     <Thumb.Template><ControlTemplate TargetType="Thumb">
      <Border Background="Transparent"><Border x:Name="grip" Width="2" CornerRadius="1" Background="Transparent"/></Border>

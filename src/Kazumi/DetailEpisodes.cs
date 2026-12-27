@@ -65,7 +65,8 @@ public partial class MainWindow
                 return start == end ? At(start).Label : $"{At(start).Ordinal} – {At(end).Ordinal}";
             }
 
-            if (rows.Count > 1)
+            bool hasSynopsis = !grid && rows.Any(ep => ep.Synopsis.Length > 0);
+            if (rows.Count > 1 || hasSynopsis)
             {
                 var controls = new DockPanel { LastChildFill = false }.Gap(t: 9, b: 5);
                 if (pages > 1)
@@ -96,12 +97,13 @@ public partial class MainWindow
                     range.ToolTip = $"第 {detailPageIndex + 1} 页，共 {pages} 页";
                     controls.Children.Add(Row(back, range, next).Gap(r: 12));
                 }
-                if (!grid && rows.Any(ep => ep.Synopsis.Length > 0))
+                if (hasSynopsis)
                 {
-                    var text = detailDescriptions ? "隐藏简介" : "显示简介";
+                    var text = library.ShowEpisodeDescriptions ? "隐藏简介" : "显示简介";
                     controls.Children.Add(ButtonOf(Text(text, 12, Amber), text, () =>
                     {
-                        detailDescriptions = !detailDescriptions;
+                        library.ShowEpisodeDescriptions = !library.ShowEpisodeDescriptions;
+                        Save();
                         Draw();
                     }));
                 }
@@ -116,7 +118,7 @@ public partial class MainWindow
                 layout.SetResourceReference(StyleProperty, "Rounded");
                 layout.Background = Ink(Fill);
                 DockPanel.SetDock(layout, Dock.Right);
-                controls.Children.Add(layout);
+                if (rows.Count > 1) controls.Children.Add(layout);
                 var sort = detailReversed ? "正序" : "倒序";
                 var reorder = ButtonOf(Row(Text(detailReversed ? "↑" : "↓", 15, Amber),
                     Text(sort, 12, Amber).Gap(l: 6)), sort, () =>
@@ -126,7 +128,7 @@ public partial class MainWindow
                     Draw();
                 });
                 DockPanel.SetDock(reorder, Dock.Right);
-                controls.Children.Add(reorder.Gap(r: 14));
+                if (rows.Count > 1) controls.Children.Add(reorder.Gap(r: 14));
                 episodes.Children.Add(controls);
             }
 
@@ -152,12 +154,14 @@ public partial class MainWindow
         var ordinal = Text(episode.Ordinal, episode.Ordinal.Length > 4 ? 12 : 15,
             selected ? OnAccent : Pale, true);
         ordinal.HorizontalAlignment = HorizontalAlignment.Center;
-        badge.Children.Add(new Border
+        var tile = new Border
         {
             Background = Ink(selected ? Amber : Fill),
             CornerRadius = new(13),
             Child = ordinal
-        });
+        };
+        badge.Children.Add(tile);
+        if (!grid) LoadEpisodeStill(entry, episode.Number, tile, ordinal, selected);
         if (item?.Finished == true)
         {
             badge.Children.Add(new Border
@@ -184,7 +188,7 @@ public partial class MainWindow
             line.Children.Add(badge.Gap(r: 13));
             var content = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             content.Children.Add(Text(episode.Title.Length > 0 ? episode.Title : episode.Label, 13, Pale, true));
-            if (detailDescriptions && episode.Synopsis.Length > 0)
+            if (library.ShowEpisodeDescriptions && episode.Synopsis.Length > 0)
             {
                 var summary = Para(episode.Synopsis, 12, Muted);
                 summary.LineHeight = 15;
@@ -199,9 +203,9 @@ public partial class MainWindow
 
         var button = ButtonOf(line, $"播放第 {episode.Ordinal} 集", () => PlayDetailEpisode(entry, episode));
         AutomationProperties.SetHelpText(button, label + " " + episode.Title);
-        button.ToolTip = label + (episode.Title.Length > 0 ? "  ·  " + episode.Title : "") + "\n右键选择本集来源";
+        button.ToolTip = label + (episode.Title.Length > 0 ? "  ·  " + episode.Title : "") + "\n右键查看详情、标记进度或选择来源";
         button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        button.PreviewMouseRightButtonUp += (_, e) => { e.Handled = true; Sources(entry, episode.Number); };
+        button.PreviewMouseRightButtonUp += (_, e) => { e.Handled = true; DetailEpisodeSheet(entry, episode); };
         button.PreviewKeyDown += (_, e) =>
         {
             if (e.Key == Key.Apps || e.Key == Key.F10 && Keyboard.Modifiers == ModifierKeys.Shift)
@@ -223,7 +227,7 @@ public partial class MainWindow
     private static string EpisodeNotes(CatalogEpisode episode, Episode? item)
     {
         var notes = new List<string>();
-        if (episode.HasAlternateNumber) notes.Add($"本季第 {episode.Number} 集");
+        if (episode.HasAlternateNumber) notes.Add($"{(episode.LocalMapping ? "本地" : "本季")}第 {episode.Number} 集");
         if (episode.AirDate.Length > 0) notes.Add(episode.AirDate);
         if (episode.Seconds > 0)
             notes.Add(episode.Seconds < 60 ? $"{episode.Seconds} 秒" : $"{episode.Seconds / 60} 分钟");
@@ -235,17 +239,55 @@ public partial class MainWindow
 
     private void DetailEpisodeSheet(Entry entry, CatalogEpisode episode)
     {
-        ShowSheet(episode.FullLabel);
+        var token = ShowSheet(episode.FullLabel);
+        int subject = entry.Show.Id;
+        var preview = new Border { CornerRadius = new(10), Height = 197, Visibility = Visibility.Collapsed };
+        Dialog.Children.Add(preview.Gap(b: 14));
+        LoadEpisodeStill(entry, episode.Number, preview);
         if (episode.Title.Length > 0) Dialog.Children.Add(Para(episode.Title, 17, Pale).Gap(b: 9));
         var item = entry.Find(episode.Number);
         var notes = EpisodeNotes(episode, item);
         if (notes.Length > 0) Dialog.Children.Add(Para(notes, 13).Gap(b: 12));
-        if (episode.Synopsis.Length > 0) Dialog.Children.Add(Para(episode.Synopsis, 14, Pale).Gap(b: 18));
-        if (item?.Primary is { } source) Dialog.Children.Add(Para(source.Description, 13).Gap(b: 12));
-        Dialog.Children.Add(Row(Pill("播放", "play", () =>
+        if (episode.Synopsis.Length > 0)
         {
+            Dialog.Children.Add(Para(episode.Synopsis, 14, Pale).Gap(b: 8));
+            if (library.Online && entry.Show.Id > 0)
+                Dialog.Children.Add(DetailLink("link", "翻译简介", () => TranslateSynopsis(episode.Synopsis)).Gap(b: 12));
+        }
+        if (item?.Primary is { } source) Dialog.Children.Add(Para(source.Description, 13).Gap(b: 12));
+        var actions = new WrapPanel();
+        Dialog.Children.Add(actions.Gap(t: 4));
+        actions.Children.Add(Pill(item?.Resume > 0 && library.Resume ? "继续播放" : "播放", "play",
+            () => PlayDetailEpisode(entry, episode), true).Gap(r: 9, b: 9));
+        actions.Children.Add(Pill("选择来源", "screen", () => Sources(entry, episode.Number)).Gap(r: 9, b: 9));
+        bool seen = item?.Finished == true;
+        var mark = Pill(seen ? "标为未看" : "标为看过", "check", () =>
+        {
+            if (token.IsCancellationRequested || details != entry || entry.Show.Id != subject) return;
+            var current = entry.Find(episode.Number);
+            if (item != current || (current?.Finished == true) != seen)
+            {
+                DetailEpisodeSheet(entry, episode);
+                Notify("本集的观看记录已更新，请重新选择。");
+                return;
+            }
+            if (activePlayer?.IsPlayingEntry(entry, episode.Number) == true)
+            {
+                Notify("请先关闭本集播放，再标记进度。");
+                return;
+            }
             Dismiss();
-            PlayDetailEpisode(entry, episode);
-        }, true), Pill("选择来源", "screen", () => Sources(entry, episode.Number)).Gap(l: 10)));
+            if (!entry.MarkWatched(episode.Number, !seen)) return;
+            library.Store(entry);
+            Save();
+            Refresh();
+            Notify(seen ? "已标为未看" : "已标为看过");
+        }, active: seen);
+        actions.Children.Add(mark.Gap(r: 9, b: 9));
+        if (item?.Resume > 0 || seen || entry.IntroSeconds > 0)
+            actions.Children.Add(Pill("从头播放", "repeat", () => PlayDetailEpisode(entry, episode, true)).Gap(r: 9, b: 9));
+        AddEpisodeActions(entry, episode, actions);
     }
+
+    partial void AddEpisodeActions(Entry entry, CatalogEpisode episode, WrapPanel actions);
 }

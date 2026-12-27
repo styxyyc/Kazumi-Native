@@ -13,7 +13,7 @@ public partial class MainWindow
 {
     private PreferencesWindow? preferences;
 
-    private enum PreferencePage { General, Playback, Subtitles, Danmaku, Rules, Network, Updates, About }
+    private enum PreferencePage { General, Home, Playback, Subtitles, Danmaku, Rules, Network, Reminders, Updates, About }
 
     private void OpenPreferences() => ShowPreferences(PreferencePage.General);
 
@@ -24,6 +24,10 @@ public partial class MainWindow
             preferences = new PreferencesWindow(this, initial);
             preferences.Closed += (_, _) => preferences = null;
             preferences.Show();
+        }
+        else if (initial != PreferencePage.General)
+        {
+            preferences.SelectPage(initial);
         }
         if (preferences.WindowState == WindowState.Minimized) preferences.WindowState = WindowState.Normal;
         preferences.Activate();
@@ -43,11 +47,13 @@ public partial class MainWindow
         private static readonly (PreferencePage Page, string Title, string Icon)[] Sections =
         [
             (PreferencePage.General, "通用", "setup"),
+            (PreferencePage.Home, "首页布局", "home"),
             (PreferencePage.Playback, "播放", "screen"),
             (PreferencePage.Subtitles, "字幕与音轨", "subtitle"),
             (PreferencePage.Danmaku, "弹幕", "danmaku"),
             (PreferencePage.Rules, "视频源规则", "library"),
             (PreferencePage.Network, "网络与资料", "link"),
+            (PreferencePage.Reminders, "放送提醒", "bell"),
             (PreferencePage.Updates, "软件更新", "repeat"),
             (PreferencePage.About, "关于 Kazumi", "info")
         ];
@@ -83,6 +89,12 @@ public partial class MainWindow
             Render();
         }
 
+        internal void SelectPage(PreferencePage target)
+        {
+            page = target;
+            Render(true);
+        }
+
         internal void Render(bool resetScroll = false)
         {
             double offset = resetScroll ? 0 : scroll?.VerticalOffset ?? 0;
@@ -108,6 +120,8 @@ public partial class MainWindow
             switch (page)
             {
                 case PreferencePage.General: General(); break;
+                case PreferencePage.Home: HomeSettings(); break;
+                case PreferencePage.Reminders: ReminderSettings(); break;
                 case PreferencePage.Playback: Playback(); break;
                 case PreferencePage.Subtitles: SubtitleSettings(); break;
                 case PreferencePage.Danmaku: DanmakuSettings(); break;
@@ -169,19 +183,18 @@ public partial class MainWindow
 
         private Grid Sidebar()
         {
-            var shell = new Grid().Gap(9, 9, 4, 9);
+            var shell = new Grid();
             shell.Children.Add(new Border
             {
-                Background = Ink(RailFill), CornerRadius = new(12),
-                BorderBrush = Ink(Dark ? Hairline : "#FFFFFF"), BorderThickness = new(1),
-                Effect = new DropShadowEffect { BlurRadius = 20, ShadowDepth = 2, Opacity = Dark ? .13 : .08 }
+                Background = Ink(RailFill), BorderBrush = Ink(Hairline),
+                BorderThickness = new(0, 0, 1, 0), SnapsToDevicePixels = true
             });
-            var nav = new StackPanel().Gap(10, 0, 10);
+            var nav = new StackPanel().Gap(12, 0, 13);
             var list = new ScrollViewer
             {
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = nav,
-                Margin = new Thickness(0, 34, 0, 7)
+                Margin = new Thickness(0, 56, 1, 10)
             };
             list.SetResourceReference(StyleProperty, "PageScroll");
             shell.Children.Add(list);
@@ -190,8 +203,16 @@ public partial class MainWindow
                 collapsed = !collapsed;
                 Render();
             }, 34, 19, Muted);
-            toggle.HorizontalAlignment = HorizontalAlignment.Center;
-            nav.Children.Add(toggle.Gap(b: 18));
+            toggle.HorizontalAlignment = collapsed ? HorizontalAlignment.Center : HorizontalAlignment.Right;
+            toggle.VerticalAlignment = VerticalAlignment.Top;
+            WindowChrome.SetIsHitTestVisibleInChrome(toggle, true);
+            shell.Children.Add(toggle.Gap(0, 9, collapsed ? 0 : 12));
+            if (!collapsed)
+            {
+                var title = Text("设置", 15, Pale, true).Gap(22, 15);
+                title.VerticalAlignment = VerticalAlignment.Top;
+                shell.Children.Add(title);
+            }
             foreach (var (target, label, icon) in Sections)
             {
                 if (target == PreferencePage.Network)
@@ -220,7 +241,7 @@ public partial class MainWindow
                     AutomationProperties.SetItemStatus(choice, "已选择");
                     choice.Loaded += (_, _) => choice.BringIntoView();
                 }
-                nav.Children.Add(choice);
+                nav.Children.Add(choice.Gap(b: 2));
             }
             return shell;
         }

@@ -49,8 +49,8 @@ internal static class Design
         string value = hex switch
         {
             Base => Dark ? "#242527" : "#FFFFFF",
-            RailFill => Dark ? "#2D2F30" : "#FAFAFB",
-            Selected => Dark ? "#48494A" : "#E0E0E2",
+            RailFill => Dark ? "#2A2B2D" : "#F7F7F8",
+            Selected => Dark ? "#424447" : "#E6E6E9",
             Pale => Dark ? "#F0F0F1" : "#202123",
             Opposite => Dark ? "#17181A" : "#FFFFFF",
             Muted => Dark ? "#BBBCBF" : "#606267",
@@ -131,6 +131,9 @@ internal static class Design
         ["link"] = "M10 6 L12 4 A5.7 5.7 0 1 1 20 12 L17 15 M14 18 L12 20 A5.7 5.7 0 1 1 4 12 L7 9 M8 16 L16 8",
         ["file"] = "M5 3 H15 L20 8 V21 H5 Z M14 3 V9 H20 M10 12 V17 L14 14.5 Z",
         ["sidebar"] = "M4 4 H20 Q22 4 22 6 V18 Q22 20 20 20 H4 Q2 20 2 18 V6 Q2 4 4 4 Z M9 4 V20",
+        ["bell"] = "M4 17 C4 16 6 15 6 12 V9 A6 6 0 0 1 18 9 V12 C18 15 20 16 20 17 H4 Z M10 20 Q12 23 14 20 M12 2 V3",
+        ["up"] = "M5 15 L12 8 19 15",
+        ["grip"] = "M6 8 H18 M6 12 H18 M6 16 H18",
         ["subtitle"] = "M4 4 H20 Q22 4 22 6 V18 Q22 20 20 20 H4 Q2 20 2 18 V6 Q2 4 4 4 Z M5 12 H8 M12 12 H19 M5 16 H13 M17 16 H19",
         ["danmaku"] = "M6 4 H18 Q22 4 22 8 V15 Q22 18 18 18 H11 L6 21 V18 Q2 18 2 15 V8 Q2 4 6 4 Z M7 9 H15 M11 13 H17",
         ["screen"] = "M4 4 H20 Q22 4 22 6 V16 Q22 18 20 18 H4 Q2 18 2 16 V6 Q2 4 4 4 Z M9 21 H15 M10 8 V14 L15 11 Z",

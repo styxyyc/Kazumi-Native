@@ -6,6 +6,10 @@ namespace Kazumi.Core;
 public sealed record ImportItem(string Path, int Number, string Name, string? Subtitle = null)
 {
     public IReadOnlyList<string> SubtitleOptions { get; init; } = Subtitle == null ? [] : [Subtitle];
+    // Number is the legacy best-effort placement. Review must see the original hints, including duplicates.
+    public int OriginalNumber { get; init; } = Number;
+    public int? Season { get; init; }
+    public int FileOrder { get; init; }
 }
 
 public static class MediaImport
@@ -27,7 +31,9 @@ public static class MediaImport
     private static readonly Regex ReleaseDate = new(
         @"(?<![0-9])(?:19|20)[0-9]{2}[-.](?:0?[1-9]|1[0-2])[-.](?:0?[1-9]|[12][0-9]|3[01])(?![0-9])");
     private static readonly Regex ExplicitEpisode = new(
-        @"(?:(?:S[0-9]{1,2}[ ._-]*|(?<![a-z0-9]))E(?:P(?:ISODE)?)?[ ._-]*(?<n>[0-9]{1,4})(?![0-9])|第\s*(?<n>[0-9]{1,4})\s*[集话話回])(?:v[0-9]+)?", Options);
+        @"(?:(?:S[0-9]{1,2}[ ._-]*|(?<![a-z0-9]))E(?:P(?:ISODE)?)?[ ._-]*(?<n>[0-9]{1,4})(?![0-9])|第\s*(?<n>[0-9]{1,4})\s*[集话話回]|(?<![a-z0-9])\d{1,2}x(?<n>\d{1,3})(?![0-9]))(?:v[0-9]+)?", Options);
+    private static readonly Regex SeasonHint = new(
+        @"s(?<s>\d{1,2})(?=[ ._-]*ep?[ ._-]*\d)|(?<![a-z0-9])s(?:eason)?[ ._-]*(?<s>\d{1,3})(?=[^a-z0-9]|$)|(?<![a-z0-9])(?<s>\d{1,2})x\d{1,3}(?!\d)|第\s*(?<s>\d{1,3}|[零〇一二三四五六七八九十]{1,3})\s*季", Options);
     private const string NumberToken = @"(?<n>[0-9]{1,4})(?:v[0-9]+)?(?=$|[ _.\-–—·\[【(（])";
     private static readonly Regex[] EpisodePatterns =
     [
@@ -117,7 +123,7 @@ public static class MediaImport
             var matches = byStem.TryGetValue(stem, out var candidates)
                 ? candidates.OrderBy(p => !FileNames.Equals(Path.ChangeExtension(p, null), stem)).ToArray() : [];
             result.Add(new ImportItem(path, used.Add(number) ? number : 0, name, matches.FirstOrDefault())
-                { SubtitleOptions = matches });
+                { SubtitleOptions = matches, OriginalNumber = number, Season = SeasonFor(path), FileOrder = result.Count });
         }
         int next = 1;
         for (int i = 0; i < result.Count; ++i)
@@ -152,6 +158,21 @@ public static class MediaImport
 
     private static bool IsChinese(string path) =>
         Regex.IsMatch(Path.GetFileName(path), @"\.(?:zh|chs|cht|简体|繁体)", Options);
+
+    internal static int? SeasonFor(string path)
+    {
+        var hint = SeasonHint.Match(Path.GetFileNameWithoutExtension(path));
+        if (!hint.Success) hint = SeasonHint.Match(Path.GetFileName(Path.GetDirectoryName(path)) ?? "");
+        if (!hint.Success) return null;
+        string value = hint.Groups["s"].Value.Replace('〇', '零');
+        if (int.TryParse(value, out var number)) return number;
+        const string digits = "零一二三四五六七八九";
+        int ten = value.IndexOf('十');
+        if (ten < 0) return value.Length == 1 ? digits.IndexOf(value[0]) : null;
+        int tens = ten == 0 ? 1 : digits.IndexOf(value[0]);
+        int ones = ten == value.Length - 1 ? 0 : digits.IndexOf(value[^1]);
+        return tens > 0 && ones >= 0 ? tens * 10 + ones : null;
+    }
 
     private static (int Number, string Series, string Name) Parse(string path)
     {
