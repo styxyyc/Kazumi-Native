@@ -1,0 +1,9 @@
+{
+  "name": "kazumi",
+  "version": "0.1.0",
+  "modelVersion": "26.0.0",
+  "description": "Kazumi Native for HarmonyOS",
+  "license": "GPL-3.0-only",
+  "dependencies": {},
+  "devDependencies": {}
+}

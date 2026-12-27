@@ -1,0 +1,28 @@
+{
+  "module": {
+    "name": "entry",
+    "type": "entry",
+    "mainElement": "EntryAbility",
+    "deviceTypes": ["phone", "tablet"],
+    "deliveryWithInstall": true,
+    "installationFree": false,
+    "pages": "$profile:main_pages",
+    "abilities": [{
+      "name": "EntryAbility",
+      "srcEntry": "./ets/entryability/EntryAbility.ets",
+      "description": "$string:intro",
+      "icon": "$media:app_icon",
+      "label": "$string:app_name",
+      "startWindowIcon": "$media:app_icon",
+      "startWindowBackground": "$color:launch",
+      "exported": true,
+      "orientation": "auto_rotation_restricted",
+      "launchType": "singleton",
+      "skills": [{ "entities": ["entity.system.home"], "actions": ["ohos.want.action.home"] }]
+    }],
+    "requestPermissions": [
+      { "name": "ohos.permission.INTERNET" },
+      { "name": "ohos.permission.FILE_ACCESS_PERSIST" }
+    ]
+  }
+}

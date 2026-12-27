@@ -1,0 +1,78 @@
+# 0.1.0 验收记录
+
+2026 年 12 月 28 日 · [未签名 HAP](https://github.com/styxyyc/Kazumi-Native/releases/download/harmonyos-v0.1.0/Kazumi-HarmonyOS-0.1.0-release-unsigned.hap) · [校验文件](https://github.com/styxyyc/Kazumi-Native/releases/download/harmonyos-v0.1.0/Kazumi-HarmonyOS-0.1.0-release-unsigned.hap.sha256) · [iOS 对照](IOS.md)
+
+## 交付结论
+
+**适合自行签名后开展实机测试。** 已验证主机规则解析、持久化、部分真实服务、播放器状态处理、ArkUI 预览与打包。没有已连接设备或已创建的模拟器，尚未在 HarmonyOS 7.0.0.130 上实测安装、出画、声音、切后台和旋转。
+
+| 层级 | 结果 | 覆盖范围 |
+| --- | --- | --- |
+| 主机自动测试 | 43 通过，0 失败，0 跳过 | 使用 Hvigor 附带的 TypeScript 编译器装入工程的非 UI ArkTS 逻辑。文件操作映射到临时目录，媒体事件及部分网络响应使用替身。 |
+| 主机公开接口 | 已取回并解析 | 通过开发电脑已有的网络代理请求 Bangumi 日历 7 天、热门 24 项、评分列表 20 项。搜索「葬送的芙莉莲」得到 5 个候选，条目 400602 含 28 集正片。AniList 可取回对应横幅信息。设备网络独立于主机。 |
+| 主机规则仓库 | 14 条已检查，1 条格式兼容，0 条读取失败 | [KazumiRules 对照版本](https://github.com/Predidit/KazumiRules/tree/c825b5b49d1628c4d56687f619da5ce740a17cae)。只读 GitHub 规则元数据和 JSON。第三方视频站的搜索、播放及稳定性未做实网验收。 |
+| 真实授权片段 | 主机解析、取回、解码通过 | 输入本项目的静音 MP4 地址，走本地索引、片名匹配、分集绑定与地址重新解析。HTTP Range 返回 206，完整响应 200。详见下文。 |
+| 华为 SDK Previewer | 页面与交互已检查 | 正式编译入口可加载。预览器中未取得有效的应用沙箱，显示存储提示，未在采集窗口内获得网络片目。完整页面与点击回放使用单独的调试副本。 |
+| 模拟器 | 未测 | `Emulator.exe -list` 返回 `[Empty]`，没有已配置实例。 |
+| 两款真机 | 未测 | `hdc list targets` 返回 `[Empty]`。未进行签名、安装和原生 AVPlayer 解码测试。 |
+| Release HAP | 构建与验包通过 | 原工程与独立空目录均可构建。7 个内部文件的长度及 SHA-256 逐项一致，包含 `ets/modules.abc`。 |
+
+## 核心验收场景
+
+| 操作 | 已有证据 | 仍需在设备确认 |
+| --- | --- | --- |
+| 搜索、进详情、点爱心、选第 2 集 | SDK 点击回放，搜索结果和详情采用公开数据快照。喜爱、追番与取消操作另有主机测试。 | 实际设备网络、键盘及手势区域 |
+| 自动或手动配源 | 唯一标题、重复编号、缺集、预告、错误线路、1 对 13 的偏移、过期 URL 刷新、停用和移除规则均有测试。隔离回放核对导入、默认停用、启用、选源和确认。 | 已获授权站点真实返回的编码、请求头及清单 |
+| 第 2 集拖到约 01:20，暂停、切换全屏状态后退出 | SDK 模拟播放回放在首页显示[第 2 集 · 01:20](screenshots/Phone-Resume.jpg)。主机还模拟了旋转换表面、定位中切后台和暂停状态恢复。 | 系统强制转向、屏幕安全区、返回手势与硬件出画 |
+| 退出进程、恢复第 2 集，再看第 1 集 | 第一个 Node 进程按真实存储逻辑写入 80,000 毫秒并结束。第二个进程从磁盘恢复第 2 集并重新解析对应地址，保存第 1 集的 2,750 毫秒。父进程独立读盘，确认喜爱、绑定及两集时间保留。 | 在设备上结束应用进程，再从首页实际起播 |
+| 断网、失效链接、快速换集 | 主机模拟网络失败、过期 URL、晚到的旧播放器事件、旧画面释放与新播放器创建重叠。预览检查错误提示、重试、手动换源入口。 | 中途断开真实网络，确认超时和恢复体验 |
+| 手势、速度与后台 | 预览回放覆盖轻点显隐、双击中央和右侧、横滑、拖动、暂停、切集、1.5× 长按到 2× 后恢复。模拟音频中断与后台不强制复播。 | 有声视频下的音频焦点、来电、蓝牙、重复发声及真实倍速 |
+| 本地文件与片库 | 主机覆盖 UTF-8、写入中断、短写、损坏回退、缓存隔离及文件描述符释放。 | 系统选择器、临时授权和跨重启长期读取 |
+
+### 媒体探测
+
+使用仓库已有的[《暮色湖畔》静音片段](https://github.com/styxyyc/Kazumi-Native/blob/7633653d235522a36d50de9b00715af31bb9a9ee/src/Kazumi/Assets/Dusk.mp4)作为外部输入。主机获取 2,186,718 字节，与原片 SHA-256 `0c3d271303b98d7beb703d7d3acf6d617bc4625f935066467328372449f0e167` 一致。FFmpeg 可完整解码 H.264 High、1280 × 720、24 fps、40 秒的原片。另在临时目录循环拼接成 120 秒视频，确认 80 秒位置可解码。未使用或打包第三方剧集。
+
+主机解码证据限于该文件和 FFmpeg。系统 AVPlayer 的真机首帧、HLS、拖动位置、音轨和请求头仍需分别验证。
+
+### 界面检查
+
+| 模板 | SDK 分辨率与预览密度 | 检查内容 |
+| --- | --- | --- |
+| 手机 | 1308 × 2880，横屏反向，480 dpi | [首页](screenshots/Phone-Home.jpg)、[搜索](screenshots/Phone-Search.jpg)、[浅色详情](screenshots/Phone-Detail.jpg)、[深色详情](screenshots/Phone-Detail-Dark.jpg)、[横屏控制条](screenshots/Phone-Player.jpg)、[设置](screenshots/Phone-Settings.jpg) |
+| 平板 | 2800 × 1840，竖屏反向，320 dpi | [横屏首页](screenshots/Pad-Home.jpg)、[双列详情](screenshots/Pad-Detail.jpg)、[竖屏深色首页](screenshots/Pad-Home-Portrait-Dark.jpg)、居中选源面板 |
+
+分辨率参考[手机规格](https://consumer.huawei.com/cn/phones/pura90-pro-max/specs/)和[平板规格](https://consumer.huawei.com/ae-en/tablets/matepad-pro-12-2/specs/)。密度是预览参数，不代表两台设备的实际显示设置。SDK 无法覆盖挖孔、状态栏、系统手势区、软键盘与真实窗口方向变化。界面截图中的封面、资料、规则应答和静帧在独立调试目录回放。该目录不随代码或 HAP 发布。
+
+## 构建与校验
+
+- 以 [README 的构建命令](../README.md#在-windows-构建)为准。工具链为 Command Line Tools 26.0.0.865、HarmonyOS SDK 26.0.0.105 Release、Hvigor 6.26.9、Node 24.14.1 和 JDK 21，API 26。参见[华为 SDK 版本说明](https://developer.huawei.com/consumer/en/doc/harmonyos-releases/sdk-version-percentage)和 [AVPlayer 接口](https://developer.huawei.com/consumer/cn/doc/harmonyOS-references/arkts-apis-media-avplayer/)。
+- 构建保留 6 处媒体和音频接口系统能力告警。工程包含运行时能力判断及失败恢复，两款目标设备的系统能力仍待验证。未配置签名，Hvigor 的缺少签名配置提示符合预期。
+- `tools/Verify.ps1` 读取 HAP 的 7 项清单，核对 `net.kazumi.harmony`、`0.1.0 (1)`、API 26、Release、手机和平板、两项权限和唯一入口。检查字节码包含系统播放器路径，未发现已知测试标记。华为 `hap-sign-tool verify-app` 明确返回 `No Hap Signing Block before ZIP Central Directory`，确认包内没有签名块。
+- HAP 中的 ZIP 时间戳会随构建改变。校验下载文件时请使用本次发布的整包哈希。原工程和干净目录两份包的字节码 SHA-256 均为 `e60e734e90af1bd598bcb6b22a739bf4e743611da0c1e91da8b78b88ab6b1819`。
+
+| 发布文件 | 字节数 | SHA-256 |
+| --- | ---: | --- |
+| `Kazumi-HarmonyOS-0.1.0-release-unsigned.hap` | 471,613 | `9b661840ab108aecb983f37a86ab4c10d6005faa7dbac3bf6bb148a356a5f84d` |
+
+完成构建并设置 `KAZUMI_TOOL_ROOT` 后，可按需复核正式入口和规则仓库。
+
+```powershell
+pwsh -NoProfile -File .\tools\Preview.ps1 -Device Phone -Name Home
+pwsh -NoProfile -File .\tools\Preview.ps1 -Device Tablet -Dark -Name PadDark
+$cli = Join-Path $env:KAZUMI_TOOL_ROOT 'command-line-tools'
+$env:KAZUMI_TYPESCRIPT = Join-Path $cli 'hvigor/hvigor/node_modules/typescript'
+& "$cli/tool/node/node.exe" --use-env-proxy --use-system-ca tests/repository-probe.cjs
+```
+
+前两条命令加载编译产物，可在 `.local/frames` 查看入口画面，不会自动生成使用快照的文档截图。最后一条只读公开规则 JSON，需要能访问 GitHub，结果随上游变更。默认主机测试不联网。
+
+## 两台设备的复测顺序
+
+在 `SCA-AL00` 与 `MRDI-W10` 上分别记录系统版本、方向、来源类型和实际恢复时间。先签名安装，再依次操作。
+
+1. 搜索有两集以上的作品，收藏后切到媒体库核对。为前两集分别准备有声、超过两分钟、允许使用的文件或 HTTPS 媒体。
+2. 播放第 2 集，拖到 01:20 左右，进入横屏全屏。用系统返回退出全屏，暂停再返回详情，结束应用进程。
+3. 重启后从「继续观看」点播放，记录集号和第一帧时间。切到第 1 集，再退回详情，核对两集各自的进度。
+4. 快速切集、长按加速、切后台和恢复，观察是否重叠出声。断网并换成无效链接，验证可原地重试或手动选源。
+5. 核对手机打孔区、手势条和键盘避让，平板横竖屏导航、双列列表和弹层。再次启动检查文件授权及媒体库。
