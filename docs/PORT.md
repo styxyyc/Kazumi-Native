@@ -8,7 +8,11 @@ GitHub [Kazumi-Native](https://github.com/styxyyc/Kazumi-Native) 的 HEAD 指向
 | macOS | [macos · 89caa90](https://github.com/styxyyc/Kazumi-Native/tree/89caa901c2b876e3f76fd20ceb3d924209bebebe) | README、Documentation/Images/Home.jpg、LocalMedia.swift，核对来源引用与副本管理 |
 | Windows | [windows · 9cecc48](https://github.com/styxyyc/Kazumi-Native/tree/9cecc483a8a97da28fbc4a8ce2f4afb4e6c9c8c4) | 本地 Windows 工作区 的 HEAD 与远端相同。README、STATUS、PLAYER、SOURCES、NOTICE、首页截图、MediaImport、CatalogEpisodes、CatalogSearch 和 ImportTests |
 
-## 行为与取舍
+## 0.4.0 更新
+
+最低 Android 14。底栏恢复为「首页、媒体库、时间表、搜索」，历史并入媒体库，喜爱和追番独立。当前界面与功能以[版本记录](ACCEPTANCE-040.md)和[来源说明](SOURCES-040.md)为准。后续还核对了 iPhone 的设计说明、搜索与时间表、播放偏好和片库格式，以及 Windows 的规则索引格式。
+
+## 首版行为与取舍
 
 - iPhone 的 0.70 宽高比海报、青色强调、深色渐变标题、黑色主播放键和单列分集沿用到手机。首版将追番和收藏合并为爱心，底部用「历史」替代完整时间表。390 dp 优先，片架可横滑，海报墙自适应列数。使用 Compose BackHandler 处理系统返回，背景和列表锁竖屏，播放期间允许旋转。
 - 原项目有文件、链接和规则三类路径。规则启用后按片名或原名选取唯一命中，从线路里按明确的集号或手动偏移解析候选地址。Windows 还可在静态网页查找媒体标签。首版选择已经存在的本地视频和 HTTPS 直链路径，不内置站点，不解析第三方网页，不绕过登录、付费或内容保护。
@@ -17,4 +21,3 @@ GitHub [Kazumi-Native](https://github.com/styxyyc/Kazumi-Native) 的 HEAD 指向
 - Media3 负责音频焦点和耳机断开处理。准备成功后开始记录，每约 2.4 秒及拖动、暂停、切集和退出时保存。完整播完重播从零开始。状态切后台暂停，播放失败可重试、换源或返回。
 
 原始参考声明见 [Native-NOTICE.md](Native-NOTICE.md) 和 [Native-THIRD_PARTY_LICENSES.md](Native-THIRD_PARTY_LICENSES.md)，其内部相对链接以原仓库为准。Android 归属与变更见 [NOTICE.txt](../app/src/main/assets/NOTICE.txt)。
-

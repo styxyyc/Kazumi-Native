@@ -77,7 +77,8 @@ internal fun TextOverlay(state:TextLayers,player:Player,playing:Boolean,time:Lon
             val line by remember(captions,state.captionDelay) {derivedStateOf {captions.at(clock-state.captionDelay)}}
             if(line.isNotBlank()){
                 Text(line,modifier=Modifier.align(Alignment.BottomCenter)
-                    .padding(horizontal=10.dp,vertical=if(showControls)48.dp else 10.dp)
+                    .padding(horizontal=10.dp,vertical=if(showControls)0.dp else 10.dp)
+                    .padding(bottom=if(showControls)94.dp else 0.dp)
                     .background(if(state.shade)Color.Black.copy(.68f) else Color.Transparent,RoundedCornerShape(5.dp))
                     .padding(horizontal=6.dp,vertical=2.dp),
                     textAlign=TextAlign.Center,color=Color.White,fontSize=state.font.sp,lineHeight=(state.font*1.2f).sp,

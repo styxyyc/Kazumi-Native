@@ -21,21 +21,18 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import org.json.JSONObject
 
-val Ink = Color(0xFF15171A)
-val Teal = Color(0xFF007487)
-val Muted = Color(0xFF626970)
-val Mist = Color(0xFFF3F5F7)
-val Aqua = Color(0xFFDDF2F4)
-
 class MainActivity : ComponentActivity() {
     private lateinit var session: Session
+    internal val appearance by lazy {Appearance(getSharedPreferences("appearance",MODE_PRIVATE))}
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         session = Session(Catalog(applicationContext), Library(applicationContext))
         savedInstanceState?.let {
             session.tab = it.getInt("tab")
-            session.query = it.getString("query").orEmpty()
+            session.onlineQuery.submit(it.getString("query").orEmpty())
+            session.localSearch=it.getBoolean("local")
+            session.deviceQuery.submit(it.getString("localQuery").orEmpty())
             session.detail = it.getString("show")?.let { json -> Show.read(JSONObject(json)) }
             session.selected = it.getInt("episode",1)
         }
@@ -45,19 +42,17 @@ class MainActivity : ComponentActivity() {
             if(uri?.scheme=="content" && !uri.authority.isNullOrBlank()) session.privateShow(uri)
         }
         setContent {
-            MaterialTheme(colorScheme = lightColorScheme(
-                background = Color.White, surface = Color.White, primary = Teal,
-                onSurface = Ink, onBackground = Ink, secondaryContainer = Aqua,
-                surfaceContainer = Mist, surfaceContainerLow = Mist, surfaceContainerHigh = Color.White
-            )) {
-                Surface(Modifier.fillMaxSize()) { App(session,this) }
+            KazumiTheme(appearance) {
+                Surface(Modifier.fillMaxSize()) { CompositionLocalProvider(LocalLibrary provides session.library){Shell(session,this)} }
             }
         }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putInt("tab",session.tab)
-        outState.putString("query",session.query)
+        outState.putString("query",session.onlineQuery.keyword)
+        outState.putBoolean("local",session.localSearch)
+        outState.putString("localQuery",session.deviceQuery.input)
         outState.putString("show",session.detail?.json()?.toString())
         outState.putInt("episode",session.selected)
         super.onSaveInstanceState(outState)
@@ -87,22 +82,57 @@ class Session(val catalog: Catalog, val library: Library) {
     var requested by mutableStateOf<Source?>(null)
     var sourceDialog by mutableStateOf(false)
     var playing by mutableStateOf(false)
-    var query by mutableStateOf("")
-    var results by mutableStateOf<List<Show>?>(null)
+    internal val onlineQuery=SearchModel()
+    internal val deviceQuery=SearchModel()
+    var localSearch by mutableStateOf(false)
     var today by mutableStateOf<List<Show>?>(null)
+    var libraryTab by mutableStateOf("喜爱")
+    var libraryPanel by mutableStateOf("")
+    var week by mutableStateOf<Map<Int,List<Show>>?>(null)
+    var season by mutableStateOf<List<Show>?>(null)
+    var ranked by mutableStateOf<List<Show>?>(null)
+    var popular by mutableStateOf<List<Show>?>(null)
+    var refresh by mutableIntStateOf(0)
     var dayError by mutableStateOf(false)
-    var searchError by mutableStateOf(false)
+
 
     var incoming by mutableStateOf<android.net.Uri?>(null)
     fun privateShow(uri:android.net.Uri?=null){
-        val id=(library.shows.minOfOrNull {it.id} ?: 0).coerceAtMost(0)-1
+        val id=library.newPrivateId()
         incoming=uri
         detail=Show(id,"私人作品","","",0,"","","")
         edit(1)
     }
+    private val parents=mutableListOf<Pair<Show,Int>>()
+    private data class Trail(val work:Show,val episode:Int,val parents:List<Pair<Show,Int>>)
+    private val trails=mutableMapOf<Int,Trail>()
+
+    // Bottom tabs preserve where the viewer left off. Explicit shortcuts open the requested root.
+    fun switchTo(index:Int,restore:Boolean=true){
+        if(index!=tab)detail?.let {trails[tab]=Trail(it,selected,parents.toList())}
+        val prior=trails.remove(index)?.takeIf{restore && index!=tab}
+        parents.clear()
+        sourceDialog=false
+        incoming=null
+        requested=null
+        rulePage=""
+        tab=index
+        detail=prior?.work?.let { work->
+            if(work.id<0)library.shows.firstOrNull {it.id==work.id} ?: work else work
+        }
+        selected=prior?.episode ?: 1
+        if(prior!=null)parents.addAll(prior.parents)
+    }
+    fun popDetail(){
+        val prev=parents.removeLastOrNull()
+        detail=prev?.first
+        if(prev!=null)selected=prev.second
+    }
     fun open(show: Show, play: Boolean = false) {
+        detail?.let{if(it.id!=show.id){if(parents.size>=12)parents.removeAt(0);parents.add(it to selected)}}
         detail = show
-        selected = library.latest(show.id)?.episode ?: library.bound(show.id).firstOrNull() ?: 1
+        val last=library.latest(show.id)
+        selected=last?.let {library.continueAt(show,it)?.episode ?: it.episode} ?: library.bound(show.id).firstOrNull() ?:1
         if (play) play(selected)
     }
     fun play(n: Int, choice:Source?=null) {
@@ -116,47 +146,5 @@ class Session(val catalog: Catalog, val library: Library) {
         selected = n
         playing = false
         sourceDialog = true
-    }
-}
-
-@Composable
-private fun App(s: Session, activity: MainActivity) {
-    val saved = rememberSaveableStateHolder()
-    val show = s.detail
-    if(s.rulePage.isNotEmpty()) RulePanel(s)
-    BackHandler(!s.playing && (show != null || s.tab != 0)) {
-        if (show != null) s.detail = null else s.tab = 0
-    }
-    if (show != null) {
-        if (s.playing) {
-            PlayerPage(s,show,activity)
-        } else {
-            saved.SaveableStateProvider("detail-" + show.id) { DetailPage(s,show) }
-            if (s.sourceDialog && s.rulePage.isEmpty()) Sources(s,show)
-        }
-    } else {
-        val pages = listOf("首页","片库","历史","搜索")
-        val icons = listOf(Icons.Default.Home, Icons.Default.Favorite, Icons.AutoMirrored.Filled.List, Icons.Default.Search)
-        Scaffold(bottomBar = {
-            NavigationBar(containerColor = Color.White, tonalElevation = 0.dp, modifier = Modifier.imePadding()) {
-                pages.forEachIndexed { i, name ->
-                    NavigationBarItem(s.tab == i, { s.tab = i },
-                        icon = { Icon(icons[i],null) }, label = { Text(name) },
-                        colors = NavigationBarItemDefaults.colors(selectedIconColor = Teal, selectedTextColor = Teal,
-                            indicatorColor = Aqua, unselectedTextColor = Muted, unselectedIconColor = Muted))
-                }
-            }
-        }) { pad ->
-            Box(Modifier.fillMaxSize().padding(pad)) {
-                saved.SaveableStateProvider(s.tab) {
-                    when (s.tab) {
-                        0 -> Home(s)
-                        1 -> Shelf(s)
-                        2 -> History(s)
-                        3 -> SearchPage(s)
-                    }
-                }
-            }
-        }
     }
 }

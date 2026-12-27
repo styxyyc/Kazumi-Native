@@ -36,7 +36,7 @@ fun staticMedia(html:String,page:String):String {
     }.distinct().firstOrNull() ?: error("media")
 }
 
-private val client=OkHttpClient.Builder().callTimeout(10,TimeUnit.SECONDS)
+internal val ruleClient=OkHttpClient.Builder().callTimeout(10,TimeUnit.SECONDS)
     .followRedirects(false).followSslRedirects(false)
     .dns(object:Dns {
         override fun lookup(hostname:String):List<InetAddress> = Dns.SYSTEM.lookup(hostname).also { addresses ->
@@ -110,7 +110,7 @@ class Rule(val raw:JSONObject) {
         val builder=Request.Builder().url(url)
         val headers=config?.getJSONObject("request")?.optJSONObject("headers")
         headers?.keys()?.forEach {builder.header(it,headers.getString(it))}
-        return client.newCall(builder.build()).execute().use {
+        return ruleClient.newCall(builder.build()).execute().use {
         check(it.isSuccessful)
         val src=it.body!!.source()
         require(!src.request(2097153))
@@ -157,12 +157,34 @@ class Rule(val raw:JSONObject) {
     }
 }
 
-data class StoredRule(val id:String,val rule:Rule,val enabled:Boolean) {
-    fun json()=JSONObject().put("id",id).put("rule",rule.raw).put("enabled",enabled)
+data class RuleBackup(val id:String,val rule:Rule){
+    fun json()=JSONObject().put("id",id).put("rule",rule.raw)
+}
+data class StoredRule(val id:String,val rule:Rule,val enabled:Boolean,val previous:RuleBackup?=null) {
+    fun json()=JSONObject().put("id",id).put("rule",rule.raw).put("enabled",enabled).put("previous",previous?.json())
+
+    // A local index uses row numbers as tokens. Do not reuse those tokens after a reorder.
+    // A different server must never receive tokens that belong to the old one.
+    fun replaceWith(next:Rule):StoredRule{
+        require(next.name==rule.name)
+        val stable=rule.local==null && next.local==null && rule.domain==next.domain
+        return StoredRule(if(stable)id else java.util.UUID.randomUUID().toString(),next,false,RuleBackup(id,rule))
+    }
+
+    fun rollback():StoredRule{
+        val old=requireNotNull(previous)
+        return StoredRule(old.id,old.rule,false,RuleBackup(id,rule))
+    }
+
+    companion object {
+        fun read(o:JSONObject):StoredRule {
+            val backup=o.optJSONObject("previous")?.let {RuleBackup(it.getString("id"),Rule(it.getJSONObject("rule")))}
+            return StoredRule(o.getString("id"),Rule(o.getJSONObject("rule")),o.getBoolean("enabled"),backup)
+        }
+    }
 }
 fun binding(entry:StoredRule,hit:Hit,clip:Clip):Source {
     val data=JSONObject().put("id",entry.id).put("token",hit.token).put("road",clip.road).put("label",clip.label)
     return Source("rule:"+data.toString(),entry.rule.name+" · "+clip.road+" · "+clip.label)
 }
 fun Source.ref()=if(uri.startsWith("rule:")) JSONObject(uri.drop(5)) else null
-

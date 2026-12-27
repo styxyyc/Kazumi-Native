@@ -12,6 +12,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import org.json.JSONObject
 import java.util.UUID
 
@@ -35,6 +37,9 @@ fun RulePanel(s:Session) {
     var hit by remember {mutableStateOf<Hit?>(null)}
     var clips by remember {mutableStateOf(emptyList<Clip>())}
     var target by remember {mutableStateOf(n.toString())}
+    var browse by remember {mutableStateOf(false)}
+    var reviewing by remember {mutableStateOf<Rule?>(null)}
+    var rollback by remember {mutableStateOf(false)}
     var deleting by remember {mutableStateOf<StoredRule?>(null)}
     var job by remember {mutableStateOf<Job?>(null)}
     fun close() {
@@ -58,11 +63,15 @@ fun RulePanel(s:Session) {
     }
     fun add(text:String) {
         require(text.length<=262144)
+        checkJsonBounds(text)
         val rule=Rule(JSONObject(text.removePrefix("\uFEFF")))
-        require(lib.rules.none {it.rule.name==rule.name})
-        lib.configure(lib.rules+StoredRule(UUID.randomUUID().toString(),rule,false))
-        raw=""
-        message="已导入，请核对域名后启用。"
+        val known=lib.rules.firstOrNull {it.rule.name==rule.name}
+        if(known?.rule?.raw?.toString()==rule.raw.toString()){
+            message="已安装相同内容，无需更新。"
+        }else{
+            rollback=false
+            reviewing=rule
+        }
     }
     val picker=rememberLauncherForActivityResult(OpenDocument()){uri->
         if(uri!=null) runTask {
@@ -88,13 +97,19 @@ fun RulePanel(s:Session) {
         runTask {
             hit=null
             hits=emptyList()
-            var errors=0
-            for(entry in enabled) {
-                val result=try {entry.rule.find(word.trim())}
-                catch(e:CancellationException){throw e}
-                catch(_:Exception){errors++;continue}
-                hits=hits+result
+            val limit=Semaphore(4)
+            val query=word.trim()
+            val found=coroutineScope {
+                enabled.map {entry->async {
+                    limit.withPermit {
+                        try {entry.rule.find(query)}
+                        catch(e:CancellationException){throw e}
+                        catch(_:Exception){null}
+                    }
+                }}.awaitAll()
             }
+            val errors=found.count {it==null}
+            hits=found.filterNotNull().flatten()
             message=when {
                 enabled.isEmpty()->"请先导入并启用可信规则"
                 errors>0->"有 $errors 个来源查询失败，可重新搜索"
@@ -103,23 +118,44 @@ fun RulePanel(s:Session) {
             }
             if(auto && errors==0 && hits.isNotEmpty()) {
                 val match=uniqueHit(subject,hits)
-                val clip=match?.rule?.clips(match.token)?.singleOrNull {it.number==n}
+                val all=match?.rule?.clips(match.token).orEmpty()
+                val clip=all.singleOrNull {it.number==n}
                 if(match!=null && clip!=null) {
-                    val source=binding(enabled.single {it.rule==match.rule},match,clip)
-                    lib.bind(subject,mapOf(n to source))
+                    val entry=enabled.single {it.rule==match.rule}
+                    val source=binding(entry,match,clip)
+                    val available=episodeMap(all,clip,n,subject.count,lib.bound(subject.id).toSet())
+                    lib.bind(subject,available.mapValues {binding(entry,match,it.value)})
                     play(n,source)
                 } else message="无法唯一确认，请手动选作品和集号。"
             }
         }
     }
     LaunchedEffect(Unit){if(s.rulePage=="auto") search(true)}
+    if(browse)RuleBrowser(lib.rules,{browse=false}){candidate->rollback=false;reviewing=candidate}
+    reviewing?.let {candidate->
+        val old=lib.rules.firstOrNull {it.rule.name==candidate.name}
+        ReviewRule(candidate,old,rollback,close={reviewing=null;rollback=false}){
+            val next=when{
+                old==null->StoredRule(UUID.randomUUID().toString(),candidate,false)
+                rollback->old.rollback()
+                else->old.replaceWith(candidate)
+            }
+            lib.configure(if(old==null)lib.rules+next else lib.rules.map{if(it==old)next else it})
+            message="已保存「"+candidate.name+"」，启用后生效。"
+            reviewing=null
+            rollback=false
+            browse=false
+            raw=""
+        }
+    }
+    if(browse)return
     deleting?.let { entry ->
         AlertDialog(onDismissRequest={deleting=null},title={Text("删除 "+entry.rule.name+"？")},
             text={Text("同时解除该规则的全部绑定，观看进度和其他来源保留。")},
             confirmButton={TextButton({lib.configure(lib.rules-entry);deleting=null}){Text("删除")}},
             dismissButton={TextButton({deleting=null}){Text("取消")}})
     }
-    AlertDialog(onDismissRequest={close()},title={Text(if(manage)"视频源规则" else "第 $n 集 · 搜源")},
+    MediaSheet(onDismissRequest={close()},title={Text(if(manage)"视频源规则" else "第 $n 集 · 搜源")},
         text={
             Column {
                 if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -128,7 +164,10 @@ fun RulePanel(s:Session) {
                     LazyColumn(Modifier.fillMaxWidth().weight(1f,false),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                         if(manage) {
                             item {
-                                Text("仅导入可信且获准访问的来源。支持 API 10 分隔式规则和本地索引。")
+                                FilledTonalButton({browse=true},Modifier.fillMaxWidth().heightIn(min=48.dp),enabled=!busy){
+                                    Text("浏览规则仓库")
+                                }
+                                Text("也可导入可信的 API 10 分隔式规则或本地索引。",color=Muted,modifier=Modifier.padding(vertical=8.dp))
                                 OutlinedTextField(raw,{raw=it.take(262145)},label={Text("粘贴单条规则 JSON")},maxLines=3)
                                 Row {
                                     TextButton({runTask {add(raw)}},enabled=raw.isNotBlank()&&!busy){Text("导入文本")}
@@ -143,7 +182,12 @@ fun RulePanel(s:Session) {
                             items(lib.rules,key={it.id}) { entry ->
                                 HorizontalDivider()
                                 Row(verticalAlignment=Alignment.CenterVertically) {
-                                    Text(entry.rule.name+" · "+entry.rule.domain,Modifier.weight(1f))
+                                    Column(Modifier.weight(1f)){
+                                        val version=entry.rule.raw.text("version")
+                                        Text(entry.rule.name+if(version.isNotEmpty())"  "+version else "",
+                                            fontWeight=androidx.compose.ui.text.font.FontWeight.SemiBold)
+                                        Text(entry.rule.domain,color=Muted)
+                                    }
                                     Switch(entry.enabled,{v->lib.configure(lib.rules.map {if(it==entry) it.copy(enabled=v) else it})})
                                 }
                                 Row {
@@ -152,6 +196,9 @@ fun RulePanel(s:Session) {
                                         java.util.Collections.swap(list,list.indexOf(entry),list.indexOf(entry)-1)
                                         lib.configure(list)
                                     },enabled=entry!=lib.rules.first()){Text("上移")}
+                                    entry.previous?.let{previous->
+                                        TextButton({rollback=true;reviewing=previous.rule}){Text("恢复上一版")}
+                                    }
                                     TextButton({deleting=entry}){Text("删除")}
                                 }
                             }
@@ -161,7 +208,7 @@ fun RulePanel(s:Session) {
                                 Text("留空跟随系统。仅影响资料请求，不代理视频和图片。",color=Muted)
                                 OutlinedTextField(proxy,{proxy=it},singleLine=true,placeholder={Text("主机:端口")})
                                 TextButton({
-                                    message=runCatching {s.catalog.updateProxy(proxy);s.today=null;"已保存，重新进入页面生效"}.getOrDefault("请输入有效主机和端口")
+                                    message=runCatching {s.catalog.updateProxy(proxy);s.refresh++;"资料代理已保存，正在刷新"}.getOrDefault("请输入有效主机和端口")
                                 }){Text("保存代理")}
                             }
                         } else if(show!=null && hit==null) {
@@ -201,17 +248,9 @@ fun RulePanel(s:Session) {
                                 val valid=to in 1..5000 && same.count {it.label==clip.label}==1
                                 TextButton({
                                     val entry=lib.rules.single {it.rule==match.rule}
-                                    val entries=mutableMapOf<Int,Source?>()
-                                    val start=clip.number
-                                    if(start!=null) for(c in same) {
-                                        val num=c.number ?: continue
-                                        val dest=num-start+to
-                                        if(dest in 1..5000 && (show.count==0 || dest<=show.count) &&
-                                            same.count {it.number==num}==1 && lib.all(show.id,dest).isEmpty())
-                                            entries[dest]=binding(entry,match,c)
-                                    }
-                                    val chosen=binding(entry,match,clip)
-                                    entries[to]=chosen
+                                    val entries=episodeMap(same,clip,to,show.count,lib.bound(show.id).toSet())
+                                        .mapValues {binding(entry,match,it.value)}
+                                    val chosen=entries.getValue(to)
                                     lib.bind(show,entries)
                                     play(to,chosen)
                                 },enabled=valid){Text(clip.road+" · "+clip.label+" → 第 $to 集")}

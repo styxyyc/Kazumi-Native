@@ -66,7 +66,7 @@ class Library(context: Context) {
     fun latest(id: Int) = item("last:$id")?.let(Mark::read)
     fun mark(id: Int, n: Int) = item("mark:$id:$n")?.let(Mark::read)
     var rules by mutableStateOf(JSONArray(prefs.getString("rules","[]")).rows().map {
-        StoredRule(it.getString("id"),Rule(it.getJSONObject("rule")),it.getBoolean("enabled"))
+        StoredRule.read(it)
     })
         private set
     var auto by mutableStateOf(prefs.getBoolean("auto",false))
@@ -84,7 +84,7 @@ class Library(context: Context) {
             val (_,i,n)=k.split(":")
             val keep=all(i.toInt(),n.toInt()).filter { candidate ->
                 val ref=candidate.ref()
-                ref==null || entries.any { it.id==ref.text("id") }
+                ref==null || entries.any { it.id==ref.text("id") || it.previous?.id==ref.text("id") }
             }
             write(edit,k,keep)
         }
@@ -123,15 +123,64 @@ class Library(context: Context) {
         }
         return rule.media(clip)
     }
+    internal fun localFiles():List<FileRow>{
+        val index=shows.associateBy {it.id}
+        return prefs.all.keys.asSequence().filter { it.startsWith("source:") }.flatMap {key->
+            val (_,id,n)=key.split(":")
+            val show=index[id.toInt()] ?: return@flatMap emptySequence()
+            val episode=n.toInt()
+            all(show.id,episode).asSequence()
+                .filter {it.uri.startsWith("content:") || it.uri.startsWith("file:")}
+                .map {FileRow(show,episode,it)}
+        }.sortedWith(compareBy<FileRow>{it.show.title}.thenBy{it.episode}).toList()
+    }
+
+    internal fun boundShows()=prefs.all.keys.asSequence().filter {it.startsWith("source:")}
+        .mapNotNull {it.substringAfter(':').substringBefore(':').toIntOrNull()}.toHashSet()
+
     fun bound(id: Int) = prefs.all.keys.filter { it.startsWith("source:$id:") }
         .mapNotNull { it.substringAfterLast(':').toIntOrNull() }.sorted()
+    fun continueAt(show:Show,m:Mark):Mark? {
+        if(!m.completed)return m
+        val next=m.episode+1
+        if(next>5000 || source(show.id,next)==null)return null
+        val saved=mark(show.id,next)
+        return if(saved?.completed==true)null else saved ?:Mark(next,0L,0L,m.updated,false)
+    }
+    fun continuations()=history().mapNotNull{(work,last)->continueAt(work,last)?.let{work to it}}
     fun history() = shows.mapNotNull { s -> latest(s.id)?.let { s to it } }.sortedByDescending { it.second.updated }
 
     fun updatePrivate(show:Show) {
         require(show.id<0 && shows.any { it.id==show.id })
         remember(show)
     }
-    private fun remember(show: Show) {
+    internal val book=CollectionBook(context, this)
+    internal fun reload(){
+        favorites=prefs.getStringSet("favorites",emptySet()).orEmpty().toSet()
+        shows=list()
+        revision++
+    }
+    internal fun clearHistory(id:Int?=null){
+        val edit=prefs.edit()
+        for(k in prefs.all.keys)if(k.startsWith("mark:") || k.startsWith("last:")){
+            if(id==null || k.split(':')[1]==id.toString())edit.remove(k)
+        }
+        edit.apply()
+        revision++
+    }
+    internal fun setFinished(show:Show,n:Int,finished:Boolean){
+        val m=mark(show.id,n)
+        save(show,n,m?.time ?: 0L,m?.duration ?: 0L,finished)
+        revision++
+    }
+    internal fun newPrivateId():Int{
+        val ids=shows.mapTo(hashSetOf()) {it.id.toLong()}
+        ids+=prefs.all.filterKeys {it.startsWith("portable:")}.values.filterIsInstance<Long>()
+        var id=-1
+        while(id.toLong() in ids)id--
+        return id
+    }
+    internal fun remember(show: Show) {
         if (shows.firstOrNull { it.id == show.id } == show) return
         prefs.edit().putString("show:" + show.id,show.json().toString()).apply()
         shows = listOf(show) + shows.filterNot { it.id == show.id }

@@ -1,43 +1,50 @@
-# Kazumi Android 0.3.1
+# Kazumi for Android 0.4.0
 
-[音轨、字幕与弹幕](docs/ACCEPTANCE-031.md)
+Android 14（API 34）及以上的手机。使用 Kotlin、Jetpack Compose、Media3 和系统文件选择器。源码在 `android` 分支，其他平台独立维护。
 
-[本地媒体导入与验收](docs/ACCEPTANCE-030.md)
+[下载 APK](https://github.com/styxyyc/Kazumi-Native/releases/download/android-v0.4.0/Kazumi-Android-0.4.0-debug.apk) · [版本与校验值](https://github.com/styxyyc/Kazumi-Native/releases/tag/android-v0.4.0) · [验收记录](docs/ACCEPTANCE-040.md) · [路线与进度](docs/ROADMAP.md)
 
-[连续观看功能和测试状态](docs/ACCEPTANCE-021.md)
+<p align="center">
+  <img src="docs/screenshots/home.png" width="31%" alt="首页与续播" />
+  <img src="docs/screenshots/detail-dark.png" width="31%" alt="深色详情页" />
+  <img src="docs/screenshots/week.png" width="31%" alt="每周放送" />
+</p>
 
-2026-12-27 · Android 手机版 · Android 8.0（API 26）及以上。独立 Kotlin 工程，Compose、Media3 与系统文件选择器。独立维护于 android 分支。
+<p align="center"><img src="docs/screenshots/player.png" width="96%" alt="横屏播放仓库内的 Dusk 测试视频" /></p>
 
-## 直接使用
+截图来自 Android 15 模拟器。条目和封面由 Bangumi 提供，演示进度使用测试媒体。应用不附带番剧视频。
 
-首页齿轮可导入并启用规则，详情选源时进入「规则搜源与线路管理」。见[规则说明](docs/SOURCES-020.md)和[0.2.0 验收](docs/ACCEPTANCE-020.md)。
+## 开始观看
 
-按下方步骤构建后，执行 `adb install -r app/build/outputs/apk/debug/app-debug.apk`。调试签名仅供本地试用。
+- 首页右上角 **＋** 可打开本地视频、扫描文件夹或粘贴 HTTPS 直链。文件夹只扫当前层。先核对集号和作品名，可留空跳过、指定连续起点或仅入库。私人作品可单独改名、主动匹配公开资料，观看记录与公开条目独立。
+- **搜索** 分在线和本机两个范围。在线支持题材、年份、排序和翻页。本机可查片名、编号、文件名和片单。时间表支持每周放送、季度浏览和只看追番。
+- **详情** 的爱心表示喜爱，追番状态单独管理。点选剧集或「选源」可绑定有权使用的本地文件、直链或启用的规则。规则需手动安装和启用，见[来源说明](docs/SOURCES-040.md)。
+- **播放** 时轻触显隐控制，双击左右快退或快进，横滑定位，长按临时 3 倍速。播放设置可选默认速度、续播、片头片尾跳过及中断换线。全屏返回先收起，锁定时先解锁。切后台暂停。见[字幕、音轨与本地弹幕](docs/ACCEPTANCE-031.md)。
+- **媒体库** 集中管理喜爱、追番、片单、本地媒体和历史。右上角菜单可导出明文备份，导入先预览再合并。请妥善保管备份。清空历史不清除来源，移除外部文件的引用不删除原件。临时授权需额外确认复制，应用内副本会占用存储空间。
+- 首页齿轮里的 **外观与首页** 可选跟随系统、浅色或深色，支持五组强调色、栏目排序和隐藏。再次点当前底栏标签返回该入口的第一页。
 
-1. 首页看「今日放送」及「动画精选」。搜索输入片名后按键盘搜索或放大镜，点海报进入详情。爱心打开或取消收藏，「片库」可切换收藏与已配来源。「历史」按作品最近观看时间排序。
-2. 点某一集或右边的菜单。没有来源时可选本地视频，或填入你有权使用的 HTTPS 媒体直链。网页链接、需登录的地址和 DRM 媒体不适用。应用不内置视频、站点规则或账号。
-3. 导入整季时，在系统文件选择器长按多选。建议命名为「片名 S01E02.mp4」「片名 第03话.mp4」。只有片名或原名和集号都明确时才建议批量映射，未确认的行留空跳过。单文件默认给当前集，保存前可改集号。显示公开集号与本季顺序不同时，以本季序号绑定。
-4. 默认只保留选中文件的读取权。系统拒绝长期授权时，可取消或确认「复制并播放」，后者额外占用设备空间。移除或替换来源不会删除外部原件，应用内副本在失去引用时清理。卸载应用会清除应用内数据。
-5. 轻触画面显示控制条，可暂停、拖动和切集。全屏时系统返回先退出全屏，再返回详情。后台暂停。首页「续播」直达最近一部未看完的作品，历史与详情也可播放。单集换源保留进度。
+## 安装与构建
 
-## 构建
+Release 提供与前版相同的调试签名，适合试用。Android 14 以下请继续使用已安装的旧版本。可通过系统安装器打开 APK，或运行 `adb install -r app/build/outputs/apk/debug/app-debug.apk`。卸载会清除应用内数据。
 
-本机在工程目录运行以下命令。脚本使用独立工具目录中的 JDK、SDK 和 Gradle 缓存，在子进程内简化 PATH，避免 Windows 旧守护进程继承含引号的路径。
+在已有本机工具链的项目目录运行以下命令。
 
 ```powershell
 pwsh -NoProfile -File .\build-local.ps1
 ```
 
-其他电脑需要 JDK 17 或 21、Android SDK Platform 35、Build Tools 34.0.0，设置 JAVA_HOME 和 ANDROID_HOME。首次构建需要连接 Google Maven、Maven Central 与 Gradle 分发站。
+其他电脑需配置 JDK 17 或 21、Android SDK Platform 35、Build Tools 34.0.0、JAVA_HOME 和 ANDROID_HOME。首次构建需要访问 Google Maven、Maven Central 和 Gradle 分发站。
 
 ```powershell
 .\gradlew.bat assembleDebug testDebugUnitTest lintDebug --no-daemon --max-workers=2
 ```
 
-默认产物为 `app/build/outputs/apk/debug/app-debug.apk`。Gradle Wrapper 8.10.2 已固定校验和。AGP 8.7.3，Kotlin 2.0.21，Media3 1.5.1。源码压缩包排除本机缓存、工具链、调试签名、测试视频和生成目录。
+产物为 `app/build/outputs/apk/debug/app-debug.apk`。工程固定 Gradle Wrapper 8.10.2、AGP 8.7.3、Kotlin 2.0.21、Media3 1.5.1。源码压缩包不含本机工具、缓存、调试密钥、测试视频或设备数据。
 
-## 联网与存储
+## 联网与许可
 
-在线搜索会向 Bangumi 发送关键词，打开详情会请求条目及分集，封面由图片服务提供。网络受限时先检查系统网络，无法刷新会提示重试，仍可查找本机作品和精选索引。可为 Bangumi 资料 API 单独设置 HTTP 代理，封面、规则和播放仍走系统网络。媒体地址及本地引用按集保存在应用私有区，不要粘贴密码或长效令牌。仅使用网络、网络状态和 AndroidX 应用自身的接收器权限，不要求全盘存储、相机、麦克风或账号。
+在线目录和搜索使用 Bangumi，封面由图片服务提供。可为目录 API 配置 HTTP 代理，其他访问沿用系统网络。在线规则仓库仅在主动读取时访问。启用自动搜源后，无绑定的公开作品会将片名发送到已启用的搜索站点。私人作品缺集不会自动联网搜源。不要粘贴密码、令牌或带长期凭据的链接。
 
-见[开发路线](docs/ROADMAP.md)、[iOS 功能对照](docs/IOS-GAPS.md)、[参考与取舍](docs/PORT.md)、[首版验收记录](docs/ACCEPTANCE.md)、[第三方归属](app/src/main/assets/NOTICE.txt)及 [GPL v3](LICENSE)。本软件按现状提供，不保证外部服务持续可用。
+[最初的 iOS 差异](docs/IOS-GAPS.md) · [参考分支与取舍](docs/PORT.md) · [第三方归属](app/src/main/assets/NOTICE.txt) · [GPL v3](LICENSE)
+
+本项目为独立实现，与 Kazumi 官方团队无隶属关系。软件不授予任何第三方内容的使用权。请只使用可信、获准访问的来源。

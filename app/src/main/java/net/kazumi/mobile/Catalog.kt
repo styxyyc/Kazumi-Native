@@ -2,6 +2,8 @@ package net.kazumi.mobile
 
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.withContext
 import okhttp3.Cache
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -39,7 +41,7 @@ class Catalog(context: Context) {
 
     private fun fetch(url: String, payload: JSONObject? = null): String {
         val request = Request.Builder().url(url)
-            .header("User-Agent","Kazumi-Android/0.2 (https://github.com/styxyyc/Kazumi-Native)")
+            .header("User-Agent","Kazumi-Android/0.4 (https://github.com/styxyyc/Kazumi-Native)")
         payload?.let { request.post(it.toString().toRequestBody("application/json".toMediaType())) }
         return http.newCall(request.build()).execute().use {
             if (!it.isSuccessful) throw IOException("HTTP " + it.code)
@@ -47,25 +49,53 @@ class Catalog(context: Context) {
         }
     }
 
-    suspend fun today() = withContext(Dispatchers.IO) {
-        val day = LocalDate.now().dayOfWeek.value
-        val items = JSONArray(fetch(base+"calendar")).rows().first { it.getJSONObject("weekday").getInt("id") == day }
-            .getJSONArray("items").shows()
-        items.ifEmpty { throw IOException() }
+    suspend fun week()=withContext(Dispatchers.IO){
+        val rows=JSONArray(fetch(base+"calendar")).rows()
+        val week=rows.associate {day->
+            day.getJSONObject("weekday").getInt("id") to day.getJSONArray("items").shows()
+                .sortedByDescending {it.votes}
+        }
+        require(week.size==7)
+        week
     }
 
-    suspend fun search(word: String) = withContext(Dispatchers.IO) {
-        val payload = JSONObject().put("keyword",word).put("sort","match")
-            .put("filter",JSONObject().put("type", JSONArray().put(2)).put("nsfw",false))
-        try {
-            JSONObject(fetch(base+"v0/search/subjects?offset=0&limit=24",payload)).getJSONArray("data").shows()
-        } catch (e: IOException) {
-            if (word in listOf(".", "..")) throw e
-            val url = (base+"search/subject/").toHttpUrl().newBuilder().addPathSegment(word)
+    suspend fun search(word:String)=page(SearchSpec(word)).works
+
+    internal suspend fun page(spec:SearchSpec,offset:Int=0)=withContext(Dispatchers.IO){
+        require(offset in 0..10000)
+        val data=try {
+            JSONObject(fetch(base+"v0/search/subjects?offset=$offset&limit=24",spec.body()))
+        }catch(e:IOException) {
+            if(spec.word.isBlank() || spec.word in listOf(".","..") || spec.tag.isNotEmpty() || spec.year!=null || spec.sort!="match") throw e
+            val url=(base+"search/subject/").toHttpUrl().newBuilder().addPathSegment(spec.word)
                 .addQueryParameter("type","2").addQueryParameter("responseGroup","large")
-                .addQueryParameter("max_results","24").build()
-            JSONObject(fetch(url.toString())).optJSONArray("list")?.shows().orEmpty()
+                .addQueryParameter("start",offset.toString()).addQueryParameter("max_results","24").build()
+            val legacy=JSONObject(fetch(url.toString()))
+            JSONObject().put("data",legacy.optJSONArray("list") ?: JSONArray()).put("total",legacy.optInt("results"))
         }
+        searchPage(data,offset)
+    }
+
+    suspend fun ranked()=withContext(Dispatchers.IO){
+        JSONObject(fetch(base+"v0/subjects?type=2&sort=rank&limit=24")).getJSONArray("data").shows()
+    }
+
+    internal suspend fun seasonal(q:Quarter):List<Show> = kotlinx.coroutines.supervisorScope {
+        try {
+            page(SearchSpec("",sort="heat",quarter=q)).works.ifEmpty { throw IOException() }
+        } catch(e:IOException){
+            (0..2).map {i-> async(Dispatchers.IO){
+                try {
+                    val data=fetch(base+"v0/subjects?type=2&sort=rank&year=${q.year}&month=${q.month+i}&limit=24")
+                    JSONObject(data).getJSONArray("data").shows()
+                }catch(e:kotlinx.coroutines.CancellationException){throw e}
+                catch(_:Exception){emptyList<Show>()}
+            }}.awaitAll().flatten().distinctBy {it.id}.sortedByDescending {it.votes}.ifEmpty {throw e}
+        }
+    }
+
+    suspend fun related(id:Int)=withContext(Dispatchers.IO){
+        JSONArray(fetch(base+"v0/subjects/$id/subjects")).shows().filterNot {it.id==id}
     }
 
     suspend fun info(id: Int) = withContext(Dispatchers.IO) {

@@ -2,6 +2,7 @@ package net.kazumi.mobile
 
 import android.content.res.Configuration
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.lazy.LazyColumn
 import android.view.WindowManager
@@ -50,10 +51,13 @@ fun PlayerPage(s: Session, show: Show, activity: MainActivity) {
     val prefs=remember {activity.getSharedPreferences("viewer",0)}
     var speed by remember {mutableFloatStateOf(prefs.getFloat("speed",1f))}
     var resume by remember {mutableStateOf(prefs.getBoolean("resume",true))}
+    var transfer by remember(n) {mutableStateOf<PlaybackPoint?>(null)}
+    var recover by remember {mutableStateOf(prefs.getBoolean("recover",true))}
     var auto by remember {mutableStateOf(prefs.getBoolean("auto",true))}
     var step by remember {mutableIntStateOf(prefs.getInt("step",10))}
     var intro by remember {mutableIntStateOf(prefs.getInt("intro"+show.id,0))}
     var outro by remember {mutableIntStateOf(prefs.getInt("outro"+show.id,0))}
+    var zoom by remember {mutableStateOf(prefs.getBoolean("zoom",false))}
     var locked by remember {mutableStateOf(false)}
     fun back() {
         if(locked){locked=false;return}
@@ -64,8 +68,9 @@ fun PlayerPage(s: Session, show: Show, activity: MainActivity) {
         activity.display(true,full,forced)
     }
     DisposableEffect(Unit) { onDispose {activity.display(false,false)} }
-    val bound = remember(show.id) { s.library.bound(show.id) }
-    val max = maxOf(show.count,n,bound.maxOrNull() ?: 1,s.library.directory(show.id).maxOfOrNull {it.number} ?: 1)
+    val directory=remember(show.id) { s.library.directory(show.id).associateBy {it.number} }
+    val count=remember(show.id) {maxOf(show.count,s.library.bound(show.id).maxOrNull() ?: 1,directory.keys.maxOrNull() ?: 1)}
+    val max=maxOf(count,n)
     val layers=remember(show.id,n){TextLayers(activity.applicationContext,show.id,n)}
     LaunchedEffect(layers){layers.restore()}
     key(n,attempt,index) {
@@ -90,9 +95,23 @@ fun PlayerPage(s: Session, show: Show, activity: MainActivity) {
         var running by remember { mutableStateOf(false) }
         var buffering by remember { mutableStateOf(true) }
         var ended by remember { mutableStateOf(false) }
-        var time by remember { mutableLongStateOf(if(resume || index>0 || attempt>0) s.library.mark(show.id,n)?.resume ?: 0L else 0L) }
+        var skippedEnding by remember { mutableStateOf(false) }
+        fun seek(position:Long) {
+            skippedEnding=false
+            ended=false
+            player.seekTo(position)
+        }
+        val start=remember {
+            val saved=s.library.mark(show.id,n)
+            transfer ?: if((resume || attempt>0) && saved!=null && !saved.completed)
+                PlaybackPoint(saved.resume,saved.duration) else PlaybackPoint(0,0)
+        }
+        var time by remember {mutableLongStateOf(start.time)}
+        var accepted by remember {mutableStateOf(false)}
+        var mismatch by remember {mutableStateOf(false)}
         var total by remember { mutableLongStateOf(0L) }
         var dragging by remember { mutableStateOf<Long?>(null) }
+        var scrubStart by remember { mutableStateOf<Long?>(null) }
         var controls by remember { mutableStateOf(true) }
         var interaction by remember { mutableIntStateOf(0) }
         var diagnostic by remember {mutableStateOf(false)}
@@ -100,85 +119,92 @@ fun PlayerPage(s: Session, show: Show, activity: MainActivity) {
         var rendered by remember {mutableStateOf(false)}
         var failure by remember {mutableStateOf("媒体连接失败")}
         var stalled by remember { mutableStateOf(false) }
-        LaunchedEffect(buffering) {
-            if (buffering) {
-                delay(25000)
-                if (buffering) {
-                    stalled = true
-                    player.pause()
-                }
-            }
-        }
-        val failed = error || stalled
+        var waiting by remember {mutableStateOf(false)}
+        val failed = error || stalled || mismatch
         var panel by remember {mutableStateOf("")}
         var boost by remember {mutableStateOf(false)}
         var cancel by remember {mutableStateOf(false)}
         var seconds by remember {mutableIntStateOf(5)}
         var foreground by remember {mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))}
+        LaunchedEffect(buffering,foreground,failed) {
+            waiting=false
+            if(buffering && foreground && !failed){
+                delay(2500)
+                waiting=true
+                delay(if(accepted)9500L else 15500L)
+                if(buffering && (!accepted || player.playWhenReady)){
+                    if(accepted)time=player.currentPosition
+                    stalled=true
+                    player.pause()
+                }
+            }
+        }
         val next=remember(n,max){ adjacentEpisode(n,max){s.library.source(show.id,it)!=null} }
-        val countdown=ended && rendered && auto && next!=null && !cancel && foreground && panel.isEmpty() && !diagnostic && !failed
+        val countdown=ended && rendered && auto && next!=null && !cancel && scrubStart==null && foreground && panel.isEmpty() && !diagnostic && !failed
         LaunchedEffect(ended,failed){if(ended || failed) locked=false else cancel=false}
         LaunchedEffect(countdown){
             if(countdown){
                 for(i in 5 downTo 1){seconds=i;delay(1000)}
-                if(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && !cancel && player.playbackState==Player.STATE_ENDED) s.play(n+1)
+                if(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && !cancel && ended) s.play(n+1)
             }
         }
         LaunchedEffect(speed,boost){player.setPlaybackSpeed(if(boost)3f else speed)}
         if(panel=="轨道") {
             LayersPanel(layers,s.library,audioOptions,textOptions){panel=""}
+        } else if(panel=="选集") {
+            EpisodePicker(s,show,n,max,directory){panel=""}
         } else if(panel.isNotEmpty()) {
-            AlertDialog(onDismissRequest={panel=""},title={Text(panel)},confirmButton={TextButton({panel=""}){Text("关闭")}},text={
-                if(panel=="选集"){
-                    var q by remember {mutableStateOf("")}
-                    val titles=remember {s.library.directory(show.id).associate {it.number to it.title}}
-                    Column {
-                        OutlinedTextField(q,{q=it},singleLine=true,label={Text("集号或标题")})
-                        LazyColumn(Modifier.heightIn(max=350.dp)){
-                            items((1..max).filter {it.toString().contains(q)||titles[it].orEmpty().contains(q,true)}) { ep ->
-                                val m=s.library.mark(show.id,ep)
-                                Column(Modifier.fillMaxWidth().clickable {panel="";if(ep!=n)s.play(ep)}.padding(vertical=10.dp)){
-                                    Text("第 $ep 集 "+titles[ep].orEmpty(),maxLines=1,overflow=TextOverflow.Ellipsis)
-                                    Text((if(ep==n)"当前 · " else "")+(if(s.library.source(show.id,ep)==null)"未配源 · " else "")+
-                                        (if(m?.completed==true)"已看完" else if(m==null)"未观看" else stamp(m.time)),fontSize=12.sp)
-                                    if(m!=null) LinearProgressIndicator({m.fraction},Modifier.fillMaxWidth())
-                                }
-                            }
-                        }
+            MediaSheet(onDismissRequest={panel=""},title={Text(panel)},
+                dismissButton={TextButton({panel=""}){Text("完成")}},confirmButton={},text={
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())){
+                    SpeedControl(speed){speed=it;prefs.edit().putFloat("speed",it).apply()}
+                    Row(verticalAlignment=Alignment.CenterVertically){
+                        Text("铺满画面（会裁切边缘）",Modifier.weight(1f))
+                        Switch(zoom,{zoom=it;prefs.edit().putBoolean("zoom",it).apply()})
                     }
-                } else Column(Modifier.verticalScroll(rememberScrollState())){
-                    Text("默认倍速 · 长按画面临时 3×")
-                    LazyRow {items(listOf(.75f,1f,1.25f,1.5f,2f)){v->
-                        FilterChip(speed==v,{speed=v;prefs.edit().putFloat("speed",v).apply()},{Text("$v×")},Modifier.padding(end=4.dp))
-                    }}
-                    Row(verticalAlignment=Alignment.CenterVertically){Text("记住进度并续播",Modifier.weight(1f));Switch(resume,{resume=it;prefs.edit().putBoolean("resume",it).apply()})}
+                    Row(verticalAlignment=Alignment.CenterVertically){Text("从上次位置续播",Modifier.weight(1f));Switch(resume,{resume=it;prefs.edit().putBoolean("resume",it).apply()})}
                     Row(verticalAlignment=Alignment.CenterVertically){Text("自动连播",Modifier.weight(1f));Switch(auto,{auto=it;prefs.edit().putBoolean("auto",it).apply()})}
+                    Row(verticalAlignment=Alignment.CenterVertically){
+                        Text("中断时切换同集备选",Modifier.weight(1f))
+                        Switch(recover,{recover=it;prefs.edit().putBoolean("recover",it).apply()})
+                    }
                     TextButton({step=when(step){5->10;10->15;15->30;else->5};prefs.edit().putInt("step",step).apply()}){Text("双击左右快退 / 快进 $step 秒")}
-                    Text("本作跳过按钮 · 0 秒关闭")
+                    HorizontalDivider(color=Mist,modifier=Modifier.padding(vertical=9.dp))
+                    Text("本作跳过按钮",fontWeight=FontWeight.SemiBold)
+                    Text("设为 0 秒可隐藏按钮",fontSize=13.sp,color=Muted)
                     Text("片头 $intro 秒")
                     Slider(intro.toFloat(),{intro=it.toInt()},valueRange=0f..180f,onValueChangeFinished={prefs.edit().putInt("intro"+show.id,intro).apply()})
                     Text("片尾 $outro 秒")
                     Slider(outro.toFloat(),{outro=it.toInt()},valueRange=0f..180f,onValueChangeFinished={prefs.edit().putInt("outro"+show.id,outro).apply()})
-                    TextButton({panel="";player.seekTo(0);player.play()}){Text("从头播放")}
+                    if(!failed)TextButton({panel="";seek(0L);player.play()}){Text("从头播放")}
                 }
             })
         }
 
-        LaunchedEffect(failed) {
-            if(failed && !rendered && index+1<options.size) index++
+        fun savePoint()=if(accepted)PlaybackPoint(time,total) else start
+        LaunchedEffect(failed,foreground) {
+            if(failed && foreground)nextCandidate(index,options.size,accepted,recover)?.let {
+                transfer=savePoint()
+                index=it
+            }
         }
         LaunchedEffect(source) {
             val url=try { s.library.resolve(source) }
             catch(e:kotlinx.coroutines.CancellationException){throw e}
             catch(_:Exception){failure="线路解析失败，请重新搜源";error=true;return@LaunchedEffect}
+            if(failed || stalled)return@LaunchedEffect
             resolved=true
             player.setMediaItem(MediaItem.fromUri(url),time)
             player.prepare()
             player.playWhenReady=lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
         }
         fun persist() {
-            if (!ready || error || !rendered) return
-            time = player.currentPosition
+            if (!ready || error || stalled || mismatch || !rendered) return
+            if(!accepted){
+                accepted=true
+                s.library.prefer(show.id,n,source)
+            }
+            time = if(skippedEnding)total else player.currentPosition
             s.library.save(show,n,time,total,ended)
         }
         DisposableEffect(player,lifecycle) {
@@ -186,13 +212,22 @@ fun PlayerPage(s: Session, show: Show, activity: MainActivity) {
                 override fun onTracksChanged(current:Tracks) {tracks=current}
                 override fun onPlaybackStateChanged(state: Int) {
                     buffering = state == Player.STATE_BUFFERING
-                    ended = state == Player.STATE_ENDED
-                    if (state == Player.STATE_READY) {
-                        ready = true
-                        total = player.duration.coerceAtLeast(0L)
+                    ended = skippedEnding || state == Player.STATE_ENDED
+                    if (state == Player.STATE_READY || ended) {
+                        total=player.duration.coerceAtLeast(0L)
+                        if(!accepted && index>0 && !start.matches(total)){
+                            mismatch=true
+                            failure="备选视频时长不符"
+                            player.pause()
+                            return
+                        }
+                        ready=state==Player.STATE_READY || ready
+                        if(ended && !accepted && !rendered){
+                            failure="视频未能出画"
+                            error=true
+                        }
                         persist()
                     }
-                    if (ended) persist()
                 }
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
                     running = isPlaying
@@ -200,10 +235,13 @@ fun PlayerPage(s: Session, show: Show, activity: MainActivity) {
                 }
                 override fun onRenderedFirstFrame() {
                     rendered=true
-                    s.library.prefer(show.id,n,source)
                     persist()
                 }
                 override fun onPlayerError(e: PlaybackException) {
+                    if(accepted && !skippedEnding && player.currentPosition>0){
+                        time=player.currentPosition
+                        s.library.save(show,n,time,total,false)
+                    }
                     failure=when(e.errorCode) {
                         in 3000..3999 -> "媒体格式异常"
                         in 4000..4999 -> "视频解码失败"
@@ -233,7 +271,7 @@ fun PlayerPage(s: Session, show: Show, activity: MainActivity) {
             var ticks = 0
             while (true) {
                 delay(300)
-                if (running) {
+                if (running && !skippedEnding) {
                     time = player.currentPosition
                     if (++ticks % 8 == 0) persist()
                 }
@@ -252,126 +290,139 @@ fun PlayerPage(s: Session, show: Show, activity: MainActivity) {
                     useController=false
                     this.player=player
                 } },modifier=Modifier.fillMaxSize(),onRelease={it.player=null},update={view->
+                    view.resizeMode=if(zoom)androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                        else androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
                     view.subtitleView?.apply {
                         setApplyEmbeddedStyles(false)
                         setFixedTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,layers.font.toFloat())
                         setStyle(androidx.media3.ui.CaptionStyleCompat(-1,if(layers.shade)0xAA000000.toInt() else 0,0,
                             androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_OUTLINE,android.graphics.Color.BLACK,null))
-                        setBottomPaddingFraction(if(controls && !full).24f else .07f)
+                        setBottomPaddingFraction(if((controls || !running) && !locked) (if(full).31f else .40f) else .07f)
                     }
                 })
-                TextOverlay(layers,player,running,time,controls && !locked)
-                Box(Modifier.matchParentSize().pointerInput(locked,step){
-                    if(!locked) detectTapGestures(
+                TextOverlay(layers,player,running,time,(controls || !running) && !locked)
+                Box(Modifier.matchParentSize().pointerInput(locked,failed,full) {
+                    if(!locked && !failed) {
+                        var distance=0f
+                        try {
+                            detectHorizontalDragGestures(
+                                onDragStart={
+                                    if(total>0 && player.isCurrentMediaItemSeekable && !boost){
+                                        distance=0f
+                                        scrubStart=if(skippedEnding)total else player.currentPosition
+                                        dragging=scrubStart
+                                    }
+                                },
+                                onDragEnd={
+                                    if(scrubStart!=null){
+                                        dragging?.let {seek(it);time=it;persist()}
+                                        dragging=null
+                                        scrubStart=null
+                                        controls=true
+                                        interaction++
+                                    }
+                                },
+                                onDragCancel={if(scrubStart!=null){scrubStart=null;dragging=null}}
+                            ){change,amount->
+                                scrubStart?.let { origin->
+                                    change.consume()
+                                    distance+=amount
+                                    dragging=scrubPosition(origin,total,distance,size.width)
+                                }
+                            }
+                        }finally{
+                            if(scrubStart!=null){scrubStart=null;dragging=null}
+                        }
+                    }
+                }.pointerInput(locked,step,failed){
+                    if(!locked && !failed) detectTapGestures(
                         onTap={controls=!controls},
-                        onDoubleTap={if(total>0){player.seekTo(jump(player.currentPosition,total,if(it.x<size.width/2f) -step else step));interaction++;controls=true}},
+                        onDoubleTap={if(total>0){seek(jump(if(skippedEnding)total else player.currentPosition,total,if(it.x<size.width/2f) -step else step));interaction++;controls=true}},
                         onLongPress={if(running)boost=true},
                         onPress={try{tryAwaitRelease()}finally{boost=false}}
                     )
                 })
                 if (buffering && !failed) LinearProgressIndicator(Modifier.align(Alignment.BottomCenter).fillMaxWidth(),color=white)
+                if(waiting && !failed && !boost && scrubStart==null && !locked){
+                    Text(if(index>0)"正在尝试备选来源 "+(index+1) else "正在缓冲第 $n 集…",
+                        Modifier.align(Alignment.Center).background(Color.Black.copy(.7f),CircleShape)
+                            .padding(12.dp,5.dp),color=white,fontSize=13.sp)
+                }
                 if (failed) {
-                    Column(Modifier.align(Alignment.Center).padding(top=24.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+                    Column(Modifier.matchParentSize().background(Color(0xFC101317))
+                        .padding(top=42.dp,bottom=6.dp),horizontalAlignment=Alignment.CenterHorizontally,
+                        verticalArrangement=Arrangement.Center) {
                         Text(if(stalled)"等待视频超时" else failure,color=white,fontWeight=FontWeight.Bold)
-                        Text("请检查文件权限、链接或视频格式",color=Color.LightGray,fontSize=13.sp)
-                        Row {
-                            TextButton({index=0;attempt++}) {Text("重试",color=soft)}
+                        val position=savePoint().time
+                        Text(if(position>0)"第 $n 集 · 进度保留在 "+stamp(position) else "请检查来源、文件权限或视频格式",
+                            color=Color.LightGray,fontSize=13.sp)
+                        Row(verticalAlignment=Alignment.CenterVertically) {
+                            Button({transfer=savePoint();index=0;attempt++},colors=ButtonDefaults.buttonColors(white,NightInk)){
+                                Text("重试")
+                            }
                             TextButton({s.edit(n)}) {Text("更换来源",color=soft)}
                             TextButton({s.playing=false}) {Text("返回详情",color=soft)}
                         }
                     }
                 }
-                if (!locked && (controls || !running || failed)) {
-                    Column(Modifier.matchParentSize()
-                        .background(Brush.verticalGradient(listOf(Color.Black.copy(.7f),Color.Transparent,
-                            if(failed)Color.Transparent else Color.Black.copy(.8f))))
-                        .then(if(full) Modifier.displayCutoutPadding().padding(horizontal=14.dp) else Modifier)) {
-                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                            IconButton({back()}) {Icon(Icons.Default.KeyboardArrowDown,if(full)"退出全屏" else "返回详情",tint=white)}
-                            Text(show.title+" · 第 $n 集",Modifier.weight(1f),color=white,maxLines=1,overflow=TextOverflow.Ellipsis,
-                                fontSize=15.sp,fontWeight=FontWeight.Bold)
-                            TextButton({panel="选集"}){Text("选集",color=white)}
-                            TextButton({panel="播放设置"}){Text("$speed×",color=white)}
-                            if(full) TextButton({panel="轨道"}){Text("音轨字幕",color=white)}
-                            if(full) IconButton({locked=true}){Icon(Icons.Default.Lock,"锁定",tint=white)}
-                            TextButton({forced=!full;interaction++}) { Text(if(full)"退出全屏" else "全屏",color=white) }
-                        }
-                        Spacer(Modifier.weight(1f))
-                        if (!failed) {
-                            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.Center) {
-                                IconButton({s.play(n-1)},enabled=n>1) {
-                                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft,"上一集",tint=if(n>1)white else Color.Gray)
-                                }
-                                IconButton({
-                                    interaction++
-                                    if (player.playWhenReady && !ended) player.pause() else {
-                                        if (ended) player.seekTo(0L)
-                                        player.play()
-                                    }
-                                },Modifier.padding(horizontal=22.dp).background(Color.Black.copy(.45f),CircleShape)) {
-                                    if (running) Canvas(Modifier.size(22.dp).semantics { contentDescription="暂停" }) {
-                                        for (x in listOf(.18f,.60f)) drawRect(white,
-                                            topLeft=androidx.compose.ui.geometry.Offset(x*size.width,0f),
-                                            size=androidx.compose.ui.geometry.Size(size.width*.22f,size.height))
-                                    } else Icon(Icons.Default.PlayArrow,"播放",Modifier.size(34.dp),tint=white)
-                                }
-                                IconButton({s.play(n+1)},enabled=n<max) {
-                                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight,"下一集",tint=if(n<max)white else Color.Gray)
-                                }
+                if (!locked && !boost && scrubStart==null && (controls || !running || failed)) {
+                    PlayerChrome(full,failed,show.title,"第 $n 集 · "+source.name,speed,step,running,
+                        dragging ?: time,total,n>1,n<max,back={back()},options={panel="播放设置"},
+                        layers={panel="轨道"},episodes={panel="选集"},lock={locked=true},
+                        rotate={forced=!full;interaction++},zoomed=zoom,toggleZoom={
+                            zoom=!zoom
+                            prefs.edit().putBoolean("zoom",zoom).apply()
+                            interaction++
+                        },playPause={
+                            interaction++
+                            if(player.playWhenReady && !ended)player.pause() else {
+                                if(ended){seek(0L);cancel=true}
+                                player.play()
                             }
-                            Spacer(Modifier.weight(1f))
-                            Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically) {
-                                Text(stamp(dragging ?: time),color=white,fontSize=12.sp)
-                                Slider(value=(dragging ?: time).toFloat().coerceIn(0f,total.coerceAtLeast(1).toFloat()),
-                                    onValueChange={dragging=it.toLong()},
-                                    modifier=Modifier.weight(1f).padding(horizontal=10.dp).semantics {contentDescription="播放进度"},
-                                    valueRange=0f..total.coerceAtLeast(1L).toFloat(),enabled=total>0,
-                                    onValueChangeFinished={
-                                        dragging?.let { player.seekTo(it);time=it;ended=false;persist() }
-                                        dragging=null
-                                        interaction++
-                                    },colors=SliderDefaults.colors(thumbColor=white,activeTrackColor=white,inactiveTrackColor=white.copy(.38f)))
-                                Text(stamp(total),color=white,fontSize=12.sp)
+                        },change={s.play(n+it)},skip={seconds->
+                            if(total>0){
+                                val dest=jump(if(skippedEnding)total else player.currentPosition,total,seconds)
+                                seek(dest)
+                                time=dest
+                                persist()
+                                interaction++
                             }
-                        }
-                    }
+                        },drag={dragging=it},finish={
+                            dragging?.let {seek(it);time=it;persist()}
+                            dragging=null
+                            interaction++
+                        })
                 }
                 if(locked) TextButton({locked=false},Modifier.align(Alignment.CenterStart)){Text("解锁",color=white)}
-                if(boost) Text("3× 加速中",Modifier.align(Alignment.TopCenter).background(Color.Black),color=white)
-                if(countdown) Button({cancel=true},Modifier.align(Alignment.Center)){Text("${seconds} 秒后播放第 ${n+1} 集 · 取消")}
-                if(!locked && !ended && !failed && !countdown) skipTarget(time,total,intro,outro)?.let { target ->
-                    Button({player.seekTo(target)},Modifier.align(Alignment.CenterEnd)){Text(if(target==total)"跳片尾" else "跳片头")}
+                if(boost)SpeedBubble(Modifier.align(Alignment.TopCenter))
+                scrubStart?.let {start->
+                    SeekBubble(source,start,dragging ?: start,total,full,Modifier.align(Alignment.Center))
+                }
+                if(countdown && scrubStart==null) Button({cancel=true},Modifier.align(Alignment.Center)){Text("${seconds} 秒后播放第 ${n+1} 集 · 取消")}
+                if(accepted && !locked && !ended && !failed && !countdown && scrubStart==null && !boost) skipTarget(time,total,intro,outro)?.let { target ->
+                    Button({
+                        if(target==total){
+                            // Seeking a paused player to its duration can land one millisecond short.
+                            skippedEnding=true
+                            ended=true
+                            player.pause()
+                            persist()
+                        }else{
+                            seek(target)
+                            time=target
+                            persist()
+                        }
+                    },Modifier.align(Alignment.CenterEnd)){Text(if(target==total)"跳片尾" else "跳片头")}
                 }
             }
             if(!full) {
-                Column(Modifier.fillMaxWidth().weight(1f).background(Color(0xFF16191C)).verticalScroll(rememberScrollState())
-                    .padding(18.dp)) {
-                    Text(show.title,color=white,fontWeight=FontWeight.Bold,fontSize=21.sp)
-                    Row(verticalAlignment=Alignment.CenterVertically) {
-                        Text("第 $n 集  ·  "+source.name,Modifier.weight(1f),color=Color.LightGray,
-                            maxLines=2,overflow=TextOverflow.Ellipsis,fontSize=13.sp)
-                        TextButton({s.edit(n)}) {Text("换源",color=soft)}
-                    }
-                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-                        Text("选集",Modifier.weight(1f),color=white,fontWeight=FontWeight.Bold)
-                        TextButton({panel="轨道"}){Text("音轨、字幕与弹幕",color=soft)}
-                    }
-                    LazyRow(horizontalArrangement=Arrangement.spacedBy(10.dp),state=androidx.compose.foundation.lazy.rememberLazyListState((n-2).coerceAtLeast(0))) {
-                        items((1..max).toList()) { ep ->
-                            Box(Modifier.size(52.dp).background(if(ep==n) Teal else Color(0xFF2E3338),CircleShape)
-                                .clickable {if(ep!=n)s.play(ep)},contentAlignment=Alignment.Center) {
-                                Text(ep.toString(),color=if(ep in bound) white else Color(0xFFB4BBC1))
-                            }
-                        }
-                    }
-                    Row(Modifier.padding(top=16.dp)) {
-                        TextButton({s.playing=false}) {Text("返回详情",color=soft)}
-                        TextButton({diagnostic=true}) {Text("播放诊断",color=soft)}
-                    }
-                    if(index>0) Text("之前的来源未能出画，已切至备选 "+(index+1),color=soft)
+                PlayerQueue(Modifier.fillMaxWidth().weight(1f),s,show,n,max,directory[n],source,time,
+                    if(failed)savePoint().duration else total,index>0 && accepted && !failed,
+                    choose={panel="选集"},tracks={panel="轨道"},diagnostic={diagnostic=true})
+                Box {
                     if(diagnostic) {
                         val state=when {
-                            error->failure
+                            error || mismatch->failure
                             stalled->"等待超时"
                             !resolved->"正在解析线路"
                             buffering->"视频缓冲中"

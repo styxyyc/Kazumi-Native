@@ -3,6 +3,10 @@ package net.kazumi.mobile
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.*
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -25,6 +29,8 @@ fun Sources(s: Session, show: Show) {
     val n = s.selected
     val current = s.library.source(show.id,n)
     val scope = rememberCoroutineScope()
+    var showAddress by remember {mutableStateOf(false)}
+    var remove by remember {mutableStateOf<Source?>(null)}
     var address by remember { mutableStateOf("") }
     var target by remember { mutableStateOf(n.toString()) }
     var files by remember {mutableStateOf<List<Source>>(emptyList())}
@@ -88,7 +94,7 @@ fun Sources(s: Session, show: Show) {
         scope.launch {
             busy=true
             try {
-                val work=if(fresh)show.copy(title=title.trim().ifBlank{entries.values.filterNotNull().first().name.substringBeforeLast('.').ifBlank{"私人作品"}}) else show
+                val work=if(fresh)show.copy(title=title.trim().ifBlank{Matching.importName(entries.values.filterNotNull())}) else show
                 val saved=if(copy) s.library.importCopies(work,entries) else entries.also {s.library.bind(work,it)}
                 s.detail=work
                 s.sourceDialog=false
@@ -107,9 +113,15 @@ fun Sources(s: Session, show: Show) {
     val valid = ids.isNotEmpty() && ids.all { it in 1..5000 } && ids.distinct().size == ids.size
     val first = if(n in ids) n else ids.minOrNull()
     val review = files.isNotEmpty()
-    AlertDialog(onDismissRequest={close()},title={ Text(if(review) "核对分集" else "第 $n 集 · 视频源") },text={
+    remove?.let{candidate->
+        AlertDialog(onDismissRequest={remove=null},title={Text("移除此来源？")},
+            text={Text("保留观看进度和外部原件。仅此处使用的应用内视频副本将被删除。")},
+            confirmButton={TextButton({s.library.bind(show,mapOf(n to null),candidate);remove=null;close()}){Text("移除")}},
+            dismissButton={TextButton({remove=null}){Text("取消")}})
+    }
+    MediaSheet(busy=busy,onDismissRequest={close()},title={ Text(if(review) "核对分集" else if(fresh)"打开媒体" else "第 $n 集 · 视频源") },text={
         Column {
-            if(fresh) OutlinedTextField(title,{title=it.take(100)},singleLine=true,label={Text("私人作品名（可选）")})
+            if(fresh) OutlinedTextField(title,{title=it.take(100)},Modifier.fillMaxWidth(),singleLine=true,label={Text("私人作品名（可选）")})
             else Text(show.title,maxLines=2,overflow=TextOverflow.Ellipsis)
             Spacer(Modifier.height(8.dp))
             if(review) {
@@ -142,33 +154,50 @@ fun Sources(s: Session, show: Show) {
                 }
                 if(!valid) Text("请填写 1 至 5000 之间不重复的集号。",color=Teal,fontSize=13.sp)
             } else {
-                Column(Modifier.weight(1f,fill=false).verticalScroll(rememberScrollState())) {
-                    TextButton({runCatching{tree.launch(null)}.onFailure{error="系统不支持选择文件夹"}},enabled=!busy){Text("扫描文件夹（仅当前层）")}
-                    if(show.id>0) TextButton({s.rulePage="search"}) {Text("规则搜源与线路管理")}
-                    current?.let {
-                        Text((if(it.uri.startsWith("file:")) "应用内副本 · " else "已绑定 · ")+it.name,maxLines=3,overflow=TextOverflow.Ellipsis,color=Teal)
-                        TextButton({ bind(mapOf(n to null),null) }) { Text("移除当前来源，保留进度") }
+                Column(Modifier.weight(1f,fill=false).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
+                    if(current!=null){
+                        Text("本集来源",fontWeight=FontWeight.Bold)
+                        s.library.active(show.id,n).forEach {src->
+                            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                                TextButton({close();s.play(n,src)},Modifier.weight(1f),enabled=!busy){
+                                    Icon(Icons.Default.PlayArrow,null)
+                                    Text(src.name,Modifier.weight(1f),maxLines=2,overflow=TextOverflow.Ellipsis)
+                                }
+                                TextButton({remove=src},enabled=!busy){Text("移除")}
+                            }
+                        }
                     }
-                    Text("请选择你有权使用的视频。可多选一季文件，再确认片名和集号。",fontSize=14.sp,color=Muted)
-                    Button({
+                    if(show.id>0) {
+                        val count=s.library.rules.count{it.enabled}
+                        ActionLine(Icons.Default.Search,if(count>0)"规则搜源" else "配置视频源",
+                            if(count>0)"从 $count 个已启用的来源查找本作" else "导入并启用可信规则，或在下方选择本地视频",!busy){
+                            s.rulePage=if(count>0)"search" else "manage"
+                        }
+                    }
+                    ActionLine(Icons.Default.PlayArrow,"选择本地视频","支持多选，按文件名核对集号",!busy){
                         runCatching {picker.launch(arrayOf("video/*"))}
                             .onFailure { error = "设备缺少系统文件选择器，请使用直链。" }
-                    },Modifier.fillMaxWidth().padding(vertical=12.dp).heightIn(min=48.dp),enabled=!busy) {
-                        Text(if(busy) "正在读取…" else "选择本地视频")
                     }
-                    HorizontalDivider()
-                    Text("或绑定 HTTPS 直链",Modifier.padding(vertical=10.dp))
-                    OutlinedTextField(address,{address=it;error=""},Modifier.fillMaxWidth(),
-                        placeholder={Text("MP4 或 HLS 地址")},singleLine=true,
-                        keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Uri))
-                    Row(verticalAlignment=Alignment.CenterVertically,modifier=Modifier.padding(top=6.dp)) {
-                        Text("本季集号",Modifier.weight(1f),color=Muted)
-                        EpisodeInput(target){target=it}
+                    ActionLine(Icons.AutoMirrored.Filled.List,"扫描文件夹","读取当前层的视频，确认后入库",!busy){
+                        runCatching{tree.launch(null)}.onFailure{error="系统不支持选择文件夹"}
                     }
-                    Text("地址仅保存在本机，请勿粘贴账号或密码。",fontSize=12.sp,color=Muted)
+                    ActionLine(Icons.Default.Add,"HTTPS 直链",if(showAddress)"收起输入框" else "MP4、HLS 等可直接播放的媒体",!busy){
+                        showAddress=!showAddress
+                    }
+                    if(showAddress){
+                        OutlinedTextField(address,{address=it;error=""},Modifier.fillMaxWidth(),
+                            placeholder={Text("https://…")},singleLine=true,
+                            keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Uri))
+                        Row(verticalAlignment=Alignment.CenterVertically,modifier=Modifier.padding(top=6.dp)){
+                            Text("本季集号",Modifier.weight(1f),color=Muted)
+                            EpisodeInput(target){target=it}
+                        }
+                        Text("地址仅保存在本机，请勿粘贴账号或密码。",fontSize=12.sp,color=Muted)
+                    }
+                    Text("仅使用你有权播放的内容。",fontSize=12.sp,color=Muted)
                 }
             }
-            if(review || address.isNotBlank()) Row(verticalAlignment=Alignment.CenterVertically){
+            if(review || (showAddress && address.isNotBlank())) Row(verticalAlignment=Alignment.CenterVertically){
                 Checkbox(only,{only=it},enabled=!busy)
                 Text("仅入库，不播放")
             }
@@ -176,18 +205,18 @@ fun Sources(s: Session, show: Show) {
         }
     },confirmButton={
         if(review) {
-            TextButton({
+            Button({
                 val pairs = files.mapIndexedNotNull { i, file -> numbers[i].toIntOrNull()?.let { it to file } }
                 bind(pairs.toMap(), first)
-            }, enabled=valid && !busy) {Text(if(busy)"正在保存…" else if(only && copy)"复制并入库" else if(only)"仅入库" else if(copy)"复制并播放" else if(valid)"保存并播放第 $first 集" else "保存并播放")}
-        } else if(address.isNotBlank()) {
-            TextButton({
+            },modifier=Modifier.fillMaxWidth(),enabled=valid && !busy) {Text(if(busy)"正在保存…" else if(only && copy)"复制并入库" else if(only)"仅入库" else if(copy)"复制并播放" else if(valid)"保存并播放第 $first 集" else "保存并播放")}
+        } else if(showAddress && address.isNotBlank()) {
+            Button({
                 val item = Source.fromUrl(address)
                 val dest = target.toIntOrNull()
                 if(item == null || dest == null || dest !in 1..5000) error="请检查 HTTPS 地址和集号。"
                 else bind(mapOf(dest to item),dest)
-            }) { Text(if(only)"仅入库" else "绑定并播放") }
-        } else if(current != null) TextButton({close();s.play(n)}){Text("播放")}
+            },enabled=!busy,modifier=Modifier.fillMaxWidth()) { Text(if(only)"仅入库" else "绑定并播放") }
+        } else if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
     },dismissButton={ TextButton({close()}) {Text("取消")} })
 }
 

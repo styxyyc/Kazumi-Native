@@ -8,12 +8,13 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 data class Show(
     val id: Int, val title: String, val original: String, val image: String,
-    val count: Int, val year: String, val score: String, val summary: String
+    val count: Int, val year: String, val score: String, val summary: String, val votes:Int=0, val rank:Int=0, val tags:List<String> = emptyList()
 ) {
     fun matches(word: String) = listOf(title, original).any { key(it).contains(key(word)) } || id.toString() == word
     fun json(): JSONObject = JSONObject().put("id", id).put("name_cn", title).put("name", original)
         .put("images", JSONObject().put("common", image)).put("eps", count).put("date", year)
-        .put("rating", JSONObject().put("score", score)).put("summary", summary)
+        .put("rating", JSONObject().put("score", score).put("total",votes).put("rank",rank)).put("summary", summary)
+        .put("tags",JSONArray(tags.map {JSONObject().put("name",it)}))
 
     companion object {
         fun read(o: JSONObject): Show {
@@ -27,7 +28,9 @@ data class Show(
                 o.optInt("eps").coerceIn(0, 5000),
                 o.text("date").ifBlank { o.text("air_date") }.take(4),
                 if (score in 0.1..10.0) String.format(Locale.US, "%.1f", score) else "",
-                o.text("summary").take(4500))
+                o.text("summary").take(4500),o.optJSONObject("rating")?.optInt("total") ?:0,
+                o.optJSONObject("rating")?.optInt("rank",o.optInt("rank")) ?: o.optInt("rank"),
+                o.optJSONArray("tags")?.rows()?.map {it.text("name")}?.take(40).orEmpty())
         }
     }
 }
@@ -38,10 +41,10 @@ fun JSONArray.shows() = rows().filter { it.optInt("type", 2) == 2 && !it.optBool
     .mapNotNull { runCatching { Show.read(it) }.getOrNull() }
     .filter { it.id > 0 && it.title.isNotBlank() }.distinctBy { it.id }
 
-data class Episode(val number: Int, val label: String, val title: String, val date: String) {
-    fun json() = JSONObject().put("n", number).put("label", label).put("title", title).put("date", date)
+data class Episode(val number: Int, val label: String, val title: String, val date: String, val description:String="") {
+    fun json() = JSONObject().put("n", number).put("label", label).put("title", title).put("date", date).put("desc",description)
     companion object {
-        fun read(o: JSONObject) = Episode(o.getInt("n"), o.getString("label"), o.text("title"), o.text("date"))
+        fun read(o: JSONObject) = Episode(o.getInt("n"), o.getString("label"), o.text("title"), o.text("date"),o.text("desc"))
     }
 }
 
@@ -54,7 +57,7 @@ fun published(rows: List<JSONObject>, subject: Int): List<Episode> {
         // Never use the provider's cumulative ep field as a progress key.
         val n = index + 1
         Episode(n, o.text("sort").removeSuffix(".0").ifBlank { n.toString() },
-            o.text("name_cn").ifBlank { o.text("name") }, o.text("airdate"))
+            o.text("name_cn").ifBlank { o.text("name") }, o.text("airdate"),o.text("desc").take(1200))
     }
 }
 
@@ -109,6 +112,18 @@ object Matching {
         return n.takeIf { it in 1..5000 }
     }
 
+    fun importName(files:List<Source>):String{
+        val fallback=files.firstOrNull()?.name?.substringBeforeLast('.')?.trim()?.take(100)
+            ?.ifBlank{null} ?: "私人作品"
+        if(files.size<2)return fallback
+        val names=files.map {file->
+            val text=stem(file.name)
+            val token=mark.find(text) ?: loose.find(text) ?: return fallback
+            text.take(token.range.first).trim().trimEnd('-','_','.',' ').take(100)
+        }
+        return names.first().takeIf {name->name.isNotBlank() && names.all{it.equals(name,true)}} ?:fallback
+    }
+
     // Suggest only an exact normalized title. An alias or a loose file must be confirmed.
     fun suggests(show: Show, name: String): Boolean {
         val text = stem(name)
@@ -118,11 +133,12 @@ object Matching {
     }
     fun targets(show: Show, files: List<Source>, selected: Int): List<Int?> {
         val nums = files.map { number(it.name) }
+        val counts=nums.groupingBy {it}.eachCount()
         return files.mapIndexed { i, f ->
             val n = nums[i]
             when {
                 files.size == 1 -> selected
-                n == null || !suggests(show, f.name) || nums.count { it == n } != 1 -> null
+                n == null || !suggests(show, f.name) || counts[n] != 1 -> null
                 else -> n
             }
         }

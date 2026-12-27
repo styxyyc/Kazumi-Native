@@ -1,4 +1,4 @@
-Kazumi Android 0.2.0 · 2026-12-27
+Kazumi Android 0.4.0 · 2026-12-28
 独立 Android 实现，依据 GNU GPL v3 分发，不提供担保。软件许可不授予第三方内容的使用权。
 Kazumi Native 设计与暖霞琥珀图标 © 2026 Kazumi Native 贡献者
 https://github.com/styxyyc/Kazumi-Native
@@ -44,4 +44,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
