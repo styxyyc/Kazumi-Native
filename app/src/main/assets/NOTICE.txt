@@ -1,0 +1,25 @@
+Kazumi Android 0.1.0 · 2026-12-27
+独立 Android 实现，依据 GNU GPL v3 分发，不提供担保。软件许可不授予第三方内容的使用权。
+Kazumi Native 设计与暖霞琥珀图标 © 2026 Kazumi Native 贡献者
+https://github.com/styxyyc/Kazumi-Native
+参考 Kazumi（Predidit 及贡献者）功能设计，本客户端与官方团队无隶属关系。
+https://github.com/Predidit/Kazumi
+公开目录、条目及封面由 Bangumi 与相应权利人提供。封面在运行时加载，应用不含番剧视频。
+https://github.com/bangumi/api
+
+下列运行组件依 Apache License 2.0 等各自许可分发。
+AndroidX、Jetpack Compose、Material 3、Media3 · The Android Open Source Project
+https://android.googlesource.com/platform/frameworks/support/
+https://github.com/androidx/media
+Kotlin、kotlinx.coroutines · JetBrains s.r.o. and Kotlin contributors
+https://github.com/JetBrains/kotlin
+https://github.com/Kotlin/kotlinx.coroutines
+Coil · Coil contributors
+https://github.com/coil-kt/coil
+OkHttp、Okio · Square, Inc. and contributors
+https://github.com/square/okhttp
+https://github.com/square/okio
+Guava · Google, Inc. and contributors
+https://github.com/google/guava
+OkHttp 随附的 Public Suffix List 声明见 okhttp3/internal/publicsuffix/NOTICE。
+

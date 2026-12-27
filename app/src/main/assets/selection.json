@@ -1,0 +1,92 @@
+[
+  {
+    "id": 400602,
+    "name": "葬送のフリーレン",
+    "name_cn": "葬送的芙莉莲",
+    "date": "2023-09-29",
+    "eps": 28,
+    "images": {
+      "common": "https://lain.bgm.tv/r/400/pic/cover/l/13/c5/400602_ZI8Y9.jpg"
+    }
+  },
+  {
+    "id": 328609,
+    "name": "ぼっち・ざ・ろっく！",
+    "name_cn": "孤独摇滚！",
+    "date": "2022-10-08",
+    "eps": 12,
+    "images": {
+      "common": "https://lain.bgm.tv/r/400/pic/cover/l/e2/e7/328609_2EHLJ.jpg"
+    }
+  },
+  {
+    "id": 253,
+    "name": "カウボーイビバップ",
+    "name_cn": "星际牛仔",
+    "date": "1998-10-23",
+    "eps": 26,
+    "images": {
+      "common": "https://lain.bgm.tv/r/400/pic/cover/l/c2/4c/253_jJJj9.jpg"
+    }
+  },
+  {
+    "id": 292970,
+    "name": "魔女の旅々",
+    "name_cn": "魔女之旅",
+    "date": "2020-10-02",
+    "eps": 12,
+    "images": {
+      "common": "https://lain.bgm.tv/r/400/pic/cover/l/99/17/292970_mxMxx.jpg"
+    }
+  },
+  {
+    "id": 9717,
+    "name": "魔法少女まどか☆マギカ",
+    "name_cn": "魔法少女小圆",
+    "date": "2011-01-06",
+    "eps": 12,
+    "images": {
+      "common": "https://lain.bgm.tv/r/400/pic/cover/l/cb/57/9717_sAVag.jpg"
+    }
+  },
+  {
+    "id": 386809,
+    "name": "【推しの子】",
+    "name_cn": "【我推的孩子】",
+    "date": "2023-04-12",
+    "eps": 11,
+    "images": {
+      "common": "https://lain.bgm.tv/r/400/pic/cover/l/98/5e/386809_1yR81.jpg"
+    }
+  },
+  {
+    "id": 160209,
+    "name": "君の名は。",
+    "name_cn": "你的名字。",
+    "date": "2016-08-26",
+    "eps": 1,
+    "images": {
+      "common": "https://lain.bgm.tv/r/400/pic/cover/l/20/15/160209_2UzU8.jpg"
+    }
+  },
+  {
+    "id": 110467,
+    "name": "SHIROBAKO",
+    "name_cn": "白箱",
+    "date": "2014-10-09",
+    "eps": 24,
+    "images": {
+      "common": "https://lain.bgm.tv/r/400/pic/cover/l/73/26/110467_Fx9tT.jpg"
+    }
+  },
+  {
+    "id": 326874,
+    "name": "ダンジョンに出会いを求めるのは間違っているだろうかⅣ 新章 迷宮篇",
+    "name_cn": "在地下城寻求邂逅是否搞错了什么 第四季 新章 迷宫篇",
+    "date": "2022-07-22",
+    "eps": 11,
+    "images": {
+      "common": "https://lain.bgm.tv/r/400/pic/cover/l/b1/05/326874_TEQZw.jpg"
+    }
+  }
+]

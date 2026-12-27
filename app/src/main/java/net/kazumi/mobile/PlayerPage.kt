@@ -1,0 +1,235 @@
+package net.kazumi.mobile
+
+import android.content.res.Configuration
+import android.view.WindowManager
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.*
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.*
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import kotlinx.coroutines.delay
+
+@Composable
+fun PlayerPage(s: Session, show: Show, activity: MainActivity) {
+    var forced by remember { mutableStateOf<Boolean?>(null) }
+    val horizontal = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val full = forced ?: horizontal
+    val n = s.selected
+    val source = s.library.source(show.id,n) ?: return
+    var attempt by remember(n) {mutableIntStateOf(0)}
+    fun back() {
+        if (full) forced = false else s.playing = false
+    }
+    BackHandler {back()}
+    LaunchedEffect(full,forced) {
+        activity.display(true,full,forced)
+    }
+    DisposableEffect(Unit) { onDispose {activity.display(false,false)} }
+    val bound = remember(show.id) { s.library.bound(show.id) }
+    val max = maxOf(show.count,n,bound.maxOrNull() ?: 1,s.library.directory(show.id).maxOfOrNull {it.number} ?: 1)
+    key(n,attempt) {
+        val player = remember {
+            ExoPlayer.Builder(activity).build().apply {
+                setAudioAttributes(AudioAttributes.DEFAULT,true)
+                setHandleAudioBecomingNoisy(true)
+            }
+        }
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        var ready by remember { mutableStateOf(false) }
+        var error by remember { mutableStateOf(false) }
+        var running by remember { mutableStateOf(false) }
+        var buffering by remember { mutableStateOf(true) }
+        var ended by remember { mutableStateOf(false) }
+        var time by remember { mutableLongStateOf(s.library.mark(show.id,n)?.resume ?: 0L) }
+        var total by remember { mutableLongStateOf(0L) }
+        var dragging by remember { mutableStateOf<Long?>(null) }
+        var controls by remember { mutableStateOf(true) }
+        var interaction by remember { mutableIntStateOf(0) }
+        var stalled by remember { mutableStateOf(false) }
+        LaunchedEffect(buffering) {
+            if (buffering) {
+                delay(25000)
+                if (buffering) {
+                    stalled = true
+                    player.pause()
+                }
+            }
+        }
+        val failed = error || stalled
+
+        fun persist() {
+            if (!ready || error) return
+            time = player.currentPosition
+            s.library.save(show,n,time,total,ended)
+        }
+        DisposableEffect(player,lifecycle) {
+            val listener = object : Player.Listener {
+                override fun onPlaybackStateChanged(state: Int) {
+                    buffering = state == Player.STATE_BUFFERING
+                    ended = state == Player.STATE_ENDED
+                    if (state == Player.STATE_READY) {
+                        ready = true
+                        total = player.duration.coerceAtLeast(0L)
+                        persist()
+                    }
+                    if (ended) persist()
+                }
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    running = isPlaying
+                    if (!isPlaying) { controls=true; persist() }
+                }
+                override fun onPlayerError(e: PlaybackException) {error=true; controls=true}
+            }
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_PAUSE) {player.pause();persist()}
+            }
+            lifecycle.addObserver(observer)
+            player.addListener(listener)
+            player.setMediaItem(MediaItem.fromUri(source.uri),time)
+            player.prepare()
+            player.playWhenReady = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+            onDispose {
+                persist()
+                lifecycle.removeObserver(observer)
+                player.removeListener(listener)
+                player.release()
+            }
+        }
+        DisposableEffect(running) {
+            if (running) activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            onDispose {activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)}
+        }
+        LaunchedEffect(player) {
+            var ticks = 0
+            while (true) {
+                delay(300)
+                if (running) {
+                    time = player.currentPosition
+                    if (++ticks % 8 == 0) persist()
+                }
+            }
+        }
+        LaunchedEffect(running,controls,dragging,interaction) {
+            if(running && controls && dragging == null) {delay(4100);controls=false}
+        }
+
+        val white = Color.White
+        val soft = Color(0xFFBBEAF0)
+        Column(Modifier.fillMaxSize().background(Color.Black)
+            .then(if(full)Modifier else Modifier.safeDrawingPadding())) {
+            Box(Modifier.fillMaxWidth().then(if(full) Modifier.weight(1f) else Modifier.aspectRatio(1.65f))) {
+                AndroidView(factory={ ctx -> PlayerView(ctx).apply {
+                    useController=false
+                    this.player=player
+                } },modifier=Modifier.fillMaxSize(),onRelease={it.player=null})
+                Box(Modifier.matchParentSize().clickable { controls = !controls })
+                if (buffering && !failed) LinearProgressIndicator(Modifier.align(Alignment.BottomCenter).fillMaxWidth(),color=white)
+                if (failed) {
+                    Column(Modifier.align(Alignment.Center).padding(top=24.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+                        Text(if(stalled)"等待视频超时" else "视频无法播放",color=white,fontWeight=FontWeight.Bold)
+                        Text("请检查文件权限、链接或视频格式",color=Color.LightGray,fontSize=13.sp)
+                        Row {
+                            TextButton({attempt++}) {Text("重试",color=soft)}
+                            TextButton({s.edit(n)}) {Text("更换来源",color=soft)}
+                            TextButton({s.playing=false}) {Text("返回详情",color=soft)}
+                        }
+                    }
+                }
+                if (controls || !running || failed) {
+                    Column(Modifier.matchParentSize()
+                        .background(Brush.verticalGradient(listOf(Color.Black.copy(.7f),Color.Transparent,
+                            if(failed)Color.Transparent else Color.Black.copy(.8f))))
+                        .then(if(full) Modifier.displayCutoutPadding().padding(horizontal=14.dp) else Modifier)) {
+                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                            IconButton({back()}) {Icon(Icons.Default.KeyboardArrowDown,if(full)"退出全屏" else "返回详情",tint=white)}
+                            Text(show.title+" · 第 $n 集",Modifier.weight(1f),color=white,maxLines=1,overflow=TextOverflow.Ellipsis,
+                                fontSize=15.sp,fontWeight=FontWeight.Bold)
+                            TextButton({forced=!full;interaction++}) { Text(if(full)"退出全屏" else "全屏",color=white) }
+                        }
+                        Spacer(Modifier.weight(1f))
+                        if (!failed) {
+                            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.Center) {
+                                IconButton({s.play(n-1)},enabled=n>1) {
+                                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft,"上一集",tint=if(n>1)white else Color.Gray)
+                                }
+                                IconButton({
+                                    interaction++
+                                    if (player.playWhenReady && !ended) player.pause() else {
+                                        if (ended) player.seekTo(0L)
+                                        player.play()
+                                    }
+                                },Modifier.padding(horizontal=22.dp).background(Color.Black.copy(.45f),CircleShape)) {
+                                    if (running) Canvas(Modifier.size(22.dp).semantics { contentDescription="暂停" }) {
+                                        for (x in listOf(.18f,.60f)) drawRect(white,
+                                            topLeft=androidx.compose.ui.geometry.Offset(x*size.width,0f),
+                                            size=androidx.compose.ui.geometry.Size(size.width*.22f,size.height))
+                                    } else Icon(Icons.Default.PlayArrow,"播放",Modifier.size(34.dp),tint=white)
+                                }
+                                IconButton({s.play(n+1)},enabled=n<max) {
+                                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight,"下一集",tint=if(n<max)white else Color.Gray)
+                                }
+                            }
+                            Spacer(Modifier.weight(1f))
+                            Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically) {
+                                Text(stamp(dragging ?: time),color=white,fontSize=12.sp)
+                                Slider(value=(dragging ?: time).toFloat().coerceIn(0f,total.coerceAtLeast(1).toFloat()),
+                                    onValueChange={dragging=it.toLong()},
+                                    modifier=Modifier.weight(1f).padding(horizontal=10.dp).semantics {contentDescription="播放进度"},
+                                    valueRange=0f..total.coerceAtLeast(1L).toFloat(),enabled=total>0,
+                                    onValueChangeFinished={
+                                        dragging?.let { player.seekTo(it);time=it;ended=false;persist() }
+                                        dragging=null
+                                        interaction++
+                                    },colors=SliderDefaults.colors(thumbColor=white,activeTrackColor=white,inactiveTrackColor=white.copy(.38f)))
+                                Text(stamp(total),color=white,fontSize=12.sp)
+                            }
+                        }
+                    }
+                }
+            }
+            if(!full) {
+                Column(Modifier.fillMaxWidth().weight(1f).background(Color(0xFF16191C)).verticalScroll(rememberScrollState())
+                    .padding(18.dp)) {
+                    Text(show.title,color=white,fontWeight=FontWeight.Bold,fontSize=21.sp)
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        Text("第 $n 集  ·  "+source.name,Modifier.weight(1f),color=Color.LightGray,
+                            maxLines=2,overflow=TextOverflow.Ellipsis,fontSize=13.sp)
+                        TextButton({s.edit(n)}) {Text("换源",color=soft)}
+                    }
+                    Text("选集",Modifier.padding(vertical=12.dp),color=white,fontWeight=FontWeight.Bold)
+                    LazyRow(horizontalArrangement=Arrangement.spacedBy(10.dp),state=androidx.compose.foundation.lazy.rememberLazyListState((n-2).coerceAtLeast(0))) {
+                        items((1..max).toList()) { ep ->
+                            Box(Modifier.size(52.dp).background(if(ep==n) Teal else Color(0xFF2E3338),CircleShape)
+                                .clickable {if(ep!=n)s.play(ep)},contentAlignment=Alignment.Center) {
+                                Text(ep.toString(),color=if(ep in bound) white else Color(0xFFB4BBC1))
+                            }
+                        }
+                    }
+                    TextButton({s.playing=false},Modifier.padding(top=16.dp)) {Text("返回详情",color=soft)}
+                }
+            }
+        }
+    }
+}
