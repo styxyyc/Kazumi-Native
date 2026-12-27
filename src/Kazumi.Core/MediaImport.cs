@@ -3,7 +3,10 @@ using System.Text.RegularExpressions;
 
 namespace Kazumi.Core;
 
-public sealed record ImportItem(string Path, int Number, string Name, string? Subtitle = null);
+public sealed record ImportItem(string Path, int Number, string Name, string? Subtitle = null)
+{
+    public IReadOnlyList<string> SubtitleOptions { get; init; } = Subtitle == null ? [] : [Subtitle];
+}
 
 public static class MediaImport
 {
@@ -86,13 +89,20 @@ public static class MediaImport
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
 
-        var byStem = new Dictionary<string, string>(FileNames);
+        var byStem = new Dictionary<string, List<string>>(FileNames);
         foreach (var path in subtitles.OrderBy(p => !IsChinese(p)).ThenBy(p => p, FileNames))
         {
             ct.ThrowIfCancellationRequested();
-            byStem[Path.ChangeExtension(path, null)!] = path;
-            var stem = Language.Replace(Path.GetFileNameWithoutExtension(path), "");
-            byStem.TryAdd(Path.Combine(Path.GetDirectoryName(path)!, stem), path);
+            string stem = Path.ChangeExtension(path, null)!;
+            for (;;)
+            {
+                if (!byStem.TryGetValue(stem, out var list)) byStem.Add(stem, list = []);
+                list.Add(path);
+                // Keep intermediate names too, e.g. E01.ja.mp4 paired with E01.ja.zh.srt.
+                var tag = Path.GetExtension(stem);
+                if (!Language.IsMatch(tag)) break;
+                stem = stem[..^tag.Length];
+            }
         }
 
         // Reserve every distinct episode number first, so extras and duplicate
@@ -103,8 +113,11 @@ public static class MediaImport
         {
             ct.ThrowIfCancellationRequested();
             var (number, _, name) = Parse(path);
-            byStem.TryGetValue(Path.ChangeExtension(path, null)!, out var subtitle);
-            result.Add(new ImportItem(path, used.Add(number) ? number : 0, name, subtitle));
+            string stem = Path.ChangeExtension(path, null)!;
+            var matches = byStem.TryGetValue(stem, out var candidates)
+                ? candidates.OrderBy(p => !FileNames.Equals(Path.ChangeExtension(p, null), stem)).ToArray() : [];
+            result.Add(new ImportItem(path, used.Add(number) ? number : 0, name, matches.FirstOrDefault())
+                { SubtitleOptions = matches });
         }
         int next = 1;
         for (int i = 0; i < result.Count; ++i)

@@ -115,6 +115,16 @@ internal static class Program
                 await Shot(live ? "prefs" : "offline-prefs",350);
                 if (!live)
                 {
+                    Click("播放");
+                    Click("提高步长");
+                    if (store.Load().SkipSeconds != 15) throw new Exception("Skip preference");
+                    await Shot("playbackPrefs", 150);
+                    Click("字幕与音轨");
+                    Click("导入同名字幕");
+                    if (store.Load().ImportSubtitles) throw new Exception("Subtitle preference");
+                    await Shot("subtitlePrefs", 150);
+                    Click("弹幕");
+                    await Shot("danmakuPrefs", 150);
                     Click("视频源规则");
                     Click("管理规则");
                     scope = w;
@@ -137,12 +147,14 @@ internal static class Program
                     fallbacks.Bind([new(1, "缺失", sample)], "有效");
                     fallbacks.Bind([new(1, "缺失", sample + ".missing")], "无效");
                     var temp = new Library { Online = false };
-                    var player = new PlayerWindow(fallbacks, fallbacks.Current!, temp, () => {}) { Owner = w, ShowInTaskbar = false };
+                    var player = new PlayerWindow(fallbacks, fallbacks.Current!, temp, () => {}) { Owner = w, ShowInTaskbar = false, DataRoot = root };
                     player.Show();
                     await Task.Delay(2900);
                     player.Close();
                     if (fallbacks.Current!.Source != sample || fallbacks.Current.Position < 500) throw new Exception("Before-ready fallback");
                     Console.WriteLine("Fallback from unavailable preferred source passed.");
+                    PlayerSmoke.TemporaryCredential();
+                    await PlayerSmoke.Run(w, root, sample);
                 }
                 if (scope != w) { scope.Close(); scope = w; }
                 Click("添加媒体");

@@ -19,14 +19,22 @@ internal sealed class SourcePlayback(Library library, Entry entry, string root)
         foreach (var item in group.SelectMany(g => g.Sources).Where(x => x.Rule != null)) justConfirmed[item] = item;
     }
 
-    public async IAsyncEnumerable<StreamChoice> Options(Episode ep, double speed, Action<string> status,
+    public async IAsyncEnumerable<StreamChoice> Options(Episode ep, double speed, Action<string> status, PlaySource? preferred,
         [EnumeratorCancellation] CancellationToken ct)
     {
         Suggestions.Clear();
         var clients = SourceDiscovery.Enabled(library, true).ToList();
         var used = new HashSet<string>();
+        var alternate = new List<PlaySource>();
+        var lookups = new Dictionary<(string Name, string Key), List<SourceLine>>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var saved in ep.Sources.ToList())
+        var ordered = ep.Sources.ToList();
+        if (preferred != null)
+        {
+            ordered.RemoveAll(preferred.SameAs);
+            ordered.Insert(0, preferred);
+        }
+        foreach (var saved in ordered)
         {
             ct.ThrowIfCancellationRequested();
             PlaySource? source = saved;
@@ -40,9 +48,15 @@ internal sealed class SourcePlayback(Library library, Entry entry, string root)
                     status($"正在核对 {rule.Name} · {rule.Line}");
                     try
                     {
-                        var lines = await client.EpisodesAsync(rule.Key, ct);
-                        source = SourceLineup.Restore(saved, lines, ep.Number);
-                        if (source != null) source = source with { Rule = rule with { WebPage = client.UseWebView } };
+                        if (!lookups.TryGetValue((client.Name, rule.Key), out var lines))
+                        {
+                            lines = await client.EpisodesAsync(rule.Key, ct);
+                            lookups.Add((client.Name, rule.Key), lines);
+                        }
+                        var refreshed = saved with { Rule = rule with { WebPage = client.UseWebView } };
+                        if (library.ProbeSources && !rule.Manual)
+                            alternate.AddRange(PlaybackImage.OtherLines(refreshed, lines, ep.Number).Take(6));
+                        source = SourceLineup.Restore(refreshed, lines, ep.Number);
                     }
                     catch (Exception e) when (SourceDiscovery.Recoverable(e)) { continue; }
                 }
@@ -51,6 +65,16 @@ internal sealed class SourcePlayback(Library library, Entry entry, string root)
             string? address = await Address(source, ct);
             ct.ThrowIfCancellationRequested();
             if (address != null) yield return new(source, address);
+        }
+        // Try other unambiguous lines for the same title before searching another provider.
+        foreach (var backup in alternate)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!seen.Add(backup.Address)) continue;
+            status($"正在尝试 {backup.Description}");
+            var address = await Address(backup, ct);
+            ct.ThrowIfCancellationRequested();
+            if (address != null) yield return new(backup, address);
         }
         if (!Automatic) yield break;
         status($"正在匹配第 {ep.Number} 集 · 仅查询已启用的来源");
@@ -163,13 +187,13 @@ internal sealed class CandidateRun
     private Task<bool>? moving;
     private bool ended;
 
-    public CandidateRun(SourcePlayback sources, Episode episode, double speed, Action<string> status)
+    public CandidateRun(SourcePlayback sources, Episode episode, double speed, Action<string> status, PlaySource? preferred = null)
     {
         var token = stop.Token;
         stream = sources.Options(episode, speed, text =>
         {
             if (!token.IsCancellationRequested) status(text);
-        }, token).GetAsyncEnumerator();
+        }, preferred, token).GetAsyncEnumerator();
     }
 
     public async Task<StreamChoice?> NextAsync()

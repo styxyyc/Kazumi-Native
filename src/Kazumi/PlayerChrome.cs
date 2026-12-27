@@ -61,6 +61,7 @@ public partial class PlayerWindow
 
     private void ShowControls(bool visible)
     {
+        visible &= !transportLocked;
         if (controlsShown == visible) return;
         controlsShown = visible;
         Overlay.Cursor = visible ? Cursors.Arrow : Cursors.None;
@@ -82,8 +83,8 @@ public partial class PlayerWindow
         Notify(Format(position));
     }
 
-    private void BackClick(object sender, RoutedEventArgs e) => Skip(-10);
-    private void ForwardClick(object sender, RoutedEventArgs e) => Skip(10);
+    private void BackClick(object sender, RoutedEventArgs e) => Skip(-library.SkipSeconds);
+    private void ForwardClick(object sender, RoutedEventArgs e) => Skip(library.SkipSeconds);
     private void PreviousClick(object sender, RoutedEventArgs e)
     {
         if (Previous is { } previous) PlayEpisode(previous);
@@ -113,6 +114,7 @@ public partial class PlayerWindow
 
     private void ShowContextMenu(object sender, MouseButtonEventArgs e)
     {
+        if (transportLocked) { e.Handled = true; return; }
         Reveal();
         MoreClick(MoreButton, e);
         e.Handled = true;
@@ -122,7 +124,9 @@ public partial class PlayerWindow
     {
         if (!ToggleMenu(sender)) return;
         Heading("播放选项");
-        if (Timeline.IsEnabled) Option("从头播放", false, () => Seek(0));
+        AddMediaOptions();
+        AddTransportOptions();
+        if (Timeline.IsEnabled) Option("从头播放（含片头）", false, () => Seek(0));
         if (!mini) Option(Topmost ? "取消窗口置顶" : "窗口置顶", Topmost, () => Topmost = !Topmost);
         Option(library.Resume ? "关闭断点续播" : "开启断点续播", false, () =>
         {

@@ -137,7 +137,7 @@ public sealed partial class Entry(Show show)
             if (source == null) item.Sources.Clear();
             else item.Sources.RemoveAll(source.SameAs);
         }
-        Items.RemoveAll(x => !x.HasSource && x.Updated == null && !x.Finished && x.Position == 0 && x.Subtitle == null);
+        Items.RemoveAll(x => !x.HasSource && x.Updated == null && !x.Finished && x.Position == 0 && x.Subtitle == null && x.ManualSubtitle == null && x.DanmakuCache == null);
         Describe();
     }
 
@@ -163,7 +163,7 @@ public sealed partial class Entry(Show show)
         LastNumber = 0;
         Watched = null;
         foreach (var item in Items) { item.Position = 0; item.Finished = false; item.Updated = null; }
-        Items.RemoveAll(x => !x.HasSource && x.Subtitle == null);
+        Items.RemoveAll(x => !x.HasSource && x.Subtitle == null && x.ManualSubtitle == null && x.DanmakuCache == null);
     }
 }
 

@@ -13,7 +13,7 @@ public partial class MainWindow
 {
     private PreferencesWindow? preferences;
 
-    private enum PreferencePage { General, Playback, Rules, Network, Updates, About }
+    private enum PreferencePage { General, Playback, Subtitles, Danmaku, Rules, Network, Updates, About }
 
     private void OpenPreferences() => ShowPreferences(PreferencePage.General);
 
@@ -44,6 +44,8 @@ public partial class MainWindow
         [
             (PreferencePage.General, "通用", "setup"),
             (PreferencePage.Playback, "播放", "screen"),
+            (PreferencePage.Subtitles, "字幕与音轨", "subtitle"),
+            (PreferencePage.Danmaku, "弹幕", "danmaku"),
             (PreferencePage.Rules, "视频源规则", "library"),
             (PreferencePage.Network, "网络与资料", "link"),
             (PreferencePage.Updates, "软件更新", "repeat"),
@@ -107,6 +109,8 @@ public partial class MainWindow
             {
                 case PreferencePage.General: General(); break;
                 case PreferencePage.Playback: Playback(); break;
+                case PreferencePage.Subtitles: SubtitleSettings(); break;
+                case PreferencePage.Danmaku: DanmakuSettings(); break;
                 case PreferencePage.Rules: Rules(); break;
                 case PreferencePage.Network: Network(); break;
                 case PreferencePage.Updates: Updates(); break;
@@ -172,8 +176,15 @@ public partial class MainWindow
                 BorderBrush = Ink(Dark ? Hairline : "#FFFFFF"), BorderThickness = new(1),
                 Effect = new DropShadowEffect { BlurRadius = 20, ShadowDepth = 2, Opacity = Dark ? .13 : .08 }
             });
-            var nav = new StackPanel().Gap(10, 34, 10);
-            shell.Children.Add(nav);
+            var nav = new StackPanel().Gap(10, 0, 10);
+            var list = new ScrollViewer
+            {
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = nav,
+                Margin = new Thickness(0, 34, 0, 7)
+            };
+            list.SetResourceReference(StyleProperty, "PageScroll");
+            shell.Children.Add(list);
             var toggle = Tool("sidebar", collapsed ? "展开侧栏" : "收起侧栏", () =>
             {
                 collapsed = !collapsed;
@@ -204,7 +215,11 @@ public partial class MainWindow
                     choice.HorizontalContentAlignment = HorizontalAlignment.Left;
                     choice.Padding = new(12, 0, 5, 0);
                 }
-                if (active) AutomationProperties.SetItemStatus(choice, "已选择");
+                if (active)
+                {
+                    AutomationProperties.SetItemStatus(choice, "已选择");
+                    choice.Loaded += (_, _) => choice.BringIntoView();
+                }
                 nav.Children.Add(choice);
             }
             return shell;

@@ -2,8 +2,8 @@
   <img src="docs/screenshots/icon.png" width="86" alt="Kazumi 暖霞琥珀图标">
   <h1>Kazumi for Windows</h1>
   <p>在 Windows 上整理动画、匹配分集，接着上次的进度看。</p>
-  <p><strong>0.2.1 预览 · Windows 10 / 11 x64 · 简体中文</strong></p>
-  <p><a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v0.2.1/Kazumi-0.2.1-win-x64.zip"><strong>下载 Windows x64 便携 ZIP</strong></a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v0.2.1">校验值与版本说明</a></p>
+  <p><strong>0.3.0 预览 · Windows 10 / 11 x64 · 简体中文</strong></p>
+  <p><a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v0.3.0/Kazumi-0.3.0-win-x64.zip"><strong>下载 Windows x64 便携 ZIP</strong></a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v0.3.0">校验值与版本说明</a></p>
   <p><a href="https://github.com/styxyyc/Kazumi-Native/tree/main">iPhone 和 iPad</a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/tree/macos">Mac</a>　·　<a href="CHANGELOG.md">Windows 版本记录</a></p>
 </div>
 
@@ -12,7 +12,7 @@
   <img src="docs/screenshots/windows-homeLight.png" alt="Windows 首页，左侧为快速访问，右侧是精选和今日放送">
 </picture>
 
-[软件更新](docs/UPDATES.md) · [来源与隐私](docs/SOURCES.md) · [开发计划](docs/PLAN.md) · [0.1.0 功能基线](docs/Windows-Gaps.md) · [验收记录](docs/VERIFICATION.md) · [许可](docs/NOTICE.md)
+[播放指南](docs/PLAYER.md) · [软件更新](docs/UPDATES.md) · [来源与隐私](docs/SOURCES.md) · [开发计划](docs/PLAN.md) · [0.1.0 功能基线](docs/Windows-Gaps.md) · [验收记录](docs/VERIFICATION.md) · [许可](docs/NOTICE.md)
 
 ## 第一次使用
 
@@ -20,7 +20,6 @@
 2. 从右上角「打开视频」旁的下拉菜单选「播放测试片」试播 40 秒静音短片《暮色湖畔》。也可将视频或单季文件夹拖入窗口，核对顺序和字幕后入库。仅扫描目录第一层，保存引用，保留原视频。
 3. 浏览时间表或搜索 Bangumi 公开作品，点「追番」。从详情页绑定文件、HTTPS 视频地址或规则线路。右键某集可单独调整来源。来源可共存，移除后保留已有进度。
 4. 从「设置 → 视频源规则」打开[离线示例](docs/screenshots/windows-rule-debug.png)，或导入可信规则后逐条启用。程序不提供第三方正片和预装规则。请只访问有权使用的内容。
-
 5. 在「设置 → 软件更新」检查 GitHub 发行版。启动时检查默认关闭。首次使用请完整解压到可写的独立文件夹，不要把个人文件放入程序目录。
 
 ## 浏览与播放
@@ -30,17 +29,21 @@
 | [![分集和简介](docs/screenshots/windows-frieren.png)](docs/screenshots/windows-frieren.png) | [![播放控件与静音样片](docs/screenshots/windows-player.png)](docs/screenshots/windows-player.png) |
 | 按公开集号浏览，进度按本季编号保存。分集可切换网格和列表。 | 可边播边浏览，侧栏找回播放窗口，P 进入迷你置顶模式。 |
 
+- [播放设置](docs/screenshots/windows-playbackPrefs.png)可调整快进步长、默认倍速和画面模式。右键播放画面管理来源、片头片尾、定时暂停、[弹幕](docs/screenshots/windows-danmakuPrefs.png)与过滤规则。拖动进度条可预览本机视频帧。
+- [字幕与音轨](docs/screenshots/windows-subtitlePrefs.png)支持同名多选一、手选记忆、HTTPS 字幕、编码转换、偏移和语言偏好。
 - [媒体库](docs/screenshots/windows-table.png)可在海报和可排序表格间切换。右键作品管理追番状态，喜爱与追番分别保存。
 - [独立设置](docs/screenshots/windows-settingsLight.png)提供跟随系统、浅色和深色模式，支持四种强调色。首页精选每 8 秒自动切换，可暂停，Shift + 滚轮横向浏览片架。
 - [软件更新](docs/screenshots/windows-updates.png)只选择 Windows x64 资产。下载校验与退出更新分开确认。详见[更新和回退说明](docs/UPDATES.md)。
 
 ## 桌面操作
 
-Ctrl + O 选择视频，Ctrl + K / Ctrl + F 搜索，Ctrl + 1 至 4 切换主入口。Alt + 左方向键或鼠标侧键返回。Ctrl + Shift + O 选择目录，Ctrl + L 打开链接，Ctrl + B 折叠侧栏，Ctrl + 逗号进入设置。F5 刷新。播放中空格暂停，方向键跳转和调节音量，M 静音，PgUp / PgDn 切集，双击或 F 全屏，Esc 返回。音轨、字幕或倍速可在底部调整。
+Ctrl + O 选择视频，Ctrl + K / Ctrl + F 搜索，Ctrl + 1 至 4 切换主入口。Alt + 左方向键或鼠标侧键返回。Ctrl + Shift + O 选择目录，Ctrl + L 打开链接，Ctrl + B 折叠侧栏，Ctrl + 逗号进入设置。F5 刷新。播放中空格暂停，方向键跳转和调节音量，M 静音，PgUp / PgDn 切集，双击或 F 全屏，Esc 返回，P 迷你置顶，L 锁定，按住右 Shift 临时加速。音轨、字幕或倍速可在底部调整。
 
 ## 数据与联网
 
 媒体库、文件路径、观看记录、规则和链接以明文保存在 `%LOCALAPPDATA%\Kazumi.Native` 的 `library.json` 及上一版 `.bak`。不要公开此目录或导入敏感链接。升级前可退出并备份整个目录。旧版规则升级后需重新启用。
+
+手选字幕和导入的弹幕可以按集保存副本，原始网址不会随副本保存。在线弹幕检索需自行提供弹弹play 授权，凭据仅写入 Windows 凭据管理器。详见[播放指南](docs/PLAYER.md)。
 
 默认获取 Bangumi 资料及 AniList 横幅。启用规则后，自动匹配可发送公开片名，手动搜索发送确认的关键词。联网资料和自动匹配分别开关。多线路试播产生额外流量。静态网页解析需要 WebView2 Runtime。
 

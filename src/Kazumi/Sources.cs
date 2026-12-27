@@ -19,7 +19,7 @@ public partial class MainWindow
         activePlayer.Activate();
     }
 
-    private void Play(Entry entry, Episode? request = null, IEnumerable<Episode>? confirmed = null)
+    private void Play(Entry entry, Episode? request = null, IEnumerable<Episode>? confirmed = null, bool fromStart = false)
     {
         var episode = request ?? entry.Suggested ?? new Episode(1, "第 1 集", "");
         var sources = new SourcePlayback(library, entry, dataRoot);
@@ -29,11 +29,11 @@ public partial class MainWindow
         Dismiss();
         if (activePlayer is { } previousPlayer)
         {
-            if (previousPlayer.IsPlayingEntry(entry, episode.Number) && confirmed == null) { RevealPlayer(); return; }
+            if (previousPlayer.IsPlayingEntry(entry, episode.Number) && confirmed == null && !fromStart) { RevealPlayer(); return; }
             previousPlayer.Close();
             if (activePlayer != null) return;
         }
-        var player = new PlayerWindow(entry, episode, library, Save) { Sources = sources, CanLeave = CanLeavePlayer };
+        var player = new PlayerWindow(entry, episode, library, Save) { Sources = sources, CanLeave = CanLeavePlayer, DataRoot = dataRoot, FromStart = fromStart };
         activePlayer = player;
         player.Closed += (_,_) =>
         {
@@ -175,16 +175,17 @@ public partial class MainWindow
             if (target != null) Dialog.Children.Add(Text(target.Show.Title,16,bold:true).Gap(b:10));
             Dialog.Children.Add(Para($"共 {items.Count} 集，匹配 {items.Count(e => e.Subtitle != null)} 个字幕。只记录文件位置，请保留原文件。" +
                 (target?.Items.Count > 0 ? " 同集已有的来源与观看进度会保留。" : "")).Gap(b:13));
+            var selected = items.ToDictionary(x => x.Path, x => library.ImportSubtitles ? x.Subtitle : null);
             var list = new StackPanel();
             foreach (var item in items)
             {
                 var row = new DockPanel();
                 row.Children.Add(Text(item.Number.ToString("00"),14,Amber,true).Gap(2,0,13));
-                if (item.Subtitle != null)
+                if (item.SubtitleOptions.Count > 0)
                 {
-                    var label = Text("字幕",12,Muted).Gap(10,0,6);
-                    DockPanel.SetDock(label,Dock.Right);
-                    row.Children.Add(label);
+                    var selector = SubtitlePicker(item, selected);
+                    DockPanel.SetDock(selector,Dock.Right);
+                    row.Children.Add(selector);
                 }
                 var file = Text(Path.GetFileName(item.Path));
                 file.ToolTip = item.Path;
@@ -198,12 +199,70 @@ public partial class MainWindow
             {
                 var title = name?.Text.Trim() ?? target!.Show.Title;
                 if (title.Length == 0) { Notify("请填写作品名称。"); return; }
-                Bind(target ?? library.Create(title),items.Select(x => new Episode(x.Number,x.Name,x.Path,x.Subtitle)), "本地视频",play);
+                Bind(target ?? library.Create(title),items.Select(x => new Episode(x.Number,x.Name,x.Path,selected[x.Path])), "本地视频",play);
             }
         }
         catch (OperationCanceledException) { }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
         { if (!ct.IsCancellationRequested) { Dismiss(); Notify("无法读取所选目录或视频。"); } }
+    }
+
+    private static Button SubtitlePicker(ImportItem item, IDictionary<string, string?> selected)
+    {
+        var label = Text("", 12, Amber);
+        label.MaxWidth = 124;
+        var button = ButtonOf(Row(label, IconOf("down", 12, Amber).Gap(5)), $"第 {item.Number} 集字幕", null, AccentFill);
+        button.Padding = new Thickness(9, 5, 9, 5);
+        button.Margin = new Thickness(8, 0, 2, 0);
+        button.Click += (_, _) =>
+        {
+            var list = new StackPanel();
+            var popup = new System.Windows.Controls.Primitives.Popup
+            {
+                PlacementTarget = button, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom,
+                StaysOpen = false, AllowsTransparency = true,
+                Child = new Border
+                {
+                    Background = Ink(Surface), Padding = new(6), CornerRadius = new(10),
+                    BorderBrush = Ink(Hairline), BorderThickness = new(1),
+                    Child = new ScrollViewer
+                    {
+                        Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                        MaxHeight = 240, MaxWidth = 340
+                    }
+                }
+            };
+            foreach (string? file in item.SubtitleOptions.Cast<string?>().Prepend(null))
+            {
+                string title = file == null ? "不导入字幕" : Path.GetFileName(file);
+                var option = ButtonOf(Text(title, 13), title, () =>
+                {
+                    selected[item.Path] = file;
+                    Update();
+                    popup.IsOpen = false;
+                    button.Focus();
+                }, selected[item.Path] == file ? AccentFill : "#00000000");
+                option.Padding = new(10, 7, 10, 7);
+                option.HorizontalContentAlignment = HorizontalAlignment.Left;
+                option.ToolTip = title;
+                list.Children.Add(option);
+            }
+            popup.PreviewKeyDown += (_, e) =>
+            {
+                if (e.Key == Key.Escape) { popup.IsOpen = false; button.Focus(); e.Handled = true; }
+            };
+            popup.IsOpen = true;
+            list.Children[0].Focus();
+        };
+        Update();
+        return button;
+        void Update()
+        {
+            var path = selected[item.Path];
+            label.Text = path == null ? "不导入字幕" : Path.GetFileName(path);
+            button.ToolTip = path ?? label.Text;
+            AutomationProperties.SetItemStatus(button, label.Text);
+        }
     }
 
     private void Bind(Entry entry, IEnumerable<Episode> episodes, string source, bool play, int? requested = null)

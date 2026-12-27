@@ -114,7 +114,7 @@
             <Grid Width="21" Height="22">
                 <Path x:Name="Circle" Stroke="White" StrokeThickness="1.8" StrokeStartLineCap="Round"
                       StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M10.5,4 A8.4,8.4 0 1 1 5.1,6.0 M10.5,1.2 L7.5,4 L10.5,6.6"/>
-                <TextBlock Text="10" FontSize="9" FontWeight="Bold" FontFamily="Segoe UI" Foreground="White"
+                <TextBlock Text="{Binding RelativeSource={RelativeSource AncestorType=Button}, Path=Tag}" FontSize="9" FontWeight="Bold" FontFamily="Segoe UI" Foreground="White"
                            Margin="0,3,0,0" HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Grid>
             <DataTemplate.Triggers>
@@ -197,8 +197,10 @@
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                         <Button x:Name="Retry" Visibility="Collapsed" Margin="4,12,4,0" Click="RetryClick"
                                 Style="{StaticResource PlayerButton}" Padding="18,0" Background="#35FFFFFF" Content="重新加载"/>
+                        <Button x:Name="WaitLonger" Visibility="Collapsed" Margin="4,12,4,0" Click="WaitClick"
+                                Style="{StaticResource PlayerButton}" Padding="16,0" Background="#35FFFFFF" Content="继续等待"/>
                         <Button x:Name="ChooseSource" Visibility="Collapsed" Margin="4,12,4,0" Click="ChooseClick"
-                                Style="{StaticResource PlayerButton}" Padding="18,0" Background="#25FFFFFF" Content="手动选源"/>
+                                Style="{StaticResource PlayerButton}" Padding="18,0" Background="#25FFFFFF" Content="切换来源"/>
                     </StackPanel>
                 </StackPanel>
                 <Border x:Name="Toast" Background="#BD080A0F" Visibility="Collapsed" CornerRadius="20"

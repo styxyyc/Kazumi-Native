@@ -5,7 +5,6 @@ using System.Windows.Input;
 using System.Windows.Shell;
 using System.Windows.Threading;
 using LibVLCSharp.Shared;
-using Microsoft.Win32;
 using Brushes = System.Windows.Media.Brushes;
 
 namespace Kazumi;
@@ -26,12 +25,12 @@ public partial class PlayerWindow : Window
     private SourcePlayback sources;
     private CandidateRun? run;
     private StreamChoice? chosen;
-    private bool switching, triedAgain, closing;
+    private bool switching, triedAgain, closing, retryPlayback;
     private long resumeAt, resumeDuration, lastAdvance;
     private StallWatch stalls = new();
     internal Episode? ManualRequest { get; private set; }
     internal SourcePlayback Sources { get => sources; set => sources = value; }
-    private long duration, position, openedAt, lastSave, lastInput, toastUntil, seekUntil;
+    private long duration, position, lastSave, lastInput, toastUntil, seekUntil;
     private bool ready, stopped, dragging, fullscreen;
     private bool? playingBeforeClick;
     private int restoreVolume = 65;
@@ -57,6 +56,8 @@ public partial class PlayerWindow : Window
         Volume.Value = Math.Clamp(library.Volume, 0, 100);
         UpdateVolume();
         timer.Tick += Tick;
+        InitializeTransport();
+        Video.SizeChanged += (_, _) => UpdateCrop();
     }
 
     private void WindowLoaded(object sender, RoutedEventArgs e)
@@ -65,22 +66,31 @@ public partial class PlayerWindow : Window
         PlayEpisode(episode);
     }
 
-    private void PlayEpisode(Episode target)
+    private void PlayEpisode(Episode target, PlaySource? preferred = null)
     {
+        bool same = target == episode && (retryPlayback || preferred != null && (ready && !stopped || switching));
+        retryPlayback = false;
+        long point = same && ready ? position : resumeAt;
+        long previous = same && ready ? duration : resumeDuration;
+        pauseAfterSwitch = same && (pauseAfterSwitch || pausedIntent || player?.State == VLCState.Paused);
         HideMenu();
         SaveProgress();
         ReleasePlayer();
         run?.Cancel();
         run = null;
         chosen = null;
-        switching = triedAgain = false;
-        resumeAt = library.Resume ? target.Resume : 0;
-        resumeDuration = 0;
+        switching = same;
+        if (!same) pausedIntent = false;
+        triedAgain = false;
+        resumeAt = same ? point : library.Resume && !FromStart ? target.Resume : 0;
+        resumeDuration = same ? previous : 0;
         episode = target;
+        ResetTransport();
+        StartDanmaku();
         RefreshEpisodeControls();
         TracksButton.IsEnabled = SpeedButton.IsEnabled = PlayButton.IsEnabled = Timeline.IsEnabled = false;
         position = duration = seekUntil = 0;
-        openedAt = lastSave = Now;
+        lastSave = Now;
         ready = stopped = dragging = false;
         playingBeforeClick = null;
         UpdateClock();
@@ -89,13 +99,14 @@ public partial class PlayerWindow : Window
         Message.Text = "正在打开视频";
         Status.Visibility = Visibility.Visible;
         ChooseSource.Visibility = entry.Show.Id == 0 ? Visibility.Collapsed : Visibility.Visible;
-        run = new CandidateRun(sources, target, speed, text => { if (!closing) Message.Text = text; });
+        run = new CandidateRun(sources, target, speed, text => { if (!closing) Message.Text = text; }, preferred);
         Advance(run);
     }
 
     private async void Advance(CandidateRun pending, string? failure = null)
     {
         ReleasePlayer();
+        ResetWait();
         Message.Text = failure == null ? "正在打开视频" : "正在尝试其他来源";
         Status.Visibility = Visibility.Visible;
         ChooseSource.Visibility = entry.Show.Id == 0 ? Visibility.Collapsed : Visibility.Visible;
@@ -124,7 +135,8 @@ public partial class PlayerWindow : Window
     private void StartMedia(StreamChoice choice)
     {
         var target = episode;
-        openedAt = lastSave = lastAdvance = Now;
+        ResetWait();
+        lastSave = lastAdvance = Now;
         position = duration = seekUntil = 0;
         stalls = new();
         ready = stopped = dragging = false;
@@ -136,13 +148,13 @@ public partial class PlayerWindow : Window
         }
         try
         {
-            engine ??= new LibVLC("--no-video-title-show", "--no-sub-autodetect-file", "--no-osd");
+            engine ??= CreateSubtitleEngine();
             player = new MediaPlayer(engine) { EnableKeyInput = false, EnableMouseInput = false };
             Video.MediaPlayer = player;
             activeMedia = new Media(engine, new Uri(choice.Playable, UriKind.Absolute));
-            if (File.Exists(target.Subtitle))
-                activeMedia.AddSlave(MediaSlaveType.Subtitle, 4, new Uri(target.Subtitle));
-            player.Volume = library.Volume;
+            if (library.MaxStreamHeight > 0) activeMedia.AddOption($":adaptive-maxheight={library.MaxStreamHeight}");
+            PrepareSubtitles(activeMedia, target);
+            player.Volume = pauseAfterSwitch ? 0 : library.Volume;
             if (!player.Play(activeMedia)) Failed();
         }
         catch (Exception ex) when (ex is VLCException or DllNotFoundException or BadImageFormatException or UriFormatException)
@@ -155,9 +167,11 @@ public partial class PlayerWindow : Window
     private void Tick(object? sender, EventArgs e)
     {
         if (Now >= toastUntil) Toast.Visibility = Visibility.Collapsed;
-        if (player == null || stopped) return;
+        if (stopped || closing) return;
+        if (!ready) ShowWait();
+        if (player == null) return;
         var state = player.State;
-        if (state == VLCState.Error || (ready && state == VLCState.Stopped) || (!ready && Now - openedAt > 25000))
+        if (state == VLCState.Error || (ready && state == VLCState.Stopped) || (!ready && Now >= waitDeadline))
         {
             Failed();
             return;
@@ -166,21 +180,22 @@ public partial class PlayerWindow : Window
         {
             if (state == VLCState.Paused || player.Time != position) lastAdvance = Now;
             bool buffering = state == VLCState.Buffering || (state == VLCState.Playing && Now - lastAdvance > 900);
-            if (stalls.Observe(buffering, Now) && !triedAgain && (episode.Sources.Count > 1 || chosen?.Source.Rule != null) && library.ProbeSources)
+            if (stalls.Observe(buffering, Now) && Now >= extendUntil && !triedAgain && (episode.Sources.Count > 1 || chosen?.Source.Rule != null) && library.ProbeSources)
             {
                 Failed("网络长时间缓冲，正在尝试其他来源。");
                 return;
             }
-            if (stalls.Waiting(Now) > 1100) Notify("正在缓冲…");
+            Buffering(stalls.Waiting(Now));
         }
         if (state == VLCState.Ended)
         {
             if (!ready) { Failed(); return; }
             duration = Math.Max(duration, player.Length);
             if (duration > 0) position = duration;
+            switching = retryPlayback = false;
             SaveProgress(ended: true);
             stopped = true;
-            if (library.AutoNext && Next is { } next)
+            if (TransportEnded() && Next is { } next)
                 PlayEpisode(next);
             else
             {
@@ -200,13 +215,16 @@ public partial class PlayerWindow : Window
                 return;
             }
             if (chosen == null) return;
+            retryPlayback = false;
             episode = sources.Commit(episode, chosen);
             RefreshEpisodeControls();
             ready = true;
             lastAdvance = Now;
             if (entry.Show.Id != 0) save();
-            Status.Visibility = Visibility.Collapsed;
+            Status.Visibility = WaitLonger.Visibility = Visibility.Collapsed;
             TracksButton.IsEnabled = SpeedButton.IsEnabled = PlayButton.IsEnabled = true;
+            if (pauseAfterSwitch && player.CanPause) player.SetPause(true);
+            pauseAfterSwitch = false;
             player.Volume = library.Volume;
             if (speed != 1) player.SetRate(speed);
             if (resumeAt > 0 && player.IsSeekable && (duration == 0 || resumeAt < duration))
@@ -214,8 +232,14 @@ public partial class PlayerWindow : Window
                 Seek(resumeAt);
                 Notify($"已续播至 {Format(position)}");
             }
+            TransportReady();
+            FromStart = false;
+            UpdateCrop();
         }
-        bool playing = state == VLCState.Playing;
+        ApplyTrackPreferences();
+        var playbackState = player.State;
+        bool playing = playbackState == VLCState.Playing;
+        if (playbackState is VLCState.Playing or VLCState.Paused) pausedIntent = !playing;
         SetPlaying(playing);
         Timeline.IsEnabled = player.IsSeekable && duration > 0;
         if (!dragging)
@@ -224,6 +248,8 @@ public partial class PlayerWindow : Window
             UpdateClock();
             if (Now - lastSave >= 5000) SaveProgress();
         }
+        UpdateDanmaku();
+        if (TransportTick(playing)) return;
         if (playing && !dragging && openMenu == null && Now - lastInput > 2800 &&
             !TopBar.IsMouseOver && !BottomBar.IsMouseOver)
         {
@@ -243,17 +269,20 @@ public partial class PlayerWindow : Window
     private void Failed(string? message = null)
     {
         var hadPlayback = ready;
+        if (!ready && switching) retryPlayback = true;
         SaveProgress();
+        if (hadPlayback)
+        {
+            retryPlayback = switching = true;
+            resumeAt = position;
+            resumeDuration = duration;
+            pauseAfterSwitch = player?.State == VLCState.Paused || pausedIntent;
+        }
         stopped = true;
         message ??= chosen?.Source.Online == true ? "无法播放，请检查网络或更换来源。" : "无法解码视频，请检查文件是否完整。";
         if (run != null && (!hadPlayback || (chosen?.Source.Online == true && !triedAgain && library.ProbeSources)))
         {
-            if (hadPlayback)
-            {
-                switching = triedAgain = true;
-                resumeAt = position;
-                resumeDuration = duration;
-            }
+            if (hadPlayback) triedAgain = true;
             ready = false;
             var next = run;
             Dispatcher.InvokeAsync(() => { if (!closing && next == run) Advance(next, message); });
@@ -265,6 +294,8 @@ public partial class PlayerWindow : Window
 
     private void ShowRestart(string text, string button)
     {
+        TransportRecovery();
+        ResetWait();
         HideMenu();
         Reveal();
         Toast.Visibility = Visibility.Collapsed;
@@ -285,6 +316,7 @@ public partial class PlayerWindow : Window
         player = null;
         activeMedia?.Dispose();
         activeMedia = null;
+        ReleaseSubtitles();
     }
 
     private void Manual()
@@ -293,7 +325,7 @@ public partial class PlayerWindow : Window
         Close();
     }
 
-    private void ChooseClick(object sender, RoutedEventArgs e) => Manual();
+    private void ChooseClick(object sender, RoutedEventArgs e) => ShowSources();
 
     protected override void OnClosing(CancelEventArgs e)
     {
@@ -304,6 +336,9 @@ public partial class PlayerWindow : Window
         if (entry.Show.Id == 0 || !ready || stopped) save();
         if (CanLeave?.Invoke(this) == false) { e.Cancel = true; ManualRequest = null; return; }
         closing = true;
+        HideMenu();
+        CloseTransport();
+        StopDanmaku();
         run?.Cancel();
         timer.Stop();
         timer.Tick -= Tick;
@@ -331,6 +366,8 @@ public partial class PlayerWindow : Window
         if (!ready || stopped || player?.IsSeekable != true) return;
         position = Math.Clamp(target, 0, duration > 0 ? duration : long.MaxValue);
         player.Time = position;
+        TransportSeek(position);
+        UpdateDanmaku();
         // Native position reports lag a seek by a few video frames.
         seekUntil = Now + 650;
         UpdateClock();
@@ -349,6 +386,7 @@ public partial class PlayerWindow : Window
         double ratio = (e.GetPosition(Timeline).X - 10) / Math.Max(1, Timeline.ActualWidth - 20);
         Timeline.Value = duration * Math.Clamp(ratio, 0, 1);
         Clock.Text = Format((long)Timeline.Value);
+        PreviewTransportSeek((long)Timeline.Value);
     }
 
     private void EndSeek(object sender, MouseButtonEventArgs e)
@@ -363,6 +401,7 @@ public partial class PlayerWindow : Window
     {
         if (!dragging) return;
         dragging = false;
+        EndTransportPreview();
         Seek((long)Timeline.Value);
     }
 
@@ -370,7 +409,7 @@ public partial class PlayerWindow : Window
     {
         if (stopped) { PlayEpisode(episode); return; }
         if (!ready || player == null) return;
-        if (player.CanPause) player.SetPause(player.IsPlaying);
+        if (player.CanPause) player.SetPause(pausedIntent = player.IsPlaying);
         else Notify("此来源不支持暂停");
         Reveal();
     }
@@ -419,7 +458,9 @@ public partial class PlayerWindow : Window
 
     private void HideMenu()
     {
-        if (openMenu != null) Overlay.Focus();
+        lineLookup?.Cancel();
+        lineLookup = null;
+        if (openMenu != null && !closing) Overlay.Focus();
         openMenu?.ClearValue(BackgroundProperty);
         openMenu = null;
         MenuPanel.Visibility = Visibility.Collapsed;
@@ -442,68 +483,21 @@ public partial class PlayerWindow : Window
             Content = new TextBlock { Text = text, Foreground = Brushes.White, TextTrimming = TextTrimming.CharacterEllipsis },
             ToolTip = text
         };
+        System.Windows.Automation.AutomationProperties.SetName(button, text);
+        if (selected) System.Windows.Automation.AutomationProperties.SetItemStatus(button, "已选择");
         button.Click += (_, _) => { HideMenu(); action(); Reveal(); };
         Options.Children.Add(button);
         return button;
     }
 
-    private void EpisodesClick(object sender, RoutedEventArgs e)
-    {
-        if (!ToggleMenu(sender)) return;
-        Heading($"选集    共 {entry.Items.Count} 集");
-        foreach (var item in entry.Items)
-        {
-            var current = item == episode;
-            var row = Option($"{item.Number:00}     {item.Name}", current, () => { if (!current) PlayEpisode(item); });
-            if (current) row.Loaded += (_, _) => row.BringIntoView();
-        }
-    }
-
-    private void SpeedClick(object sender, RoutedEventArgs e)
-    {
-        if (!ToggleMenu(sender)) return;
-        Heading("播放速度");
-        foreach (var rate in new[] { .5f, .75f, 1f, 1.25f, 1.5f, 1.75f, 2f })
-            Option($"{rate:0.##}×", rate == speed, () =>
-            {
-                if (player?.SetRate(rate) != 0) { Notify("此来源不支持倍速"); return; }
-                speed = rate;
-                SpeedButton.Content = $"{rate:0.##}×";
-            });
-    }
-
     private void TracksClick(object sender, RoutedEventArgs e)
     {
         if (player == null || !ToggleMenu(sender)) return;
-        Heading("字幕");
-        Option("关闭字幕", player.Spu < 0, () => player.SetSpu(-1));
-        foreach (var track in player.SpuDescription.Where(t => t.Id >= 0))
-            Option(TrackName(track.Name, "字幕"), player.Spu == track.Id, () => player.SetSpu(track.Id));
-        Option("载入本地字幕…", false, AddSubtitle);
-        Heading("音轨");
-        var audio = player.AudioTrackDescription.Where(t => t.Id >= 0).ToArray();
-        if (audio.Length == 0) Heading("当前视频没有音轨");
-        foreach (var track in audio)
-            Option(TrackName(track.Name, "音轨"), player.AudioTrack == track.Id, () => player.SetAudioTrack(track.Id));
+        FillTrackMenu();
     }
 
     private static string TrackName(string? name, string label) => string.IsNullOrWhiteSpace(name)
         ? label : name.StartsWith("Track ", StringComparison.Ordinal) ? label + name[5..] : name;
-
-    private void AddSubtitle()
-    {
-        var dialog = new OpenFileDialog
-        {
-            Title = "载入本地字幕",
-            Filter = "字幕文件|*.srt;*.ass;*.ssa;*.vtt",
-            CheckFileExists = true
-        };
-        var target = episode;
-        if (dialog.ShowDialog(this) != true || target != episode || stopped) return;
-        if (player?.AddSlave(MediaSlaveType.Subtitle, new Uri(dialog.FileName).AbsoluteUri, true) != true)
-            Notify("字幕载入失败");
-        else Notify("已载入字幕");
-    }
 
     private void Reveal()
     {
@@ -573,6 +567,8 @@ public partial class PlayerWindow : Window
     private void PlayerKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Handled) return;
+        if (Keyboard.FocusedElement is TextBox && e.Key != Key.Escape) return;
+        if (HandleTransportKey(e)) return;
         if (openMenu != null)
         {
             if (e.Key == Key.Escape) HideMenu();
@@ -584,7 +580,7 @@ public partial class PlayerWindow : Window
         switch (e.Key)
         {
             case Key.Space: if (!e.IsRepeat) TogglePlay(); break;
-            case Key.Left: case Key.Right: Skip(e.Key == Key.Right ? 10 : -10); break;
+            case Key.Left: case Key.Right: Skip(e.Key == Key.Right ? library.SkipSeconds : -library.SkipSeconds); break;
             case Key.Up: case Key.Down: AdjustVolume(e.Key == Key.Up ? 5 : -5); break;
             case Key.F: if (!e.IsRepeat) ToggleFullscreen(); break;
             case Key.M: if (!e.IsRepeat) SoundClick(sender, e); break;

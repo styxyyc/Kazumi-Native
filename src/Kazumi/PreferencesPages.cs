@@ -114,12 +114,48 @@ public partial class MainWindow
             Group("播放行为",
                 Switch("退出后继续上次进度", Settings.Resume, v => Settings.Resume = v),
                 Switch("自动播放下一集", Settings.AutoNext, v => Settings.AutoNext = v));
+            Group("播放控制",
+                Setting("快进与快退", Stepper(new[] { 5, 10, 15, 30 }, Settings.SkipSeconds,
+                    v => $"{v} 秒", v => Settings.SkipSeconds = v, "步长")),
+                Setting("默认倍速", Stepper(PlaybackTiming.Speeds.ToArray(), Settings.DefaultSpeed,
+                    v => $"{v:0.##}×", v => Settings.DefaultSpeed = v, "倍速")),
+                Setting("自适应流画质", Stepper(PlaybackImage.Heights.ToArray(), Settings.MaxStreamHeight,
+                    PlaybackImage.HeightLabel, v => Settings.MaxStreamHeight = v, "画质")),
+                Switch("画面铺满窗口", Settings.FillVideo, v => Settings.FillVideo = v));
+            Note("按住右 Shift 临时加速。画质上限用于支持自适应的多档视频，下次打开视频生效。也可以在播放窗口中即时切换。");
             Group("播放测试", Link("播放测试片", "暮色湖畔 · 40 秒", () =>
             {
                 Close();
                 main.Play(main.demo);
             }));
             Note("静音短片保存在本机，播放不会写入观看历史。");
+        }
+
+        private StackPanel Stepper<T>(T[] values, T current, Func<T, string> label, Action<T> apply, string name)
+        {
+            int index = Math.Max(0, Array.IndexOf(values, current));
+            var value = Text(label(values[index]), 14, Pale, true);
+            value.Width = 74;
+            value.TextAlignment = TextAlignment.Center;
+            var previous = Tool("left", "降低" + name, null, 30, 14);
+            var next = Tool("right", "提高" + name, null, 30, 14);
+            previous.Click += (_, _) => Change(-1);
+            next.Click += (_, _) => Change(1);
+            void Change(int step)
+            {
+                index = Math.Clamp(index + step, 0, values.Length - 1);
+                value.Text = label(values[index]);
+                apply(values[index]);
+                main.Save();
+                RefreshButtons();
+            }
+            void RefreshButtons()
+            {
+                previous.IsEnabled = index > 0;
+                next.IsEnabled = index < values.Length - 1;
+            }
+            RefreshButtons();
+            return Row(previous, value, next);
         }
 
         private void Rules()

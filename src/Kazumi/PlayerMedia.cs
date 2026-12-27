@@ -1,0 +1,157 @@
+using System.Windows;
+using System.Windows.Controls;
+
+namespace Kazumi;
+
+public partial class PlayerWindow
+{
+    internal string DataRoot { get; init; } =
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Kazumi.Native");
+    internal bool FromStart { get; set; }
+    private CancellationTokenSource? lineLookup;
+    private bool pauseAfterSwitch, pausedIntent, bufferingStatus;
+    private long waitDeadline, extendUntil, waitBegan;
+
+    private void MediaMenu(string heading, Action fill)
+    {
+        HideMenu();
+        if (!ToggleMenu(MoreButton)) return;
+        Heading(heading);
+        fill();
+        Reveal();
+    }
+
+    private void AddMediaOptions()
+    {
+        if (entry.Show.Id != 0) Option("切换来源与线路…", false, ShowSources);
+        Option("弹幕…", false, DanmakuMenu);
+        Option($"画面与画质    {VideoSize()}", false, ImageMenu);
+    }
+
+    private string VideoSize()
+    {
+        uint w = 0, h = 0;
+        if (ready && !stopped) player?.Size(0, ref w, ref h);
+        return w > 0 && h > 0 ? $"{w} × {h}" : "";
+    }
+
+    private void UpdateCrop()
+    {
+        if (!closing && player != null && ready && !stopped)
+            player.CropGeometry = PlaybackImage.Crop(library.FillVideo, Video.ActualWidth, Video.ActualHeight) ?? "";
+    }
+
+    private void ImageMenu() => MediaMenu($"当前画面    {VideoSize()}", () =>
+    {
+        foreach (var fill in new[] { false, true })
+            Option(fill ? "铺满窗口 · 裁剪边缘" : "适应窗口 · 保留全画面", library.FillVideo == fill, () =>
+            {
+                library.FillVideo = fill;
+                UpdateCrop();
+                save();
+            });
+        Heading("自适应流画质上限");
+        foreach (int height in PlaybackImage.Heights)
+            Option(PlaybackImage.HeightLabel(height), library.MaxStreamHeight == height, () =>
+            {
+                if (library.MaxStreamHeight == height) return;
+                library.MaxStreamHeight = height;
+                save();
+                if (ready && !stopped && chosen is { Source.Online: true } selected && player?.IsSeekable == true)
+                    PlayEpisode(episode, selected.Source);
+                else Notify("已保存，下次打开自适应流生效");
+            });
+    });
+
+    private void ShowSources()
+    {
+        if (openMenu == SourceButton) { HideMenu(); return; }
+        if (!ToggleMenu(SourceButton)) return;
+        Heading($"第 {episode.Number} 集 · 保留当前进度");
+        foreach (var source in episode.Sources)
+        {
+            bool selected = ready && !stopped && chosen?.Source.SameAs(source) == true;
+            Option((selected ? "正在使用 · " : "") + source.Description, selected, () =>
+            {
+                if (!selected) PlayEpisode(episode, source);
+            });
+        }
+        foreach (var source in episode.Sources.Where(x => x.Rule != null).DistinctBy(x => (x.Rule!.Name, x.Rule.Key)))
+            Option($"查找 {source.Rule!.Name} 的其他线路…", false, () => LoadLines(source));
+        Option("回到详情添加来源…", false, Manual);
+        Reveal();
+    }
+
+    private async void LoadLines(PlaySource source)
+    {
+        if (source.Rule is not { } rule) return;
+        var client = SourceDiscovery.Enabled(library).FirstOrDefault(x => x.Name == rule.Name && x.Host == rule.Host);
+        if (client == null) { Notify("对应规则已停用或变更"); return; }
+        var current = episode;
+        MediaMenu("正在核对线路…", () => Option("返回来源", false, ShowSources));
+        using var lookup = new CancellationTokenSource();
+        lineLookup = lookup;
+        try
+        {
+            var lines = await client.EpisodesAsync(rule.Key, lookup.Token);
+            if (closing || lineLookup != lookup || episode != current) return;
+            var variants = PlaybackImage.OtherLines(source, lines, current.Number)
+                .Where(s => !episode.Sources.Any(s.SameAs)).DistinctBy(s => s.Address).ToList();
+            MediaMenu(variants.Count == 0 ? "没有其他可确认集号的线路" : $"可用线路 · 第 {current.Number} 集", () =>
+            {
+                foreach (var variant in variants)
+                    Option(variant.Description, false, () => PlayEpisode(current, variant));
+                Option("返回来源", false, ShowSources);
+            });
+        }
+        catch (Exception e) when (SourceDiscovery.Recoverable(e))
+        {
+            if (!closing && lineLookup == lookup)
+                MediaMenu("未能获取线路", () => Option("返回来源", false, ShowSources));
+        }
+        finally { if (lineLookup == lookup) lineLookup = null; }
+    }
+
+    private void ResetWait()
+    {
+        waitBegan = Now;
+        waitDeadline = Now + 25000;
+        extendUntil = 0;
+        bufferingStatus = false;
+        WaitLonger.Visibility = Visibility.Collapsed;
+    }
+
+    private void ShowWait()
+    {
+        if (player == null || Now - waitBegan < 5500) return;
+        Message.Text = Now - waitBegan < 14000 ? "仍在等待首帧" : "此来源响应较慢，可以继续等待或换源";
+        WaitLonger.Visibility = Visibility.Visible;
+    }
+
+    private void Buffering(long elapsed)
+    {
+        if (elapsed < 1100 || Now < extendUntil)
+        {
+            if (bufferingStatus) Status.Visibility = WaitLonger.Visibility = Visibility.Collapsed;
+            bufferingStatus = false;
+            return;
+        }
+        bufferingStatus = true;
+        Toast.Visibility = Visibility.Collapsed;
+        Message.Text = $"正在缓冲 · {elapsed / 1000} 秒";
+        Status.Visibility = WaitLonger.Visibility = Visibility.Visible;
+    }
+
+    private void WaitClick(object sender, RoutedEventArgs e)
+    {
+        waitBegan = Now;
+        waitDeadline = extendUntil = Now + 30000;
+        WaitLonger.Visibility = Visibility.Collapsed;
+        if (ready)
+        {
+            Buffering(0);
+            Notify("继续等待当前来源 30 秒");
+        }
+        else Message.Text = "正在等待当前来源…";
+    }
+}
