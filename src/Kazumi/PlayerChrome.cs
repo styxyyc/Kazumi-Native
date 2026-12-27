@@ -64,6 +64,7 @@ public partial class PlayerWindow
         visible &= !transportLocked;
         if (controlsShown == visible) return;
         controlsShown = visible;
+        if (!visible) lastPointer = Mouse.GetPosition(Overlay);
         Overlay.Cursor = visible ? Cursors.Arrow : Cursors.None;
         foreach (UIElement bar in new UIElement[] { TopBar, BottomBar })
         {

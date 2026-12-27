@@ -90,12 +90,31 @@ internal static class TouchSmoke
         one.DoubleTap(.5);
         for (int i=0; i<50 && !media.IsPlaying; i++) await Task.Delay(50);
         if (!media.IsPlaying) throw new Exception("Center double tap");
-        one.Down(.5); one.Up();
-        await Task.Delay(400);
-        if (w.BottomBar.IsHitTestVisible) throw new Exception("Tap to hide");
-        one.Down(.5); one.Up();
-        await Task.Delay(400);
-        if (!w.BottomBar.IsHitTestVisible) throw new Exception("Tap to reveal");
+        async Task ToggleBars(bool show)
+        {
+            int moves = 0, activations = 0;
+            void Moved(object sender, MouseEventArgs e) => moves++;
+            void Inactive(object? sender, EventArgs e) => activations++;
+            w.Overlay.MouseMove += Moved;
+            Application.Current.Deactivated += Inactive;
+            try
+            {
+                one.Down(.5); one.Up();
+                for (int i = 0; i < 60 && w.BottomBar.IsHitTestVisible != show; i++) await Task.Delay(20);
+                if (w.BottomBar.IsHitTestVisible != show)
+                    throw new Exception($"Tap to {(show ? "reveal" : "hide")} failed. Player {media.State}, pointer events {moves}, deactivations {activations}.");
+                await Task.Delay(80);
+                if (w.BottomBar.IsHitTestVisible != show)
+                    throw new Exception($"Control visibility reverted. Player {media.State}, pointer events {moves}, deactivations {activations}.");
+            }
+            finally
+            {
+                w.Overlay.MouseMove -= Moved;
+                Application.Current.Deactivated -= Inactive;
+            }
+        }
+        await ToggleBars(false);
+        await ToggleBars(true);
         one.Down(.4);
         await Task.Delay(650);
         if (Math.Abs(media.Rate - 2.5) > .05) throw new Exception("Hold speed " + media.Rate);

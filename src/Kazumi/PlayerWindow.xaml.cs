@@ -579,8 +579,14 @@ public partial class PlayerWindow : Window
         Toast.Visibility = Visibility.Visible;
     }
 
+    private Point? lastPointer;
     private void PointerMoved(object sender, MouseEventArgs e)
     {
+        // Layout and touch promotion can raise MouseMove without moving the mouse.
+        if (e.StylusDevice?.TabletDevice.Type == TabletDeviceType.Touch) return;
+        var point = e.GetPosition(Overlay);
+        if (!dragging && (contacts.Count != 0 || lastPointer == point)) return;
+        lastPointer = point;
         Reveal();
         if (dragging) Scrub(e);
     }

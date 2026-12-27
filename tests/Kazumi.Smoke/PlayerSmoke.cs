@@ -118,7 +118,14 @@ internal static class PlayerSmoke
             if (normal.Inside(DesktopPlacement.Work(normal)) != restored)
                 throw new Exception($"Restore bounds {normal} -> {mini} -> {restored}");
             Console.WriteLine($"Physical bounds at {normal.Dpi} DPI {normal.Width}x{normal.Height} -> {mini.Width}x{mini.Height} -> {restored.Width}x{restored.Height}.");
-            await TouchSmoke.Run(window, library);
+            // Keep the user's physical pointer outside the synthetic touch sequence.
+            window.Left = SystemParameters.VirtualScreenLeft - window.Width - 120;
+            try
+            {
+                await Task.Delay(250);
+                await TouchSmoke.Run(window, library);
+            }
+            finally { DesktopPlacement.Restore(window, normal); }
             Click(window.PlayButton);
             await Until(() => window.Video.MediaPlayer?.Time > after + 500, "resume");
             Console.WriteLine($"Player switches {before} -> {after} ms paused, crop, PiP, captions, danmaku and resume passed.");
