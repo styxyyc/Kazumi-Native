@@ -2,6 +2,30 @@
   {
     "assets": [
       {
+        "browser_download_url": "https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v0.7.0/Kazumi-0.7.0-win-x64.zip",
+        "digest": "sha256:153ffb0002f9013483f95a04bef4420c3dfb2bed997dd59fd683016a6cccd0c8",
+        "name": "Kazumi-0.7.0-win-x64.zip",
+        "size": 145377200,
+        "state": "uploaded"
+      },
+      {
+        "browser_download_url": "https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v0.7.0/Kazumi-0.7.0-win-x64.zip.sha256",
+        "digest": "sha256:a487da0c42380f1a0d9feda25737868be7a320ad673c50b5b8d4facca7e846a7",
+        "name": "Kazumi-0.7.0-win-x64.zip.sha256",
+        "size": 92,
+        "state": "uploaded"
+      }
+    ],
+    "body": "## Kazumi for Windows 0.7.0\n\n- Windows 11 主窗和设置将最大化按钮交给系统识别，支持悬停唤出贴靠布局。拖动空白标题栏可移动窗口，右键打开系统菜单。弹窗打开时不会点到下面的最大化按钮。\n- Windows 11 由系统处理窗口外角。22H2 及以上可在「设置 → 通用」切换侧栏云母材质。内容区保留实色，系统关闭透明效果、高对比度或远程桌面时使用实色侧栏。\n- Windows 10 继续使用贴边直角侧栏。修复播放器最大化和还原后图标可能与窗口状态不一致的问题。\n\n### 验证范围\n\n使用同一份 x64 便携包。已在 Windows 10 运行主窗、设置和播放器测试，覆盖标题栏命中、负坐标和材质回退判断。Windows 11 贴靠弹层、云母和外角的实际显示仍待真机验证。\n\n### 安装与更新\n\n已有 Windows 预览版可进入「设置 → 软件更新」，勾选「包含 Windows 预发行版」，点击「检查更新」。首次使用请核对 **Kazumi-0.7.0-win-x64.zip** 和同名 SHA-256 文件，完整解压到独立可写目录，运行 Kazumi.exe。\n\n面向 Windows 10 1809 及以上和 Windows 11 x64。便携版未签名，已包含 .NET 和 LibVLC。网页解析需 WebView2 Runtime，本机文字识别需 x64 Visual C++ 运行库。升级前建议备份应用数据。\n\n[播放指南](https://github.com/styxyyc/Kazumi-Native/blob/windows/docs/PLAYER.md) · [功能对照](https://github.com/styxyyc/Kazumi-Native/blob/windows/docs/STATUS.md) · [更新和回退](https://github.com/styxyyc/Kazumi-Native/blob/windows/docs/UPDATES.md)\n",
+    "draft": false,
+    "html_url": "https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v0.7.0",
+    "prerelease": true,
+    "published_at": "2026-12-27T15:24:22Z",
+    "tag_name": "windows-v0.7.0"
+  },
+  {
+    "assets": [
+      {
         "browser_download_url": "https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v0.6.1/Kazumi-0.6.1-win-x64.zip",
         "digest": "sha256:8592c62003b42eca6e693424c3f934e6a52e3bb17bc744e01e5d0b8474ffd809",
         "name": "Kazumi-0.6.1-win-x64.zip",
