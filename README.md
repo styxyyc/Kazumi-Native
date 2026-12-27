@@ -1,4 +1,6 @@
-# Kazumi Android 0.3.0
+# Kazumi Android 0.3.1
+
+[音轨、字幕与弹幕](docs/ACCEPTANCE-031.md)
 
 [本地媒体导入与验收](docs/ACCEPTANCE-030.md)
 

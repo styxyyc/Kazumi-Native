@@ -110,7 +110,7 @@ class Session(val catalog: Catalog, val library: Library) {
         selected = n
         playing = library.source(requireNotNull(detail).id,n) != null
         sourceDialog = !playing
-        rulePage=if(!playing && library.auto && library.rules.any {it.enabled}) "auto" else ""
+        rulePage=if(!playing && requireNotNull(detail).id>0 && library.auto && library.rules.any {it.enabled}) "auto" else ""
     }
     fun edit(n: Int) {
         selected = n

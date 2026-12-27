@@ -34,6 +34,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.delay
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 fun PlayerPage(s: Session, show: Show, activity: MainActivity) {
     var forced by remember { mutableStateOf<Boolean?>(null) }
@@ -65,12 +66,23 @@ fun PlayerPage(s: Session, show: Show, activity: MainActivity) {
     DisposableEffect(Unit) { onDispose {activity.display(false,false)} }
     val bound = remember(show.id) { s.library.bound(show.id) }
     val max = maxOf(show.count,n,bound.maxOrNull() ?: 1,s.library.directory(show.id).maxOfOrNull {it.number} ?: 1)
+    val layers=remember(show.id,n){TextLayers(activity.applicationContext,show.id,n)}
+    LaunchedEffect(layers){layers.restore()}
     key(n,attempt,index) {
         val player = remember {
             ExoPlayer.Builder(activity).build().apply {
                 setAudioAttributes(AudioAttributes.DEFAULT,true)
                 setHandleAudioBecomingNoisy(true)
             }
+        }
+        var tracks by remember {mutableStateOf(Tracks.EMPTY)}
+        val audioOptions=remember(tracks){ tracks.options(C.TRACK_TYPE_AUDIO) }
+        val textOptions=remember(tracks){ tracks.options(C.TRACK_TYPE_TEXT) }
+        LaunchedEffect(audioOptions,layers.audio){
+            player.choose(C.TRACK_TYPE_AUDIO,layers.audio,audioOptions)
+        }
+        LaunchedEffect(textOptions,layers.text){
+            player.choose(C.TRACK_TYPE_TEXT,layers.text,textOptions)
         }
         val lifecycle = LocalLifecycleOwner.current.lifecycle
         var ready by remember { mutableStateOf(false) }
@@ -113,7 +125,9 @@ fun PlayerPage(s: Session, show: Show, activity: MainActivity) {
             }
         }
         LaunchedEffect(speed,boost){player.setPlaybackSpeed(if(boost)3f else speed)}
-        if(panel.isNotEmpty()) {
+        if(panel=="轨道") {
+            LayersPanel(layers,s.library,audioOptions,textOptions){panel=""}
+        } else if(panel.isNotEmpty()) {
             AlertDialog(onDismissRequest={panel=""},title={Text(panel)},confirmButton={TextButton({panel=""}){Text("关闭")}},text={
                 if(panel=="选集"){
                     var q by remember {mutableStateOf("")}
@@ -169,6 +183,7 @@ fun PlayerPage(s: Session, show: Show, activity: MainActivity) {
         }
         DisposableEffect(player,lifecycle) {
             val listener = object : Player.Listener {
+                override fun onTracksChanged(current:Tracks) {tracks=current}
                 override fun onPlaybackStateChanged(state: Int) {
                     buffering = state == Player.STATE_BUFFERING
                     ended = state == Player.STATE_ENDED
@@ -236,7 +251,16 @@ fun PlayerPage(s: Session, show: Show, activity: MainActivity) {
                 AndroidView(factory={ ctx -> PlayerView(ctx).apply {
                     useController=false
                     this.player=player
-                } },modifier=Modifier.fillMaxSize(),onRelease={it.player=null})
+                } },modifier=Modifier.fillMaxSize(),onRelease={it.player=null},update={view->
+                    view.subtitleView?.apply {
+                        setApplyEmbeddedStyles(false)
+                        setFixedTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,layers.font.toFloat())
+                        setStyle(androidx.media3.ui.CaptionStyleCompat(-1,if(layers.shade)0xAA000000.toInt() else 0,0,
+                            androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_OUTLINE,android.graphics.Color.BLACK,null))
+                        setBottomPaddingFraction(if(controls && !full).24f else .07f)
+                    }
+                })
+                TextOverlay(layers,player,running,time,controls && !locked)
                 Box(Modifier.matchParentSize().pointerInput(locked,step){
                     if(!locked) detectTapGestures(
                         onTap={controls=!controls},
@@ -268,6 +292,7 @@ fun PlayerPage(s: Session, show: Show, activity: MainActivity) {
                                 fontSize=15.sp,fontWeight=FontWeight.Bold)
                             TextButton({panel="选集"}){Text("选集",color=white)}
                             TextButton({panel="播放设置"}){Text("$speed×",color=white)}
+                            if(full) TextButton({panel="轨道"}){Text("音轨字幕",color=white)}
                             if(full) IconButton({locked=true}){Icon(Icons.Default.Lock,"锁定",tint=white)}
                             TextButton({forced=!full;interaction++}) { Text(if(full)"退出全屏" else "全屏",color=white) }
                         }
@@ -327,7 +352,10 @@ fun PlayerPage(s: Session, show: Show, activity: MainActivity) {
                             maxLines=2,overflow=TextOverflow.Ellipsis,fontSize=13.sp)
                         TextButton({s.edit(n)}) {Text("换源",color=soft)}
                     }
-                    Text("选集",Modifier.padding(vertical=12.dp),color=white,fontWeight=FontWeight.Bold)
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                        Text("选集",Modifier.weight(1f),color=white,fontWeight=FontWeight.Bold)
+                        TextButton({panel="轨道"}){Text("音轨、字幕与弹幕",color=soft)}
+                    }
                     LazyRow(horizontalArrangement=Arrangement.spacedBy(10.dp),state=androidx.compose.foundation.lazy.rememberLazyListState((n-2).coerceAtLeast(0))) {
                         items((1..max).toList()) { ep ->
                             Box(Modifier.size(52.dp).background(if(ep==n) Teal else Color(0xFF2E3338),CircleShape)
