@@ -1,4 +1,4 @@
-param([switch]$Offline, [switch]$Online, [switch]$Recovery, [switch]$Package)
+param([switch]$Offline, [switch]$Online, [switch]$Recovery, [switch]$Package, [switch]$Background)
 $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
 try {
@@ -10,6 +10,10 @@ try {
     if ($LASTEXITCODE) { throw 'Core tests failed' }
     dotnet run --project tests/Kazumi.Smoke --no-build -c Release
     if ($LASTEXITCODE) { throw 'Desktop verification failed' }
+    if ($Background) {
+        dotnet run --project tests/Kazumi.Smoke --no-build -c Release -- --background
+        if ($LASTEXITCODE) { throw 'Windows BITS handoff verification failed' }
+    }
     if ($Recovery) {
         dotnet run --project tests/Kazumi.Smoke --no-build -c Release -- --recovery
         if ($LASTEXITCODE) { throw 'HLS stall recovery verification failed' }

@@ -15,6 +15,13 @@ internal static class Program
     static int Main(string[] args)
     {
         if (args is ["--recovery", .. var scenarios]) return HlsRecoverySmoke.Run(scenarios);
+        if (args is ["--resume-bits-fixture", var testFolder, var testJob, var testOwner, var testEndpoint])
+            return SystemTransferSmoke.ResumeFixture(testFolder, testJob, testOwner, testEndpoint);
+        if (args is ["--background"])
+        {
+            SystemTransferSmoke.RunAsync().GetAwaiter().GetResult();
+            return 0;
+        }
         bool live = args.Contains("--online");
         string output = Path.GetFullPath(".builds/screens");
         string root = Path.GetFullPath(live ? ".builds/live" : ".builds/offline");
@@ -25,7 +32,7 @@ internal static class Program
         var app = new App();
         app.InitializeComponent();
         var sample = Path.Combine(AppContext.BaseDirectory,"Assets","Dusk.mp4");
-        var w = new MainWindow(root,live || args.Contains("--frame") ? [] : [sample]) { Width = 1180, Height = 780, ShowActivated = false, ShowInTaskbar = false };
+        var w = new MainWindow(root,live || args.Contains("--frame") || args.Contains("--media") || args.Contains("--transfers") ? [] : [sample]) { Width = 1180, Height = 780, ShowActivated = false, ShowInTaskbar = false };
         Window scope = w;
         app.MainWindow = w;
         w.Show();
@@ -41,6 +48,18 @@ internal static class Program
                 if (args.Contains("--frame"))
                 {
                     await FrameChecks();
+                    status = 0;
+                    return;
+                }
+                if (args.Contains("--transfers"))
+                {
+                    await TransferSmoke();
+                    status = 0;
+                    return;
+                }
+                if (args.Contains("--media"))
+                {
+                    await MediaCopySmoke();
                     status = 0;
                     return;
                 }
@@ -283,6 +302,7 @@ internal static class Program
                     Click("重新检测");
                     Click("取消检测");
                     await WebMediaResolver.ClearSessionAsync(root);
+                    await MediaCopySmoke();
                     await TransferSmoke();
                     await HlsSmoke.Run(root, sample);
                     await WebMediaSmoke.RunAsync(root);
@@ -373,6 +393,64 @@ internal static class Program
             b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             scope.UpdateLayout();
         }
+        async Task MediaCopySmoke()
+        {
+            string temp = Path.Combine(root, "media-storage");
+            var disk = new LibraryStore(temp);
+            disk.Save(new Library { Online = false, Theme = "Light", ImportSubtitles = true });
+            string file = Path.Combine(temp, "暮色湖畔 S01E01.mp4");
+            string subtitle = Path.ChangeExtension(file, ".srt");
+            File.Copy(sample, file, true);
+            File.WriteAllText(subtitle, "1\n00:00:01,000 --> 00:00:02,000\n暮色湖畔\n");
+            var window = new MainWindow(temp, [file])
+                { Width = 1010, Height = 740, ShowActivated = false, ShowInTaskbar = false };
+            try
+            {
+                scope = window;
+                window.Show();
+                await Ready("复制到媒体库");
+                Click("复制到媒体库");
+                await Ready("仅入库");
+                await Shot("copy-import", 160);
+                Click("仅入库");
+                await Ready("整理本地作品");
+                var saved = disk.Load();
+                var files = new MediaStore(temp);
+                var copy = saved.MediaCopies.Single();
+                string stored = files.Video(copy);
+                if (!File.Exists(stored) || !File.Exists(files.Subtitle(copy)) ||
+                    saved.Entries.Single().Current?.Source != stored) throw new Exception("Missing managed copy");
+                string moved = Path.ChangeExtension(file, ".moved");
+                File.Move(file, moved, true);
+                try
+                {
+                    if (await Task.Run(() => StreamProbe.Measure(stored, default)) == null)
+                        throw new Exception("Copied MP4 cannot play on its own");
+                }
+                finally { File.Move(moved, file); }
+                Click("快速命令");
+                Field("搜索命令").Text = "媒体库副本";
+                await Ready("媒体库副本");
+                Click("媒体库副本");
+                await Ready("移除副本");
+                await Shot("copies", 160);
+                Click("移除副本");
+                Click("确认");
+                await Ready("视频空间管理");
+                var final = disk.Load();
+                if (final.MediaCopies.Count != 0 || final.Entries.Single().Current?.Source != file ||
+                    File.Exists(stored) || !File.Exists(file) || !File.Exists(subtitle))
+                    throw new Exception("Removing the copy must keep both originals");
+                Console.WriteLine("Media UI: estimated, copied, decoded without original and removed only the managed copy.");
+            }
+            finally { window.Close(); scope = w; }
+
+            async Task Ready(string label)
+            {
+                for (int i = 0; i < 240 && Find(label) == null; i++) await Task.Delay(50);
+                if (Find(label) == null) throw new Exception($"Media action {label}, {window.SheetTitle.Text}");
+            }
+        }
         async Task TransferSmoke()
         {
             var temp = Path.Combine(root, "transfer");
@@ -398,12 +476,15 @@ internal static class Program
                 Click("选集下载");
                 await Shot("download-select", 200);
                 Click("开始下载");
+                Click("Windows 后台传输");
+                await Shot("system-download", 170);
+                Click("应用内下载");
                 if (handler.Requests != 0 || disk.Load().Downloads.Count != 0) throw new Exception("Unconfirmed download");
                 Click("有权保存，加入队列");
                 await handler.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
                 Click("暂停");
                 await Ready("继续");
-                if (disk.Load().Downloads.Single().State != OfflineState.Paused) throw new Exception("Pause not saved");
+                if (disk.Load().Downloads.Single().UseWindows || disk.Load().Downloads.Single().State != OfflineState.Paused) throw new Exception("Pause not saved");
                 Click("继续");
                 await Ready("离线播放");
                 var state = disk.Load();

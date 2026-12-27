@@ -32,7 +32,7 @@ public sealed class RendererAddress
         return new(url);
     }
 
-    private static bool Private(IPAddress ip)
+    internal static bool Private(IPAddress ip)
     {
         var bytes = ip.GetAddressBytes();
         if (bytes.Length == 16) return (bytes[0] & 0xfe) == 0xfc;

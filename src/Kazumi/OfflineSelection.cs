@@ -156,13 +156,33 @@ public partial class MainWindow
         Dialog.Children.Add(Para("支持 MP4 和同站点的明文点播 HLS，不支持加密、直播、网页解析或独立音轨。校验能在本地播放后才添加为来源。", 13).Gap(b: 12));
         if (replacing != null)
             Dialog.Children.Add(Para("更换来源会移除本任务未完成的文件，并从头下载。", 13, Amber).Gap(b: 10));
-        Dialog.Children.Add(DownloadBar(DownloadButton("有权保存，加入队列", () =>
+        bool windows = false;
+        if (batch is [var single] && SystemDownload.Eligible(single.Resolve(library)) != null)
+        {
+            var modes = new WrapPanel();
+            var tip = Para("", 13);
+            Dialog.Children.Add(modes);
+            Dialog.Children.Add(tip.Gap(t: 7, b: 12));
+            void Mode(bool useSystem)
+            {
+                windows = useSystem;
+                modes.Children.Clear();
+                modes.Children.Add(Tab("应用内下载", !windows, () => Mode(false)));
+                modes.Children.Add(Tab("Windows 后台传输", windows, () => Mode(true)));
+                tip.Text = windows
+                    ? "轮到这集时，完整链接将交给 Windows BITS。保持登录即可在退出应用后继续下载，下次打开时验证入库。请只选择可信的公开 MP4。"
+                    : "最小化后继续下载。退出应用时暂停，下次启动自动恢复。";
+            }
+            Mode(false);
+        }
+        Dialog.Children.Add(DownloadBar(DownloadButton("有权保存，加入队列", async () =>
         {
             try
             {
                 if (replacing != null && batch.Any(job => job.Resolve(library) == null))
                     throw new InvalidDataException("已选来源发生变化，请重新选择。");
-                if (replacing != null && !DropDownload(replacing)) return;
+                if (replacing != null && !await DropDownload(replacing)) return;
+                foreach (var job in batch) job.UseWindows = windows;
                 OfflineJob.Enqueue(library, batch, SaveDownloads);
                 ShowDownloads();
                 PumpDownloads();

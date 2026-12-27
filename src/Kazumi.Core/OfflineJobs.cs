@@ -18,9 +18,12 @@ public sealed class OfflineJob
     public string SourceHash { get; init; } = "";
     public OfflineState State { get; set; }
     public string? Error { get; set; }
+    public bool UseWindows { get; set; }
+    public SystemTransfer? Transfer { get; set; }
 
     public bool Valid() => Id != Guid.Empty && LibraryId != 0 && Number is >= 1 and <= 100000 &&
-        SourceHash is { Length: 64 } && SourceHash.All(char.IsAsciiHexDigit) && Enum.IsDefined(State);
+        SourceHash is { Length: 64 } && SourceHash.All(char.IsAsciiHexDigit) && Enum.IsDefined(State) &&
+        (Transfer == null || UseWindows && Transfer.Valid());
 
     public Entry? Owner(Library library) => library.Entries.FirstOrDefault(e => e.LibraryId == LibraryId);
 
@@ -106,7 +109,7 @@ public sealed class OfflineJob
             episode.Sources.Any(s => !s.Online && string.Equals(s.Address, path, StringComparison.OrdinalIgnoreCase)))
             throw new InvalidDataException("原来源已变化，未添加离线副本。");
         var sources = episode.Sources.ToArray();
-        var previous = (entry.SourceName, entry.Modified, State, Error);
+        var previous = (entry.SourceName, entry.Modified, State, Error, Transfer);
         try
         {
             // A user may have selected another source while the transfer was in progress.
@@ -115,6 +118,7 @@ public sealed class OfflineJob
             entry.Describe();
             entry.Modified = DateTimeOffset.UtcNow;
             State = OfflineState.Ready;
+            Transfer = null;
             Error = null;
             persist(library);
         }
@@ -122,7 +126,7 @@ public sealed class OfflineJob
         {
             episode.Sources.Clear();
             episode.Sources.AddRange(sources);
-            (entry.SourceName, entry.Modified, State, Error) = previous;
+            (entry.SourceName, entry.Modified, State, Error, Transfer) = previous;
             throw;
         }
     }

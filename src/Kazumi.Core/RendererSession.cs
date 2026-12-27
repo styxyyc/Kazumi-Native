@@ -3,8 +3,22 @@ namespace Kazumi.Core;
 public enum RendererState { Unknown, Loading, Playing, Paused, Stopped }
 
 /// One consent covers exactly one URL on one identified receiver, never the next episode.
-public sealed class RendererSession(RendererClient client, RendererDevice device, Uri media)
+public sealed class RendererSession(RendererClient client, RendererDevice device, Uri media) : IDisposable
 {
+    private LocalVideoShare? Video { get; init; }
+    public bool Local => Video != null;
+    public static RendererSession FromLocal(RendererClient client, RendererDevice device, string file)
+    {
+        var video = LocalVideoShare.Start(device, file);
+        return new(client, device, video.Address) { Video = video };
+    }
+
+    public void Dispose()
+    {
+        Active = false;
+        Video?.Dispose();
+    }
+
     private readonly SemaphoreSlim gate = new(1, 1);
     private int failures;
     private bool attempted;
@@ -24,7 +38,8 @@ public sealed class RendererSession(RendererClient client, RendererDevice device
         if (attempted) throw new InvalidOperationException("请重新确认投屏。");
         attempted = true;
         ct.ThrowIfCancellationRequested();
-        await client.SetMediaAsync(device, media, ct);
+        if (Video != null) await client.SetLocalMediaAsync(device, Video, ct);
+        else await client.SetMediaAsync(device, media, ct);
         ct.ThrowIfCancellationRequested();
         try { await client.PlayAsync(device, ct); }
         catch (Exception ex) when (RendererClient.Failure(ex) && !ct.IsCancellationRequested)
@@ -45,6 +60,12 @@ public sealed class RendererSession(RendererClient client, RendererDevice device
     // All control operations recheck TrackURI. A TV is shared and may now be playing someone else's content.
     private async Task<bool> VerifyAsync(CancellationToken ct)
     {
+        if (Video is { Active: false })
+        {
+            Active = false;
+            Issue = "本地共享已结束，请重新确认投屏。";
+            return false;
+        }
         var info = await client.PositionAsync(device, ct);
         ct.ThrowIfCancellationRequested();
         if (info.Identity is "" or "NOT_IMPLEMENTED")
@@ -56,7 +77,7 @@ public sealed class RendererSession(RendererClient client, RendererDevice device
         if (!Uri.TryCreate(info.Identity, UriKind.Absolute, out var current) ||
             !string.Equals(current.AbsoluteUri, media.AbsoluteUri, StringComparison.Ordinal))
         {
-            Active = false;
+            Dispose();
             Replaced = true;
             Issue = "电视已切换到其他内容，已断开控制。";
             return false;
@@ -114,7 +135,7 @@ public sealed class RendererSession(RendererClient client, RendererDevice device
     public Task StopAsync(CancellationToken ct) => CommandAsync(async () =>
     {
         await client.StopAsync(device, ct);
-        Active = false;
+        Dispose();
         State = RendererState.Stopped;
     }, ct);
 

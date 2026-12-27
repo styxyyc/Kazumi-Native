@@ -113,7 +113,7 @@ public sealed class FolderReview
 
     // Commit synchronously on the library's owning thread, after the asynchronous probes finish.
     // A playing window can retain references to both the entry and its episodes, so roll back in place.
-    public (Entry Entry, List<Episode> Episodes) Commit(Library library, Action<Library> persist)
+    public (Entry Entry, List<Episode> Episodes) Commit(Library library, Action<Library> persist, MediaStore.Batch? copies = null)
     {
         var plan = Plan();
         if (!plan.Ready) throw new InvalidDataException(plan.Issue);
@@ -123,6 +123,12 @@ public sealed class FolderReview
             throw new InvalidDataException("目标作品已更改，请重新选择。");
         var rows = plan.Chosen.OrderBy(r => r.Number).Select(r => new Episode(r.Number, r.Item.Name,
             r.Item.Path, IncludeSubtitles ? Subtitles[r.Item.Path] : null)).ToList();
+        if (copies != null)
+        {
+            if (copies.Copies.Count() != rows.Count) throw new InvalidDataException("所选文件已变化，请重新核对。");
+            foreach (var row in rows) copies.Bind(row);
+        }
+        int previousCopies = library.MediaCopies.Count;
         var order = library.Entries.ToArray();
         var episodes = target.Items.ToArray();
         var before = (target.LastNumber, target.SourceName, target.Modified);
@@ -133,11 +139,14 @@ public sealed class FolderReview
         {
             target.Bind(rows, "本地视频");
             library.Store(target);
+            if (copies != null) library.MediaCopies.AddRange(copies.Copies);
             persist(library);
+            copies?.Committed();
             return (target, rows);
         }
         catch
         {
+            library.MediaCopies.RemoveRange(previousCopies, library.MediaCopies.Count - previousCopies);
             foreach (var snapshot in edits)
             {
                 snapshot.Item.Name = snapshot.Name;

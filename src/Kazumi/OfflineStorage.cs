@@ -9,7 +9,8 @@ public partial class MainWindow
     private async void ManageVideoStorage()
     {
         var ct = ShowSheet("视频空间管理");
-        Dialog.Children.Add(DownloadButton("返回下载队列", ShowDownloads));
+        Dialog.Children.Add(DownloadBar(DownloadButton("返回下载队列", ShowDownloads),
+            DownloadButton("媒体库副本", () => ManageCopies())));
         var report = Para("正在统计离线副本…").Gap(t: 4, b: 9);
         Dialog.Children.Add(report);
         var jobs = library.Downloads.Where(j => j.State == OfflineState.Ready).ToArray();
@@ -121,12 +122,12 @@ public partial class MainWindow
         }
     }
 
-    private void RemoveCopies(IEnumerable<OfflineCopy> targets)
+    private async void RemoveCopies(IEnumerable<OfflineCopy> targets)
     {
         int count = 0, skipped = 0;
         foreach (var copy in targets)
         {
-            if (library.Downloads.Contains(copy.Job) && DropDownload(copy.Job)) count++;
+            if (library.Downloads.Contains(copy.Job) && await DropDownload(copy.Job)) count++;
             else skipped++;
         }
         Refresh();

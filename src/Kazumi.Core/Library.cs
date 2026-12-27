@@ -179,8 +179,14 @@ public sealed partial class Entry(Show show)
 
 public sealed partial class Library
 {
-    public const int CurrentSchema = 3;
-    public int Schema { get; set; } = CurrentSchema;
+    public const int CurrentSchema = 4;
+    public int Schema { get; set; } = 3;
+
+    // Old writers would silently drop the ownership receipts or requeue a live BITS
+    // transfer. Keep ordinary libraries readable by those clients until the user opts in.
+    internal int RequiredSchema => MediaCopies.Count != 0 ||
+        Downloads?.Any(job => job is { UseWindows: true, State: not OfflineState.Ready } or { Transfer: not null }) == true
+        ? CurrentSchema : 3;
     public List<Entry> Entries { get; init; } = [];
     public string Theme { get; set; } = "System";
     public string Accent { get; set; } = "Teal";
@@ -258,6 +264,8 @@ public sealed class LibraryStore(string root)
         var state = JsonSerializer.Deserialize<Library>(File.ReadAllBytes(file));
         if (state?.Schema > Library.CurrentSchema) throw new InvalidDataException("媒体库由更新的版本创建，请升级客户端。");
         if (state?.Entries == null || state.Rules?.Items == null ||
+            state.MediaCopies == null || state.MediaCopies.Any(m => m?.Valid != true) ||
+            state.MediaCopies.DistinctBy(m => m.Id).Count() != state.MediaCopies.Count ||
             state.Rules.Items.Any(x => string.IsNullOrWhiteSpace(x?.Name) || x.Json == null) ||
             state.Rules.Items.DistinctBy(x => x.Name, StringComparer.OrdinalIgnoreCase).Count() != state.Rules.Items.Count ||
             state.Entries.Any(e => e?.Show?.Title == null || e.Items == null ||
@@ -290,12 +298,14 @@ public sealed class LibraryStore(string root)
         }
         state.InitializePortableIds();
         state.NormalizeLayout();
-        state.Schema = Library.CurrentSchema;
+        state.Schema = state.RequiredSchema;
         return state;
     }
 
     public void Save(Library state)
     {
+        if (state.Schema > Library.CurrentSchema) throw new InvalidDataException("媒体库由更新的版本创建。");
+        state.Schema = state.RequiredSchema;
         state.InitializePortableIds();
         Directory.CreateDirectory(root);
         string temp = path + ".tmp";

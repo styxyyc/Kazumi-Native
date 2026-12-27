@@ -11,12 +11,16 @@ public partial class MainWindow
         var review = new FolderReview(items, target, targetNumber, library.ImportSubtitles);
         var unavailable = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         int page = 0;
+        bool copy = false;
+        CopyRequest[] Requests() => review.Plan().Chosen.Select(row =>
+            new CopyRequest(row.Item.Path, review.IncludeSubtitles ? review.Subtitles[row.Item.Path] : null)).ToArray();
         const int pageSize = 36;
         Review();
 
         void Review()
         {
-            ShowSheet("核对剧集");
+            var open = ShowSheet("核对剧集");
+            int revision = 0;
             if (target == null && library.Entries.Any(e => e.Private))
                 Dialog.Children.Add(Choice("library", "添加到", review.Target?.Show.Title ?? "新作品", ChooseTarget));
             if (review.Target == null)
@@ -58,7 +62,12 @@ public partial class MainWindow
             Dialog.Children.Add(pages);
             var play = Pill("导入并播放", "play", () => Verify(true), true);
             var add = Pill("仅入库", null, () => Verify(false));
-            Dialog.Children.Add(Para("导入前会逐个静音验证视频。只保存文件位置，请保留原文件。", 12).Gap(t: 10));
+            var storageMode = new WrapPanel();
+            storageMode.Children.Add(Tab("引用原文件", !copy, () => { copy = false; Review(); }));
+            storageMode.Children.Add(Tab("复制到媒体库", copy, () => { copy = true; Review(); }));
+            Dialog.Children.Add(storageMode.Gap(t: 10));
+            var note = Para("", 12);
+            Dialog.Children.Add(note.Gap(t: 6));
             Dialog.Children.Add(Row(play, add.Gap(10), Pill("取消", null, Dismiss).Gap(10)).Gap(t: 14));
             if (first != null)
             {
@@ -72,13 +81,36 @@ public partial class MainWindow
             }
             Draw();
 
+            async void Estimate(int request, CopyRequest[] rows)
+            {
+                note.Text = "正在计算所需空间…";
+                try
+                {
+                    var size = await Task.Run(() => Copies.Estimate(rows), open);
+                    if (open.IsCancellationRequested || revision != request) return;
+                    bool enough = size.Required <= size.Available;
+                    note.Text = $"所需 {BytesLabel(size.Required)}    ·    可用 {BytesLabel(size.Available)}（预留 256 MiB）" +
+                        (enough ? "    ·    原文件保留" : "    ·    空间不足，请减少选择");
+                    play.IsEnabled = add.IsEnabled = enough;
+                }
+                catch (OperationCanceledException) when (open.IsCancellationRequested) { }
+                catch (Exception e) when (OfflineFailure(e) || e is OverflowException)
+                {
+                    if (revision == request && !open.IsCancellationRequested)
+                        note.Text = e is InvalidDataException ? e.Message : "无法估算空间，请检查文件或改用引用原文件。";
+                }
+            }
+
             void Draw()
             {
                 var plan = review.Plan();
                 var chosen = plan.Chosen.ToArray();
                 int selected = chosen.Length;
                 var bad = chosen.Count(r => unavailable.Contains(r.Item.Path));
-                play.IsEnabled = add.IsEnabled = plan.Ready;
+                int request = ++revision;
+                play.IsEnabled = add.IsEnabled = plan.Ready && !copy;
+                note.Text = copy ? "复制视频与所选字幕，并保留原文件。" : "导入前会逐个静音验证视频。请保留原文件。";
+                if (copy && plan.Ready) Estimate(request, Requests());
                 summary.Text = $"已选 {selected} / {items.Count} 个视频" +
                     (review.IncludeSubtitles ? $"    ·    {chosen.Count(r => r.Item.SubtitleOptions.Count != 0)} 集有同名字幕" : "") +
                     (plan.Gaps > 0 ? $"    ·    缺 {plan.Gaps} 集" : "");
@@ -127,7 +159,7 @@ public partial class MainWindow
                     line.Children.Add(number.Gap(r: 6));
                     if (review.IncludeSubtitles && row.Selected && item.SubtitleOptions.Count > 0)
                     {
-                        var selector = SubtitlePicker(item with { Number = row.Number }, review.Subtitles);
+                        var selector = SubtitlePicker(item with { Number = row.Number }, review.Subtitles, () => { if (copy) Draw(); });
                         DockPanel.SetDock(selector, Dock.Right);
                         line.Children.Add(selector);
                     }
@@ -200,12 +232,20 @@ public partial class MainWindow
                     Review();
                     return;
                 }
-                result = review.Commit(library, storage.Save);
+                var rows = Requests();
+                var report = new Progress<FileCopyProgress>(p =>
+                {
+                    if (!ct.IsCancellationRequested)
+                        progress.Text = $"正在复制 {p.Name}    ·    {BytesLabel(p.Done)} / {BytesLabel(p.Total)}";
+                });
+                using var batch = copy ? await Task.Run(() => Copies.StageAsync(rows, report, ct), ct) : null;
+                ct.ThrowIfCancellationRequested();
+                result = review.Commit(library, storage.Save, batch);
                 writeFailed = false;
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or
-                ArgumentException or InvalidOperationException or NotSupportedException)
+                ArgumentException or InvalidOperationException or NotSupportedException or OverflowException)
             {
                 if (ct.IsCancellationRequested) return;
                 Review();

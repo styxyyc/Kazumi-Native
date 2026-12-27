@@ -26,6 +26,7 @@ public partial class MainWindow
             yield return new(Menu[i].Label, Menu[i].Icon, $"Ctrl + {i+1}", () => Go(target),
                 target == Place.Search ? "Ctrl+K Ctrl+F search" : target.ToString());
         }
+        yield return new("媒体库副本", "folder", "", () => ManageCopies(), "本地 复制 存储 空间 copies");
         yield return new("本地媒体", "drive", "", () => Go(Place.Local), "文件 local");
         yield return new("喜爱", "heart", "", () => Go(Place.Favorites), "收藏 喜欢 favorites");
         yield return new("管理片单", "list", "", ManageGroups, "列表 playlist");

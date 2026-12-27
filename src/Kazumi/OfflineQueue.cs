@@ -55,7 +55,7 @@ public partial class MainWindow
             using var work = new CancellationTokenSource();
             offlineWork = work;
             var ct = work.Token;
-            verifyingDownload = discardingDownload = false;
+            systemWaiting = verifyingDownload = discardingDownload = false;
             downloadProgress = null;
             redrawDownloads?.Invoke();
             try
@@ -73,7 +73,9 @@ public partial class MainWindow
                     downloadProgress = p;
                     renderProgress?.Invoke();
                 });
-                string path = await Task.Run(() => transfer.FetchAsync(job, source, height, progress, ct), ct);
+                string path = job.UseWindows
+                    ? await FetchWithWindows(job, source, files, progress, ct)
+                    : await Task.Run(() => transfer.FetchAsync(job, source, height, progress, ct), ct);
                 ct.ThrowIfCancellationRequested();
                 verifyingDownload = true;
                 renderProgress?.Invoke();
@@ -96,19 +98,19 @@ public partial class MainWindow
             }
             finally
             {
-                offlineWork = null;
+                if (job.Transfer != null && job.State is (OfflineState.Paused or OfflineState.Failed) && !discardingDownload)
+                    await SuspendSystemTransfer(job);
                 runningDownload = null;
-                if (!closingDownloads)
-                {
-                    if (discardingDownload) DropDownload(job);
-                    redrawDownloads?.Invoke();
-                }
+                if (discardingDownload) await DropDownload(job);
+                offlineWork = null;
+                if (!closingDownloads) redrawDownloads?.Invoke();
             }
         }
     }
 
     private void SetDownloadState(OfflineJob job, OfflineState state)
     {
+        if (updatingTransfers.Contains(job.Id) || !library.Downloads.Contains(job)) return;
         var previous = (job.State, job.Error);
         job.State = state;
         job.Error = null;
@@ -124,7 +126,7 @@ public partial class MainWindow
         PumpDownloads();
     }
 
-    private bool DropDownload(OfflineJob job)
+    private async Task<bool> DropDownload(OfflineJob job)
     {
         if (job == runningDownload)
         {
@@ -133,8 +135,14 @@ public partial class MainWindow
             if (job.State != OfflineState.Paused) discardingDownload = false;
             return false;
         }
+        if (!library.Downloads.Contains(job) || !updatingTransfers.Add(job.Id)) return false;
         try
         {
+            if (job.Transfer != null)
+            {
+                redrawDownloads?.Invoke();
+                await ControlSystemTransfer(job, WindowsTransfer.Operation.Cancel);
+            }
             VideoFiles.Remove(library, job, SaveDownloads, OfflineBusy);
             return true;
         }
@@ -143,6 +151,7 @@ public partial class MainWindow
             Notify(OfflineMessage(e));
             return false;
         }
+        finally { updatingTransfers.Remove(job.Id); redrawDownloads?.Invoke(); }
     }
 
     private static string BytesLabel(long count) => count >= 1024L * 1024 * 1024 ? $"{count / 1073741824d:0.##} GiB" :
@@ -187,7 +196,7 @@ public partial class MainWindow
                 body.Children.Add(Para("在作品详情选择「选集下载」，即可保存有权下载的 MP4 或点播 HLS 直链。"));
                 return;
             }
-            body.Children.Add(Para("一次下载一集。最小化后继续，退出应用后将在下次启动时恢复未暂停的任务。", 13).Gap(b: 8));
+            body.Children.Add(Para("一次下载一集。已提交给 Windows 的任务可在退出后继续，重新打开时验证入库。其余未暂停任务下次启动时恢复。", 13).Gap(b: 8));
             const int perPage = 24;
             int total = (library.Downloads.Count + perPage - 1) / perPage;
             page = Math.Min(page, total - 1);
@@ -200,6 +209,7 @@ public partial class MainWindow
                 body.Children.Add(Line().Gap(t: 4, b: 10));
                 body.Children.Add(Text(title, 14, Pale, true).Gap(b: 5));
                 var buttons = DownloadBar();
+                buttons.IsEnabled = !updatingTransfers.Contains(job.Id);
                 if (job == runningDownload)
                 {
                     var status = Text("", 13, Muted);
@@ -212,6 +222,9 @@ public partial class MainWindow
                         status.Text = job.State == OfflineState.Paused ? "正在停止…" : verifyingDownload ? "正在验证离线播放…" :
                             p == null ? "正在连接…" : p.PartCount > 0 ? $"{p.Parts} / {p.PartCount} 段    ·    {BytesLabel(p.Bytes)}" :
                             p.Total is { } limit ? $"{BytesLabel(p.Bytes)} / {BytesLabel(limit)}" : BytesLabel(p.Bytes);
+                        if (job.UseWindows && !verifyingDownload && job.State == OfflineState.Queued)
+                            status.Text = job.Transfer == null ? "正在检查系统下载条件…" :
+                                (systemWaiting ? "Windows 等待网络    ·    " : "Windows 后台传输    ·    ") + status.Text;
                         bar.IsIndeterminate = p == null || p.Total == null && p.PartCount == 0;
                         bar.Value = p is { Total: > 0 } ? (double)p.Bytes / p.Total.Value :
                             p is { PartCount: > 0 } ? (double)p.Parts / p.PartCount : 0;
@@ -227,6 +240,7 @@ public partial class MainWindow
                         OfflineState.Failed => job.Error ?? "下载未完成",
                         _ => "等待下载"
                     };
+                    if (job.UseWindows && job.State != OfflineState.Ready) note = "Windows 后台传输    ·    " + note;
                     body.Children.Add(Para(note, 13, job.State == OfflineState.Failed ? Amber : Muted).Gap(b: 7));
                 }
                 if (job.State == OfflineState.Ready)
@@ -234,9 +248,9 @@ public partial class MainWindow
                     if (owner?.Find(job.Number) is { } episode && episode.Sources.Any(s => !s.Online && s.Label == OfflineFiles.Label))
                         buttons.Children.Add(DownloadButton("离线播放", () => PlayCopy(owner, episode, job), true));
                     buttons.Children.Add(DownloadButton("移除副本", () =>
-                        Confirm("移除离线副本", $"移除「{title}」的离线文件和下载记录？其他来源和观看进度会保留。", () =>
+                        Confirm("移除离线副本", $"移除「{title}」的离线文件和下载记录？其他来源和观看进度会保留。", async () =>
                         {
-                            if (DropDownload(job) && (owner == details || place is Place.Local or Place.Library)) Refresh();
+                            if (await DropDownload(job) && (owner == details || place is Place.Local or Place.Library)) Refresh();
                             ShowDownloads();
                         })));
                 }
@@ -248,9 +262,9 @@ public partial class MainWindow
                     if (job.State == OfflineState.Failed && owner != null)
                         buttons.Children.Add(DownloadButton("重选来源", () => ReplaceDownload(owner, job)));
                     buttons.Children.Add(DownloadButton("取消下载", () =>
-                        Confirm("取消下载", $"移除「{title}」的下载任务及未完成文件？", () =>
+                        Confirm("取消下载", $"移除「{title}」的下载任务及未完成文件？", async () =>
                         {
-                            if (job.State != OfflineState.Ready) DropDownload(job);
+                            if (job.State != OfflineState.Ready) await DropDownload(job);
                             else Notify("该集已完成下载，请在空间管理中移除。");
                             ShowDownloads();
                         })));

@@ -9,6 +9,7 @@ namespace Kazumi;
 
 public partial class MainWindow
 {
+    private const string VideoFileFilter = "视频文件|*.mp4;*.m4v;*.mkv;*.mov;*.avi;*.webm;*.ts;*.m2ts;*.mts;*.mpeg;*.mpg;*.wmv;*.flv;*.ogv;*.3gp;*.vob;*.m2v;*.rmvb|所有文件|*.*";
     private PlayerWindow? activePlayer;
     private bool shuttingDown, writeFailed;
     private (Entry Work, int Number)? playFromStart;
@@ -131,7 +132,7 @@ public partial class MainWindow
         {
             Dialog.Children.Add(Para(entry.Show.Title).Gap(b:12));
             if (entry.Find(n) is { HasSource:true } ep)
-                Dialog.Children.Add(Choice("repeat", $"本集的 {ep.Sources.Count} 个来源", "切换、设为首选或移除单个来源", () => ManageEpisode(entry, ep)));
+                Dialog.Children.Add(Choice("repeat", $"本集的 {ep.Sources.Count} 个来源", "切换、重新定位或移除单个来源", () => ManageEpisode(entry, ep)));
             if (entry.Items.Any(x => x.Sources.Any(s => s.Online)))
                 Dialog.Children.Add(Choice("download", "选集下载", "从已保存的授权直链中选择", () => DownloadEpisodes(entry, n)));
             var enabled = SourceDiscovery.Enabled(library).ToList();
@@ -158,7 +159,7 @@ public partial class MainWindow
     private void PickFiles(Entry? target, int? targetNumber = null)
     {
         var picker = new OpenFileDialog { Multiselect = true, Title = "选择视频",
-            Filter = "视频文件|*.mp4;*.m4v;*.mkv;*.mov;*.avi;*.webm;*.ts;*.m2ts;*.mts;*.mpeg;*.mpg;*.wmv;*.flv;*.ogv;*.3gp;*.vob;*.m2v|所有文件|*.*" };
+            Filter = VideoFileFilter };
         if (picker.ShowDialog(this) == true) Import(picker.FileNames,target,targetNumber);
     }
 
@@ -176,6 +177,12 @@ public partial class MainWindow
         {
             var items = await Task.Run(() => MediaImport.Scan(paths,ct),ct);
             if (ct.IsCancellationRequested) return;
+            if (items.Any(item => Copies.ManagedPath(item.Path)))
+            {
+                Dismiss();
+                Notify("请选择原文件。媒体库副本和离线文件请从空间管理打开。");
+                return;
+            }
             if (items.Count == 0) { Dismiss(); Notify("没有找到视频，请直接选择包含视频的文件夹。"); return; }
             if (target == null && items.Count == 1)
             {
@@ -190,7 +197,7 @@ public partial class MainWindow
         { if (!ct.IsCancellationRequested) { Dismiss(); Notify("无法读取所选目录或视频。"); } }
     }
 
-    private static Button SubtitlePicker(ImportItem item, IDictionary<string, string?> selected)
+    private static Button SubtitlePicker(ImportItem item, IDictionary<string, string?> selected, Action? changed = null)
     {
         var label = Text("", 12, Amber);
         label.MaxWidth = 124;
@@ -224,6 +231,7 @@ public partial class MainWindow
                     Update();
                     popup.IsOpen = false;
                     button.Focus();
+                    changed?.Invoke();
                 }, selected[item.Path] == file ? AccentFill : "#00000000");
                 option.Padding = new(10, 7, 10, 7);
                 option.HorizontalContentAlignment = HorizontalAlignment.Left;

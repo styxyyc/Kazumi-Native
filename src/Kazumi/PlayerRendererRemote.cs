@@ -8,23 +8,34 @@ namespace Kazumi;
 
 public partial class PlayerWindow
 {
-    private async void BeginRenderer(RendererDevice device, Uri source)
+    private async void BeginRenderer(RendererDevice device, Uri? source, string? file = null)
     {
         if (rendererLifetime == null || RendererActive || player?.CanPause != true) return;
         var token = rendererLifetime.Token;
+        RendererSession session;
+        try
+        {
+            session = rendererSession = file == null ? new RendererSession(RendererTransport, device, source!)
+                : RendererSession.FromLocal(RendererTransport, device, file);
+        }
+        catch (Exception e) when (RendererClient.Failure(e))
+        {
+            RendererReady(device, e is InvalidDataException ? e.Message : "无法开始本地共享。请检查文件、网络和防火墙。");
+            return;
+        }
         SaveProgress();
         EndBoost();
         player.SetPause(true);
         pausedIntent = true;
-        var session = rendererSession = new RendererSession(RendererTransport, device, source);
         void CancelHandoff()
         {
             CloseRenderer();
-            Notify("已取消等待，电视可能仍会播放");
+            Notify(session.Local ? "已关闭本地共享" : "已取消等待，电视可能仍会播放");
         }
         RendererPage("正在将视频交给电视", CancelHandoff);
         rendererBody!.Children.Add(RendererText($"{device.Name}    ·    {device.Address.Description.Authority}", 14, true));
-        rendererBody.Children.Add(RendererText("本机已暂停。此时取消等待或关闭播放器，电视可能继续播放。", 13, true));
+        rendererBody.Children.Add(RendererText(session.Local ? "本机已暂停。取消等待会立即关闭本地共享。" :
+            "本机已暂停。此时取消等待或关闭播放器，电视可能继续播放。", 13, true));
         rendererBody.Children.Add(RendererButton("取消等待", CancelHandoff));
         try
         {
@@ -40,6 +51,7 @@ public partial class PlayerWindow
         catch (Exception e) when (RendererClient.Failure(e))
         {
             if (token.IsCancellationRequested || session != rendererSession) return;
+            session.Dispose();
             rendererSession = null;
             RendererReady(device, RendererClient.Message(e) + " 本机已暂停。");
         }
@@ -100,7 +112,7 @@ public partial class PlayerWindow
         body.Add(issue);
         var resume = RendererButton("停止投屏并在本机续播", () => SendRenderer((s, ct) => s.StopAsync(ct), true));
         var stop = RendererButton("停止投屏", () => SendRenderer((s, ct) => s.StopAsync(ct)));
-        var detach = RendererButton("仅断开控制", RendererDetach);
+        var detach = RendererButton(session.Local ? "关闭共享" : "仅断开控制", RendererDetach);
         body.Add(RendererRow(resume, stop, detach));
         rendererUpdate = () =>
         {
@@ -134,9 +146,10 @@ public partial class PlayerWindow
     private void RendererDetach()
     {
         if (rendererBusy || rendererSession is not { } session) return;
-        RendererPage("仅断开控制？", RendererRemote);
-        rendererBody!.Children.Add(RendererText("电视可能继续播放。本机将停在最近确认的位置。"));
-        rendererBody.Children.Add(RendererRow(RendererButton("断开控制", () => ReturnFromRenderer(session, false)),
+        RendererPage(session.Local ? "关闭本地共享？" : "仅断开控制？", RendererRemote);
+        rendererBody!.Children.Add(RendererText(session.Local ? "电视将无法继续读取视频，已缓冲内容可能继续播放。" :
+            "电视可能继续播放。本机将停在最近确认的位置。"));
+        rendererBody.Children.Add(RendererRow(RendererButton(session.Local ? "关闭共享" : "断开控制", () => ReturnFromRenderer(session, false)),
             RendererButton("返回遥控器", RendererRemote, true)));
     }
 
@@ -217,5 +230,6 @@ public partial class PlayerWindow
         }
         SaveProgress();
         if (session.Replaced) Notify("电视已切换到其他内容，已断开控制");
+        else if (session.Local) Notify("已关闭本地共享");
     }
 }

@@ -52,6 +52,16 @@ public sealed class RendererClient
             new XElement("CurrentURIMetaData", "")).ConfigureAwait(false);
     }
 
+    // A local URL can only be obtained from a live, receiver-bound file handle.
+    // Keep the public URL and DNS checks above mandatory for every other request.
+    internal Task SetLocalMediaAsync(RendererDevice device, LocalVideoShare video, CancellationToken ct)
+    {
+        if (!video.Matches(device)) throw new InvalidDataException("本地投屏已结束或设备已变更，请重新确认。");
+        ct.ThrowIfCancellationRequested();
+        return InvokeAsync(device, "SetAVTransportURI", ct, new XElement("CurrentURI", video.Address.AbsoluteUri),
+            new XElement("CurrentURIMetaData", ""));
+    }
+
     internal Task PlayAsync(RendererDevice device, CancellationToken ct) =>
         InvokeAsync(device, "Play", ct, new XElement("Speed", "1"));
     internal Task PauseAsync(RendererDevice device, CancellationToken ct) => InvokeAsync(device, "Pause", ct);
@@ -132,7 +142,7 @@ public sealed class RendererClient
         return bytes.ToArray();
     }
 
-    public static bool Failure(Exception e) => e is IOException or HttpRequestException or OperationCanceledException or
+    public static bool Failure(Exception e) => e is IOException or UnauthorizedAccessException or HttpRequestException or OperationCanceledException or
         System.Net.Sockets.SocketException or InvalidDataException or FormatException or TimeoutException or ArgumentException or NotSupportedException;
 
     public static string Message(Exception e) => e is InvalidDataException ? e.Message :

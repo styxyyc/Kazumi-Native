@@ -178,6 +178,8 @@ public partial class MainWindow
                 (library.TableView ? list : tiles).Background = Ink(Selected);
                 ToolsRight.Children.Add(ToolbarGroup(Row(tiles,list)).Gap(9));
             }
+            if (place == Place.Local)
+                ToolsRight.Children.Add(Circle("folder", "媒体库副本", () => ManageCopies()).Gap(9));
             if (place == Place.Home)
             {
                 ToolsRight.Children.Add(ToolbarGroup(Row(Tool("shuffle", "换一批精选", Shuffle,32,17),

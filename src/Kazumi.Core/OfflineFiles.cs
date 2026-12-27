@@ -33,7 +33,7 @@ public sealed class OfflineFiles(string dataRoot)
         return files;
     }
 
-    internal string Folder(OfflineJob job, bool create)
+    internal string Folder(OfflineJob job, bool create, bool pendingSystem = false)
     {
         if (!job.Valid()) throw new InvalidDataException("下载任务无效。");
         string path = Path.Combine(root, job.Id.ToString("N"));
@@ -55,11 +55,40 @@ public sealed class OfflineFiles(string dataRoot)
         }
         else
         {
-            var marker = Inspect(path).SingleOrDefault(f => f.Name == Stamp);
+            CheckDirectory(path);
+            // BITS keeps its own temporary file here while transferring. Only read the
+            // ownership marker for control operations. Cleanup always uses full Inspect.
+            var marker = pendingSystem ? new FileInfo(stamp) : Inspect(path).SingleOrDefault(f => f.Name == Stamp);
+            if (marker is { Exists: false } || marker?.Attributes.HasFlag(FileAttributes.ReparsePoint) == true)
+                throw new InvalidDataException("离线副本标记无效。");
             if (marker == null || marker.Length > 256 || File.ReadAllText(stamp) != identity)
                 throw new InvalidDataException("找不到匹配的离线副本标记。");
         }
         return path;
+    }
+
+    public string SystemTarget(OfflineJob job, long? reserve = null)
+    {
+        if (!job.UseWindows) throw new InvalidDataException("本任务未授权 Windows 后台传输。");
+        string folder = Folder(job, reserve.HasValue, pendingSystem: !reserve.HasValue && job.Transfer != null);
+        if (!Directory.Exists(folder)) throw new InvalidDataException("系统下载目录不存在。");
+        string path = Path.Combine(folder, "video.mp4");
+        if (reserve is long size)
+        {
+            if (size is <= 0 or > OfflineTransfer.MaxEpisode || Inspect(folder).Any(f => f.Name != Stamp))
+                throw new InvalidDataException("系统下载目录已占用或大小不正确。");
+            Reserve(folder, size);
+        }
+        return path;
+    }
+
+    public string CompletedSystemFile(OfflineJob job)
+    {
+        string folder = Folder(job, false);
+        var media = Inspect(folder).SingleOrDefault(f => f.Name == "video.mp4");
+        if (media == null || media.Length != job.Transfer?.Bytes)
+            throw new InvalidDataException("系统传输已失效或大小不符，请移除任务后重新下载。");
+        return media.FullName;
     }
 
     internal void Reset(OfflineJob job)

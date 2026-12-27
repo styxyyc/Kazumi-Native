@@ -46,7 +46,14 @@ public partial class MainWindow
                 })).Gap(8,0,0,7);
             DockPanel.SetDock(remove, Dock.Right);
             row.Children.Add(remove);
-            var choice = Choice(source.Online ? "link" : "file", source.Description,
+            if (Copies.CanRelink(source))
+            {
+                var relink = Tool("folder", "重新定位视频", () => RelinkVideo(entry, ep, source)).Gap(4, 0, 0, 7);
+                DockPanel.SetDock(relink, Dock.Right);
+                row.Children.Add(relink);
+            }
+            var choice = Choice(source.Online ? "link" : "file",
+                source.Label == MediaStore.Label ? MediaStore.Label : source.Description,
                 source == ep.Primary ? "首选 · 继续播放" : "设为首选并播放", () =>
                 {
                     if (activePlayer?.IsPlayingEntry(entry, ep.Number) == true)

@@ -45,8 +45,13 @@ internal static class PlayerSmoke
         var work = new Entry(new Show(-100, "画面与字幕测试")) { IntroSeconds = 3 };
         work.Bind([new(1, "第 1 集", copy)], "副本");
         work.Bind([new(1, "第 1 集", sample)], "主片");
+        var receiver = new ConsentReceiver();
+        using var transport = new System.Net.Http.HttpClient(receiver);
         var window = new PlayerWindow(work, work.Current!, library, () => {})
-            { DataRoot = root, Owner = owner, ShowInTaskbar = false };
+        {
+            DataRoot = root, Owner = owner, ShowInTaskbar = false,
+            RendererTransport = new RendererClient(transport, (_, _) => throw new Exception("Unexpected DNS request"))
+        };
         void Click(Button b)
         {
             if (!b.IsEnabled) throw new Exception("Disabled player control " + b.Name);
@@ -91,6 +96,7 @@ internal static class PlayerSmoke
                 throw new Exception("Trial statistics or address privacy");
             Capture(window.Overlay, "trial-preview");
             Choose("返回播放");
+            await receiver.Check(window, Click, Choose, Capture);
             Click(window.MoreButton);
             Choose("画面与画质");
             Choose("铺满窗口");

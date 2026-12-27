@@ -148,6 +148,12 @@ public partial class PlayerWindow
         entry.Show.Id != 0 && entry.Find(episode.Number) == episode && episode.Sources.Contains(chosen.Source)
         ? RendererClient.DirectMedia(library, chosen.Source, chosen.Playable) : null;
 
+    private string? RendererFile() => ready && !stopped && !closing && player?.CanPause == true &&
+        entry.Show.Id != 0 && entry.Find(episode.Number) == episode && chosen is { Source: { Online: false, Rule: null } } &&
+        episode.Sources.Contains(chosen.Source) &&
+        string.Equals(chosen.Playable, chosen.Source.Address, StringComparison.OrdinalIgnoreCase) &&
+        LocalVideoShare.Supported(chosen.Playable) ? chosen.Playable : null;
+
     private void RendererReady(RendererDevice device, string? issue = null)
     {
         var address = device.Address.Description;
@@ -157,12 +163,20 @@ public partial class PlayerWindow
         body.Add(RendererText($"DLNA   ·   {address.Authority}", 13, true));
         if (issue != null) body.Add(RendererText(issue));
         var source = RendererSource();
-        body.Add(RendererText(source == null
-            ? "当前视频暂不可投屏。请先播放可暂停的公网 HTTPS MP4 或 M3U8 直链。不会传送本机视频、离线副本或网页解析结果。"
-            : $"第 {episode.Number} 集    ·    {source.IdnHost}"));
-        body.Add(RendererText("电视将直接读取视频。需要登录或专用请求头的来源可能无法播放。外挂字幕、弹幕和倍速不会随视频传送。", 13, true));
-        var start = RendererButton("开始投屏", () => { if (source != null) ConfirmRenderer(device, source); }, true);
-        start.IsEnabled = source != null;
+        var file = RendererFile();
+        body.Add(RendererText(file != null ? $"第 {episode.Number} 集    ·    本机 MP4" : source != null
+            ? $"第 {episode.Number} 集    ·    {source.IdnHost}"
+            : "请播放可暂停的本机 MP4，或公网 HTTPS MP4 和 M3U8 直链。"));
+        body.Add(RendererText(file != null
+            ? "只分享正在播放的视频，电脑和电视应在同一可信局域网。关闭播放器后停止提供文件。"
+            : "电视将直接读取视频。需要登录或专用请求头的来源可能无法播放。", 13, true));
+        body.Add(RendererText("外挂字幕、弹幕与倍速不会随视频传送。", 13, true));
+        var start = RendererButton("开始投屏", () =>
+        {
+            if (file != null) ConfirmLocalRenderer(device, file);
+            else if (source != null) ConfirmRenderer(device, source);
+        }, true);
+        start.IsEnabled = file != null || source != null;
         bool saved = library.RendererAddress == address.AbsoluteUri;
         body.Add(RendererRow(start, RendererButton(saved ? "忘记已存地址" : "在本机记住设备地址", () =>
         {
@@ -170,6 +184,28 @@ public partial class PlayerWindow
             save();
             RendererReady(device);
         }), RendererButton("更换设备", Back), RendererButton("关闭", CloseRenderer)));
+    }
+
+    private void ConfirmLocalRenderer(RendererDevice device, string file)
+    {
+        var selected = chosen;
+        void Back() => RendererReady(device);
+        RendererPage("临时共享当前视频？", Back);
+        var body = rendererBody!.Children;
+        body.Add(RendererText($"{device.Name}    ·    {device.Address.Description.Authority}", 14, true));
+        body.Add(RendererText($"将用「{Path.GetFileName(file)}」替换电视上正在播放的内容。"));
+        body.Add(RendererText("通过未加密的局域网 HTTP 传送，仅允许该设备的 IP 读取这一份 MP4。电视可以保存视频。请只在可信网络使用。"));
+        body.Add(RendererText("共享最多 6 小时。断开、停止投屏或关闭播放器会立即关闭共享。不会自动修改防火墙。", 13, true));
+        if (sleepDeadline.HasValue || sleepAtEnd) body.Add(RendererText("投屏成功后会取消本机定时暂停。", 13, true));
+        body.Add(RendererRow(RendererButton("有权分享，开始投屏", () =>
+        {
+            if (!ReferenceEquals(selected, chosen) || RendererFile() != file)
+            {
+                RendererReady(device, "播放来源已变化，请重新确认。");
+                return;
+            }
+            BeginRenderer(device, null, file);
+        }, true), RendererButton("取消", Back)));
     }
 
     private void ConfirmRenderer(RendererDevice device, Uri source)
@@ -228,6 +264,7 @@ public partial class PlayerWindow
         rendererLifetime?.Cancel();
         rendererLifetime?.Dispose();
         rendererLifetime = null;
+        rendererSession?.Dispose();
         rendererSession = null;
         rendererBusy = false;
         rendererUpdate = rendererBack = null;
