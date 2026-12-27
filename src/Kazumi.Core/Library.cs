@@ -3,52 +3,140 @@ using System.Text.Json.Serialization;
 
 namespace Kazumi.Core;
 
-public sealed record Episode(int Number, string Name, string Source, string? Subtitle = null)
+public sealed record RuleBinding(string Name, string Host, string Key, string Line, int? Number,
+    string Label, bool WebPage, int Offset = 0, bool Manual = false);
+
+public sealed record PlaySource(string Address, string Label, RuleBinding? Rule = null)
 {
-    [JsonIgnore] public bool Online => Source.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+    [JsonIgnore] public bool Online => Address.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+    [JsonIgnore] public string Description => Rule != null ? $"{Rule.Name} · {Rule.Line}" :
+        Online && Uri.TryCreate(Address, UriKind.Absolute, out var uri) ? uri.IdnHost : Path.GetFileName(Address);
+
+    public bool SameAs(PlaySource other)
+    {
+        if (Rule is { } r && other.Rule is { } s)
+            return r.Name == s.Name && r.Host == s.Host && r.Key == s.Key && r.Line == s.Line &&
+                (r.Number.HasValue && !r.Manual ? r.Number == s.Number : Address == other.Address);
+        return Rule == null && other.Rule == null &&
+            string.Equals(Address, other.Address, Online ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
+    }
+}
+
+public sealed partial class Episode
+{
+    [JsonConstructor] public Episode() { }
+    public Episode(int number, string name, string source, string? subtitle = null)
+    {
+        Number = number;
+        Name = name;
+        Subtitle = subtitle;
+        if (!string.IsNullOrWhiteSpace(source)) Sources.Add(new(source, ""));
+    }
+    public int Number { get; set; }
+    public string Name { get; set; } = "";
+    public string? Subtitle { get; set; }
+    public List<PlaySource> Sources { get; set; } = [];
+    // Only deserialized from the unversioned 0.1 library. New writes carry a list of alternatives.
+    [JsonPropertyName("Source"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OldSource { get => null; set { if (!string.IsNullOrWhiteSpace(value)) Sources.Add(new(value, "")); } }
+    [JsonIgnore] public PlaySource? Primary => Sources.FirstOrDefault();
+    [JsonIgnore] public string Source => Primary?.Address ?? "";
+    [JsonIgnore] public bool Online => Primary?.Online == true;
+    [JsonIgnore] public bool HasSource => Sources.Count > 0;
     public long Position { get; set; }
     public long Duration { get; set; }
     public bool Finished { get; set; }
+    public DateTimeOffset? Updated { get; set; }
     [JsonIgnore] public long Resume => Finished ? 0 : Position;
+
+    public void Add(PlaySource source, bool prefer)
+    {
+        if (string.IsNullOrWhiteSpace(source.Address)) throw new InvalidDataException("缺少来源地址。");
+        int index = Sources.FindIndex(source.SameAs);
+        if (index >= 0)
+        {
+            if (!prefer) { Sources[index] = source; return; }
+            Sources.RemoveAt(index);
+        }
+        if (prefer) Sources.Insert(0, source);
+        else Sources.Add(source);
+    }
 }
 
-public sealed class Entry(Show show)
+public sealed partial class Entry(Show show)
 {
     public Show Show { get; set; } = show;
+    public Show? Personal { get; set; }
+    [JsonIgnore] public int LibraryId => Personal?.Id ?? Show.Id;
+    [JsonIgnore] public bool Private => LibraryId < 0;
     public bool Following { get; set; }
     public List<Episode> Items { get; set; } = [];
     public int LastNumber { get; set; }
     public DateTimeOffset? Watched { get; set; }
     public string SourceName { get; set; } = "";
-    [JsonIgnore] public Episode? Current =>
-        Items.FirstOrDefault(x => x.Number == LastNumber) ?? Items.FirstOrDefault();
-    [JsonIgnore] public Episode? Next => Current is { } current
-        ? Items.FirstOrDefault(x => x.Number == current.Number + 1) : null;
-    [JsonIgnore] public Episode? Suggested => Current?.Finished == true ? Next ?? Current : Current;
-
-    public void Bind(IEnumerable<Episode> episodes, string name)
+    [JsonIgnore] public bool HasLocal => Items.Any(e => e.Sources.Any(s => !s.Online));
+    [JsonIgnore] public bool HasSources => Items.Any(e => e.HasSource);
+    [JsonIgnore] public Episode? Current => Find(LastNumber) ?? Items.FirstOrDefault();
+    [JsonIgnore] public Episode? Next => Current is { } current ? Find(current.Number + 1) : null;
+    [JsonIgnore] public Episode? Suggested
     {
-        var old = Items.ToDictionary(x => x.Number);
-        var replacement = episodes.OrderBy(x => x.Number).ToList();
-        if (replacement.Count == 0 || replacement.DistinctBy(x => x.Number).Count() != replacement.Count)
-            throw new InvalidDataException("请核对剧集和集号。");
-        foreach (var ep in replacement)
+        get
         {
-            if (!old.TryGetValue(ep.Number, out var previous)) continue;
-            ep.Position = previous.Position;
-            ep.Duration = previous.Duration;
-            ep.Finished = previous.Finished;
+            if (Current is not { Finished: true } current) return Current;
+            return Items.FirstOrDefault(x => x.Number > current.Number && !x.Finished)
+                ?? Items.FirstOrDefault(x => !x.Finished) ?? current;
         }
-        Items = replacement;
-        SourceName = name;
-        if (!Items.Any(x => x.Number == LastNumber)) LastNumber = Items[0].Number;
+    }
+
+    public Episode? Find(int number) => Items.FirstOrDefault(x => x.Number == number);
+
+    // Merge by catalogue number. Never replace the object the player is recording into.
+    public void Bind(IEnumerable<Episode> episodes, string name, bool prefer = true)
+    {
+        var incoming = episodes.ToList();
+        if (incoming.Count == 0 || incoming.Any(x => x.Number is < 1 or > 99999 || !x.HasSource) ||
+            incoming.DistinctBy(x => x.Number).Count() != incoming.Count)
+            throw new InvalidDataException("请核对剧集和集号。");
+        var index = Items.ToDictionary(x => x.Number);
+        foreach (var ep in incoming)
+        {
+            if (!index.TryGetValue(ep.Number, out var target))
+            {
+                target = ep;
+                Items.Add(target);
+            }
+            if (target.Name.Length == 0) target.Name = ep.Name;
+            target.Subtitle ??= ep.Subtitle;
+            foreach (var source in ep.Sources.ToArray().Reverse())
+                target.Add(source.Label.Length == 0 ? source with { Label = name } : source, prefer);
+        }
+        Items.Sort((a, b) => a.Number.CompareTo(b.Number));
+        if (Find(LastNumber) == null && Watched == null) LastNumber = Items[0].Number;
+        Describe();
+    }
+
+    public void Unbind(Episode? episode = null, PlaySource? source = null)
+    {
+        foreach (var item in Items.Where(e => episode == null || e == episode))
+        {
+            if (source == null) item.Sources.Clear();
+            else item.Sources.RemoveAll(source.SameAs);
+        }
+        Items.RemoveAll(x => !x.HasSource && x.Updated == null && !x.Finished && x.Position == 0 && x.Subtitle == null);
+        Describe();
+    }
+
+    public void Describe()
+    {
+        var names = Items.SelectMany(x => x.Sources).Select(x => x.Label).Distinct().Take(2).ToArray();
+        SourceName = names.Length switch { 0 => "待绑定", 1 => names[0], _ => "多个来源" };
     }
 
     public void Record(Episode episode, long position, long duration, bool ended)
     {
         if (position < 0 || !Items.Contains(episode)) return;
         LastNumber = episode.Number;
-        Watched = DateTimeOffset.UtcNow;
+        Watched = episode.Updated = DateTimeOffset.UtcNow;
         episode.Duration = Math.Max(0, duration);
         episode.Position = duration > 0 ? Math.Min(position, duration) : position;
         episode.Finished = ended || (duration >= 10000 && episode.Position >= duration - Math.Min(60000, duration * .04));
@@ -58,31 +146,38 @@ public sealed class Entry(Show show)
     {
         LastNumber = 0;
         Watched = null;
-        foreach (var item in Items) { item.Position = 0; item.Finished = false; }
+        foreach (var item in Items) { item.Position = 0; item.Finished = false; item.Updated = null; }
+        Items.RemoveAll(x => !x.HasSource && x.Subtitle == null);
     }
 }
 
-public sealed class Library
+public sealed partial class Library
 {
+    public const int CurrentSchema = 2;
+    public int Schema { get; set; } = CurrentSchema;
     public List<Entry> Entries { get; init; } = [];
     public bool AutoNext { get; set; } = true;
     public bool Resume { get; set; } = true;
     public bool Online { get; set; } = true;
     public int Volume { get; set; } = 75;
-    public string? Rule { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Rule { get; set; }
+    public RuleBook Rules { get; set; } = new();
+    public bool AutoMatch { get; set; } = true;
+    public bool ProbeSources { get; set; } = true;
+    public string? LastGoodRule { get; set; }
     [JsonIgnore] public IEnumerable<Entry> History =>
         Entries.Where(e => e.Watched.HasValue).OrderByDescending(e => e.Watched);
 
     public Entry Resolve(Show show) => Entries.FirstOrDefault(e => e.Show.Id == show.Id) ?? new Entry(show);
-    public Entry Create(string title) => new(new Show(Entries.Select(e => e.Show.Id).Append(0).Min() - 1, title));
+    public Entry Create(string title) => new(new Show(Entries.Select(e => e.LibraryId).Append(0).Min() - 1, title));
 
     public bool Match(Entry local, Show subject)
     {
-        if (local.Show.Id >= 0 || subject.Id <= 0 || !Entries.Contains(local)) return false;
-        var other = Entries.FirstOrDefault(x => x.Show.Id == subject.Id);
-        if (other?.Items.Count > 0) return false;
-        if (other != null) local.Following |= other.Following;
-        Entries.Remove(local);
+        if (!local.Private || subject.Id <= 0 || !Entries.Contains(local)) return false;
+        var other = Entries.FirstOrDefault(x => x.Show.Id == subject.Id && x != local);
+        if (other?.Items.Count > 0 || other?.Private == true) return false;
+        if (other != null) { local.Following |= other.Following; Entries.Remove(other); }
+        local.Personal ??= local.Show;
         local.Show = subject;
         Store(local);
         return true;
@@ -90,8 +185,8 @@ public sealed class Library
 
     public void Store(Entry entry)
     {
-        Entries.RemoveAll(e => e.Show.Id == entry.Show.Id);
-        if (entry.Following || entry.Items.Count != 0) Entries.Insert(0, entry);
+        Entries.RemoveAll(e => e.LibraryId == entry.LibraryId);
+        if (entry.Following || entry.Items.Count != 0 || entry.Watched.HasValue) Entries.Insert(0, entry);
     }
 }
 
@@ -100,11 +195,15 @@ public sealed class LibraryStore(string root)
     private readonly string path = Path.Combine(root, "library.json");
     public Library Load()
     {
-        if (!File.Exists(path)) return new();
+        if (!File.Exists(path))
+        {
+            if (File.Exists(path + ".bak")) return Read(path + ".bak");
+            return new();
+        }
         try { return Read(path); }
         catch (JsonException)
         {
-            // Keep the damaged file for recovery, never silently initialize a blank library.
+            // Only rotate after a successful read. The backup remains usable if the process exits now.
             var restored = Read(path + ".bak");
             File.Move(path, path + "." + DateTime.UtcNow.Ticks + ".corrupt");
             return restored;
@@ -114,8 +213,37 @@ public sealed class LibraryStore(string root)
     private static Library Read(string file)
     {
         var state = JsonSerializer.Deserialize<Library>(File.ReadAllBytes(file));
-        if (state?.Entries is null || state.Entries.Any(e => e?.Show?.Title == null || e.Items == null ||
-            e.Items.Any(x => x?.Source == null))) throw new JsonException("媒体库格式无效。");
+        if (state?.Schema > Library.CurrentSchema) throw new InvalidDataException("媒体库由更新的版本创建，请升级客户端。");
+        if (state?.Entries == null || state.Rules?.Items == null ||
+            state.Rules.Items.Any(x => string.IsNullOrWhiteSpace(x?.Name) || x.Json == null) ||
+            state.Rules.Items.DistinctBy(x => x.Name, StringComparer.OrdinalIgnoreCase).Count() != state.Rules.Items.Count ||
+            state.Entries.Any(e => e?.Show?.Title == null || e.Items == null ||
+            e.Items.Any(x => x?.Sources == null || x.Number is < 1 or > 99999 || x.Name == null ||
+                x.Sources.Any(s => string.IsNullOrWhiteSpace(s?.Address) || s.Label == null)) ||
+            e.Items.DistinctBy(x => x.Number).Count() != e.Items.Count)) throw new JsonException("媒体库格式无效。");
+        if (state.Rule is { } json)
+        {
+            try
+            {
+                var old = new RuleClient(json);
+                if (state.Rules.Items.All(x => x.Name != old.Name))
+                    state.Rules.Items.Add(new InstalledRule { Name = old.Name, Json = json, Enabled = false });
+                state.Rule = null;
+            }
+            catch (InvalidDataException) { /* Preserve unrecognized legacy JSON for manual recovery. */ }
+        }
+        foreach (var e in state.Entries)
+        {
+            e.Items.Sort((a,b) => a.Number.CompareTo(b.Number));
+            foreach (var ep in e.Items)
+            {
+                if (ep.Position > 0 || ep.Finished || ep.Number == e.LastNumber) ep.Updated ??= e.Watched;
+                if (ep.Primary is { Label.Length: 0 } old)
+                    ep.Sources[0] = old with { Label = e.SourceName.Length > 0 ? e.SourceName : old.Online ? "网络链接" : "本地视频" };
+            }
+            e.Describe();
+        }
+        state.Schema = Library.CurrentSchema;
         return state;
     }
 
@@ -123,7 +251,11 @@ public sealed class LibraryStore(string root)
     {
         Directory.CreateDirectory(root);
         string temp = path + ".tmp";
-        using (var output = File.Create(temp)) JsonSerializer.Serialize(output, state);
+        using (var output = File.Create(temp))
+        {
+            JsonSerializer.Serialize(output, state);
+            output.Flush(true);
+        }
         if (File.Exists(path)) File.Replace(temp, path, path + ".bak");
         else File.Move(temp, path);
     }

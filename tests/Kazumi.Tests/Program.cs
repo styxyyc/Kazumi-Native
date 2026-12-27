@@ -1,8 +1,10 @@
 using Kazumi.Core;
 using Kazumi.Tests;
 
+await SourceTests.Run();
 ImportTests.Run();
 RuleTests.Run();
+RuleBookTests.Run();
 Console.WriteLine("Import + rule fixtures passed.");
 static void Check(bool ok) { if (!ok) throw new Exception("Library assertion failed"); }
 var tmp = Path.Combine(Path.GetTempPath(), "KazumiTest-" + Guid.NewGuid().ToString("N"));
@@ -15,7 +17,7 @@ show.Record(show.Items[0], 12500, 40000, false);
 store.Save(library);
 Check(store.Load().History.Single().Current!.Resume == 12500);
 show.Record(show.Items[0], 40000, 40000, true);
-Check(show.Next == null && show.Suggested!.Number == 1 && show.Current!.Resume == 0);
+Check(show.Next == null && show.Suggested!.Number == 3 && show.Current!.Resume == 0);
 show.Bind([new(1, "", "a"), new(2, "", "b")], "换源");
 Check(show.Suggested!.Number == 2);
 show.Following = true;

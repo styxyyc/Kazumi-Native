@@ -21,6 +21,15 @@ public partial class PlayerWindow : Window
     private Episode episode;
     private LibVLC? engine;
     private MediaPlayer? player;
+    private Media? activeMedia;
+    private SourcePlayback sources;
+    private CandidateRun? run;
+    private StreamChoice? chosen;
+    private bool switching, triedAgain, closing;
+    private long resumeAt, resumeDuration, lastAdvance;
+    private StallWatch stalls = new();
+    internal Episode? ManualRequest { get; private set; }
+    internal SourcePlayback Sources { get => sources; set => sources = value; }
     private long duration, position, openedAt, lastSave, lastInput, toastUntil, seekUntil;
     private bool ready, stopped, dragging, fullscreen;
     private bool? playingBeforeClick;
@@ -38,6 +47,7 @@ public partial class PlayerWindow : Window
         this.episode = episode;
         this.library = library;
         this.save = save;
+        sources = new SourcePlayback(library, entry, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Kazumi.Native"));
         InitializeComponent();
         chrome = WindowChrome.GetWindowChrome(this);
         Width = Math.Min(Width, SystemParameters.WorkArea.Width * .92);
@@ -59,6 +69,12 @@ public partial class PlayerWindow : Window
         HideMenu();
         SaveProgress();
         ReleasePlayer();
+        run?.Cancel();
+        run = null;
+        chosen = null;
+        switching = triedAgain = false;
+        resumeAt = library.Resume ? target.Resume : 0;
+        resumeDuration = 0;
         episode = target;
         EpisodeLabel.Text = target.Name == entry.Show.Title ? "" : target.Name;
         Title = (EpisodeLabel.Text.Length == 0 ? entry.Show.Title : $"{entry.Show.Title} · {target.Name}") + "  —  Kazumi";
@@ -75,7 +91,48 @@ public partial class PlayerWindow : Window
         Toast.Visibility = Retry.Visibility = Visibility.Collapsed;
         Message.Text = "正在打开视频";
         Status.Visibility = Visibility.Visible;
-        if (!target.Online && !File.Exists(target.Source))
+        ChooseSource.Visibility = entry.Show.Id == 0 ? Visibility.Collapsed : Visibility.Visible;
+        run = new CandidateRun(sources, target, speed, text => { if (!closing) Message.Text = text; });
+        Advance(run);
+    }
+
+    private async void Advance(CandidateRun pending, string? failure = null)
+    {
+        ReleasePlayer();
+        Message.Text = failure == null ? "正在打开视频" : "正在尝试其他来源";
+        Status.Visibility = Visibility.Visible;
+        ChooseSource.Visibility = entry.Show.Id == 0 ? Visibility.Collapsed : Visibility.Visible;
+        try
+        {
+            var option = await pending.NextAsync();
+            if (pending != run || closing) return;
+            if (option == null)
+            {
+                stopped = true;
+                if (!episode.HasSource && !switching) { Manual(); return; }
+                ShowRestart(failure ?? "没有可用的来源，请重新选择。", "重试");
+                return;
+            }
+            chosen = option;
+            StartMedia(option);
+        }
+        catch (Exception e) when (SourceDiscovery.Recoverable(e) || e is InvalidOperationException or NotSupportedException)
+        {
+            if (pending != run || closing) return;
+            stopped = true;
+            ShowRestart("未能打开这个来源，请重新选择。", "重试");
+        }
+    }
+
+    private void StartMedia(StreamChoice choice)
+    {
+        var target = episode;
+        openedAt = lastSave = lastAdvance = Now;
+        position = duration = seekUntil = 0;
+        stalls = new();
+        ready = stopped = dragging = false;
+        Message.Text = choice.Source.Rule is { } r ? $"正在打开 {r.Name} · {r.Line}" : "正在打开视频";
+        if (!choice.Source.Online && !File.Exists(choice.Playable))
         {
             Failed("找不到视频文件，请检查原文件的位置。");
             return;
@@ -85,11 +142,11 @@ public partial class PlayerWindow : Window
             engine ??= new LibVLC("--no-video-title-show", "--no-sub-autodetect-file", "--no-osd");
             player = new MediaPlayer(engine) { EnableKeyInput = false, EnableMouseInput = false };
             Video.MediaPlayer = player;
-            using var media = new Media(engine, new Uri(target.Source, UriKind.Absolute));
+            activeMedia = new Media(engine, new Uri(choice.Playable, UriKind.Absolute));
             if (File.Exists(target.Subtitle))
-                media.AddSlave(MediaSlaveType.Subtitle, 4, new Uri(target.Subtitle));
+                activeMedia.AddSlave(MediaSlaveType.Subtitle, 4, new Uri(target.Subtitle));
             player.Volume = library.Volume;
-            if (!player.Play(media)) Failed();
+            if (!player.Play(activeMedia)) Failed();
         }
         catch (Exception ex) when (ex is VLCException or DllNotFoundException or BadImageFormatException or UriFormatException)
         {
@@ -108,9 +165,20 @@ public partial class PlayerWindow : Window
             Failed();
             return;
         }
+        if (ready && chosen?.Source.Online == true && !dragging && Now >= seekUntil)
+        {
+            if (state == VLCState.Paused || player.Time != position) lastAdvance = Now;
+            bool buffering = state == VLCState.Buffering || (state == VLCState.Playing && Now - lastAdvance > 900);
+            if (stalls.Observe(buffering, Now) && !triedAgain && (episode.Sources.Count > 1 || chosen?.Source.Rule != null) && library.ProbeSources)
+            {
+                Failed("网络长时间缓冲，正在尝试其他来源。");
+                return;
+            }
+            if (stalls.Waiting(Now) > 1100) Notify("正在缓冲…");
+        }
         if (state == VLCState.Ended)
         {
-            if (!ready && player.Length <= 0) { Failed(); return; }
+            if (!ready) { Failed(); return; }
             duration = Math.Max(duration, player.Length);
             if (duration > 0) position = duration;
             SaveProgress(ended: true);
@@ -128,15 +196,26 @@ public partial class PlayerWindow : Window
         if (player.Length > 0) duration = player.Length;
         if (!ready)
         {
+            if (activeMedia == null || activeMedia.Statistics.DecodedVideo <= 0 && (player.VoutCount == 0 || player.Time <= 0)) return;
+            if (switching && resumeAt > 0 && (!player.IsSeekable || !SourcePerformance.Compatible(resumeAt, duration, resumeDuration)))
+            {
+                Failed("备选视频时长不同，已保留原进度。");
+                return;
+            }
+            if (chosen == null) return;
+            episode = sources.Commit(episode, chosen);
+            NextButton.IsEnabled = Next != null;
+            EpisodesButton.Visibility = NextButton.Visibility = entry.Items.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
             ready = true;
+            lastAdvance = Now;
+            if (entry.Show.Id != 0) save();
             Status.Visibility = Visibility.Collapsed;
             TracksButton.IsEnabled = SpeedButton.IsEnabled = PlayButton.IsEnabled = true;
             player.Volume = library.Volume;
             if (speed != 1) player.SetRate(speed);
-            if (library.Resume && episode.Resume > 0 && player.IsSeekable &&
-                (duration == 0 || episode.Resume < duration))
+            if (resumeAt > 0 && player.IsSeekable && (duration == 0 || resumeAt < duration))
             {
-                Seek(episode.Resume);
+                Seek(resumeAt);
                 Notify($"已续播至 {Format(position)}");
             }
         }
@@ -168,11 +247,25 @@ public partial class PlayerWindow : Window
 
     private void Failed(string? message = null)
     {
+        var hadPlayback = ready;
         SaveProgress();
         stopped = true;
+        message ??= chosen?.Source.Online == true ? "无法播放，请检查网络或更换来源。" : "无法解码视频，请检查文件是否完整。";
+        if (run != null && (!hadPlayback || (chosen?.Source.Online == true && !triedAgain && library.ProbeSources)))
+        {
+            if (hadPlayback)
+            {
+                switching = triedAgain = true;
+                resumeAt = position;
+                resumeDuration = duration;
+            }
+            ready = false;
+            var next = run;
+            Dispatcher.InvokeAsync(() => { if (!closing && next == run) Advance(next, message); });
+            return;
+        }
         ReleasePlayer();
-        ShowRestart(message ?? (episode.Online
-            ? "无法播放，请检查网络或更换来源。" : "无法解码视频，请检查文件是否完整。"), "重试");
+        ShowRestart(message, "重试");
     }
 
     private void ShowRestart(string text, string button)
@@ -195,12 +288,24 @@ public partial class PlayerWindow : Window
         Video.MediaPlayer = null;
         player.Dispose();
         player = null;
+        activeMedia?.Dispose();
+        activeMedia = null;
     }
+
+    private void Manual()
+    {
+        ManualRequest = episode;
+        Close();
+    }
+
+    private void ChooseClick(object sender, RoutedEventArgs e) => Manual();
 
     protected override void OnClosing(CancelEventArgs e)
     {
         base.OnClosing(e);
         if (e.Cancel) return;
+        closing = true;
+        run?.Cancel();
         timer.Stop();
         timer.Tick -= Tick;
         SaveProgress();

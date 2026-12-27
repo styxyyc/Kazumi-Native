@@ -9,13 +9,19 @@ namespace Kazumi;
 
 public partial class MainWindow
 {
-    private void Play(Entry entry, Episode? request = null)
+    private void Play(Entry entry, Episode? request = null, IEnumerable<Episode>? confirmed = null)
     {
-        var ep = request ?? entry.Suggested;
-        if (ep == null) { Sources(entry); return; }
+        var episode = request ?? entry.Suggested ?? new Episode(1, "第 1 集", "");
+        var sources = new SourcePlayback(library, entry, dataRoot);
+        if (!episode.HasSource && (!sources.Automatic || !SourceDiscovery.Enabled(library).Any()))
+        { Sources(entry, episode.Number); return; }
+        if (confirmed != null) sources.Confirmed(confirmed);
         Dismiss();
-        new PlayerWindow(entry,ep,library,Save) { Owner = this }.ShowDialog();
+        var player = new PlayerWindow(entry, episode, library, Save) { Owner = this, Sources = sources };
+        player.ShowDialog();
         Refresh();
+        if (player.ManualRequest is { } manual && IsVisible)
+            Sources(entry, manual.Number, sources.Suggestions);
     }
 
     private void CloseSheet(object sender, RoutedEventArgs e) => Dismiss();
@@ -74,30 +80,41 @@ public partial class MainWindow
         return field;
     }
 
-    private void Sources(Entry? entry)
+    private void Sources(Entry? entry, int? targetNumber = null, IReadOnlyList<RuleHit>? suggestions = null)
     {
-        ShowSheet(entry == null ? "添加媒体" : "选择来源 · " + entry.Show.Title);
-        if (entry?.Items.Count > 0) Dialog.Children.Add(Para("确认后替换当前来源，按集号保留进度。原文件不受影响。").Gap(b:12));
-        Dialog.Children.Add(Choice("file","选择视频","选择单个文件或多集视频",() => PickFiles(entry)));
-        Dialog.Children.Add(Choice("folder","导入文件夹","读取这一层的剧集和同名字幕",() => PickFolder(entry)));
-        Dialog.Children.Add(Choice("link","播放链接","使用你有权访问的 HTTPS 视频地址",() => Link(entry)));
+        int n = targetNumber ?? entry?.Suggested?.Number ?? 1;
+        ShowSheet(entry == null ? "添加媒体" : $"选择来源 · 第 {n} 集");
         if (entry != null)
         {
-            var client = InstalledRule();
-            Dialog.Children.Add(Choice("search",client?.Name ?? "导入视频源规则",client != null ? "用这个规则搜索片名" : "支持 API 10 JSON 直链规则",() =>
+            Dialog.Children.Add(Para(entry.Show.Title).Gap(b:12));
+            if (entry.Find(n) is { HasSource:true } ep)
+                Dialog.Children.Add(Choice("repeat", $"本集的 {ep.Sources.Count} 个来源", "切换、设为首选或移除单个来源", () => ManageEpisode(entry, ep)));
+            var enabled = SourceDiscovery.Enabled(library).ToList();
+            if (enabled.Count != 0)
             {
-                if (client != null) RuleSearch(entry,client);
-                else AddRule(() => Sources(entry));
-            }));
+                Dialog.Children.Add(Choice("search", "跨站搜索", $"按顺序检索 {enabled.Count} 个已启用的来源", () => ManualSearch(entry, n, enabled, suggestions)));
+                if (!entry.Private)
+                    Dialog.Children.Add(Choice("play", "尝试自动匹配", "仅使用能唯一确认片名和集号的线路", () =>
+                    {
+                        if (!library.AutoMatch) { Notify("请先在设置中打开自动匹配。"); return; }
+                        Play(entry, new Episode(n, $"第 {n} 集", ""));
+                    }));
+            }
+            Dialog.Children.Add(Choice("setup", "视频源规则", "导入、调整顺序或从仓库安装", () => ManageRules(() => Sources(entry, n))));
         }
-        else Dialog.Children.Add(Choice("play","播放测试片","暮色湖畔  ·  40 秒  ·  静音",() => Play(demo)));
+        Dialog.Children.Add(Choice("file","选择视频","选择单个文件或多集视频",() => PickFiles(entry,targetNumber)));
+        Dialog.Children.Add(Choice("folder","导入文件夹","读取这一层的剧集和同名字幕",() => PickFolder(entry)));
+        Dialog.Children.Add(Choice("link","播放链接","使用你有权访问的 HTTPS 视频地址",() => Link(entry,n)));
+        if (entry == null) Dialog.Children.Add(Choice("play","播放测试片","暮色湖畔  ·  40 秒  ·  静音",() => Play(demo)));
+        if (entry != null && targetNumber == null && entry.Items.Count > 1)
+            Dialog.Children.Add(Choice("repeat", "管理其他集", "逐集调整来源和首选项", () => PickEpisodeSource(entry)));
     }
 
-    private void PickFiles(Entry? target)
+    private void PickFiles(Entry? target, int? targetNumber = null)
     {
         var picker = new OpenFileDialog { Multiselect = true, Title = "选择视频",
             Filter = "视频文件|*.mp4;*.m4v;*.mkv;*.mov;*.avi;*.webm;*.ts;*.m2ts;*.mts;*.mpeg;*.mpg;*.wmv;*.flv;*.ogv;*.3gp;*.vob;*.m2v|所有文件|*.*" };
-        if (picker.ShowDialog(this) == true) Import(picker.FileNames,target);
+        if (picker.ShowDialog(this) == true) Import(picker.FileNames,target,targetNumber);
     }
 
     private void PickFolder(Entry? target)
@@ -106,7 +123,7 @@ public partial class MainWindow
         if (picker.ShowDialog(this) == true) Import([picker.FolderName],target);
     }
 
-    private async void Import(string[] paths, Entry? target)
+    private async void Import(string[] paths, Entry? target, int? targetNumber = null)
     {
         var ct = ShowSheet("正在识别剧集");
         Dialog.Children.Add(Pill("取消",null,Dismiss));
@@ -115,17 +132,18 @@ public partial class MainWindow
             var items = await Task.Run(() => MediaImport.Scan(paths,ct),ct);
             if (ct.IsCancellationRequested) return;
             if (items.Count == 0) { Dismiss(); Notify("没有找到视频，请直接选择包含视频的文件夹。"); return; }
+            if (targetNumber.HasValue && items.Count == 1) items[0] = items[0] with { Number = targetNumber.Value };
             if (target == null && items.Count == 1)
             {
                 var existing = library.Entries.FirstOrDefault(x => x.Items.Any(e =>
-                    string.Equals(e.Source,items[0].Path,StringComparison.OrdinalIgnoreCase)));
+                    e.Sources.Any(s => string.Equals(s.Address,items[0].Path,StringComparison.OrdinalIgnoreCase))));
                 if (existing != null) { Dismiss(); Open(existing); return; }
             }
             ShowSheet("核对剧集");
             var name = target == null ? Field("作品名称", MediaImport.SuggestTitle(items)) : null;
             if (target != null) Dialog.Children.Add(Text(target.Show.Title,16,bold:true).Gap(b:10));
             Dialog.Children.Add(Para($"共 {items.Count} 集，匹配 {items.Count(e => e.Subtitle != null)} 个字幕。只记录文件位置，请保留原文件。" +
-                (target?.Items.Count > 0 ? " 确认后将替换原有来源。" : "")).Gap(b:13));
+                (target?.Items.Count > 0 ? " 同集已有的来源与观看进度会保留。" : "")).Gap(b:13));
             var list = new StackPanel();
             foreach (var item in items)
             {
@@ -157,107 +175,34 @@ public partial class MainWindow
         { if (!ct.IsCancellationRequested) { Dismiss(); Notify("无法读取所选目录或视频。"); } }
     }
 
-    private void Bind(Entry entry, IEnumerable<Episode> episodes, string source, bool play)
+    private void Bind(Entry entry, IEnumerable<Episode> episodes, string source, bool play, int? requested = null)
     {
-        entry.Bind(episodes,source);
+        var rows = episodes.ToList();
+        try { entry.Bind(rows, source); }
+        catch (InvalidDataException ex) { Notify(ex.Message); return; }
         library.Store(entry);
         Save();
         Dismiss();
         Open(entry);
-        if (play) Play(entry);
+        if (play) Play(entry, entry.Find(requested ?? rows[0].Number), rows);
     }
 
-    private void Link(Entry? target)
+    private void Link(Entry? target, int number = 1)
     {
         ShowSheet("播放链接");
         var name = target == null ? Field("作品名称","网络视频") : null;
+        var slot = Field("绑定到第几集",number.ToString());
         var address = Field("HTTPS 视频地址",focus:true);
         Dialog.Children.Add(Para("请使用可信来源。播放地址连同参数会保存在本机媒体库，请勿填入密码或其他敏感凭据。").Gap(b:18));
         Dialog.Children.Add(Pill("保存并播放","play",() =>
         {
             var title = name?.Text.Trim() ?? target!.Show.Title;
             if (string.IsNullOrWhiteSpace(title)) { Notify("请填写作品名称。"); return; }
-            if (!Uri.TryCreate(address.Text.Trim(), UriKind.Absolute, out var uri) || uri.Scheme != "https" || uri.UserInfo != "")
+            if (!int.TryParse(slot.Text, out var n) || n is < 1 or > 99999) { Notify("请核对集号。"); return; }
+            if (!RuleClient.PublicHttps(address.Text.Trim(), out var uri) || uri == null)
             { Notify("请输入有效的 HTTPS 视频地址。"); return; }
-            Bind(target ?? library.Create(title),[new(1,title,uri.AbsoluteUri)],"网络链接",true);
+            Bind(target ?? library.Create(title),[new(n,$"第 {n} 集",uri.AbsoluteUri)],"网络链接",true);
         },true));
-    }
-
-    private RuleClient? InstalledRule()
-    {
-        try { return library.Rule == null ? null : new RuleClient(library.Rule); }
-        catch (InvalidDataException) { return null; }
-    }
-
-    private void AddRule(Action complete)
-    {
-        var picker = new OpenFileDialog { Title = "选择 Kazumi 直链规则",Filter = "JSON 规则|*.json" };
-        if (picker.ShowDialog(this) != true) return;
-        try
-        {
-            if (new FileInfo(picker.FileName).Length > 256*1024) throw new InvalidDataException("规则文件过大。");
-            var json = File.ReadAllText(picker.FileName);
-            var rule = new RuleClient(json);
-            Confirm("导入 " + rule.Name, "请仅使用可信规则。导入后会替换已安装的规则。搜索时会把你确认的关键词发送给规则指定的网站，播放时将访问对方提供的地址。", () =>
-            {
-                library.Rule = json;
-                Save();
-                complete();
-            });
-        }
-        catch (InvalidDataException ex) { Notify(ex.Message); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Notify("无法读取此规则文件。"); }
-    }
-
-    private void RuleSearch(Entry entry, RuleClient client)
-    {
-        ShowSheet(client.Name);
-        var key = Field("搜索关键词",entry.Show.Id > 0 ? entry.Show.Title : "",true);
-        Dialog.Children.Add(Para("仅将输入的关键词发送给此规则对应的站点。").Gap(b:12));
-        Dialog.Children.Add(Pill("搜索","search",Submit,true));
-        key.KeyDown += (_,e) => { if (e.Key == Key.Enter) Submit(); };
-
-        void Submit()
-        {
-            var term = key.Text.Trim();
-            if (term.Length == 0) { Notify("请输入关键词。"); return; }
-            WithRule("选择匹配结果",async ct =>
-            {
-                var found = await client.SearchAsync(term,ct);
-                if (ct.IsCancellationRequested) return;
-                Dialog.Children.Clear();
-                if (found.Count == 0) Dialog.Children.Add(Para("没有找到匹配的结果。").Gap(b:12));
-                Dialog.Children.Add(Choice("back","修改关键词","",() => RuleSearch(entry,client)));
-                foreach (var match in found)
-                    Dialog.Children.Add(Choice("screen",match.Title,"",() => Lines(match)));
-            });
-        }
-
-        void Lines(MatchResult match) => WithRule("选择线路",async ct =>
-        {
-            var lines = await client.EpisodesAsync(match.Key,ct);
-            if (ct.IsCancellationRequested) return;
-            Dialog.Children.Clear();
-            if (lines.Count == 0) Dialog.Children.Add(Para("没有可用的 HTTPS 直链。"));
-            foreach (var line in lines.Where(x => x.Episodes.Count > 0))
-                Dialog.Children.Add(Choice("link",line.Title, $"{line.Episodes.Count} 集 · {match.Title}", () =>
-                    Confirm("绑定播放线路", $"将 {line.Episodes.Count} 集绑定到《{entry.Show.Title}》，按线路顺序编号，替换旧来源。请确认你有权访问。", () =>
-                        Bind(entry,line.Episodes.Select((e,i) => new Episode(i+1,e.Title,e.Url)),client.Name,false))));
-        });
-    }
-
-    private async void WithRule(string title,Func<CancellationToken,Task> work)
-    {
-        var ct = ShowSheet(title);
-        Dialog.Children.Add(Para("正在请求来源…"));
-        try { await work(ct); }
-        catch (Exception ex) when (ex is InvalidDataException or HttpRequestException or TimeoutException or OperationCanceledException or ArgumentException)
-        {
-            if (ct.IsCancellationRequested) return;
-            Dialog.Children.Clear();
-            Dialog.Children.Add(Para("无法读取来源，请检查网络或规则格式。").Gap(b:16));
-            Dialog.Children.Add(Pill("重试","repeat",() => WithRule(title,work)));
-        }
     }
 
     private void Settings()
@@ -276,12 +221,13 @@ public partial class MainWindow
             if (v) FetchHome();
             else { network.Cancel(); popular.Clear(); calendar.Clear(); busy = false; }
         });
-        var rule = InstalledRule();
-        content.Children.Add(Choice("file",rule == null ? "导入视频源规则" : "替换规则 · " + rule.Name,"Kazumi API 10 · JSON 直链，不执行网页脚本",() => AddRule(Refresh)));
-        if (rule != null) content.Children.Add(Choice("trash","移除规则","保留已绑定的剧集",() => Confirm("移除规则","移除已安装的视频源规则？",() =>
-        { library.Rule = null; Save(); Refresh(); })));
+        int count = library.Rules.Items.Count(r => r.Enabled);
+        content.Children.Add(Choice("file", "视频源规则", $"已启用 {count} / {library.Rules.Items.Count} 条 · 导入、仓库、调试和排序", () => ManageRules(() => { Dismiss(); Refresh(); })));
+        Toggle("播放公开条目时自动匹配来源",library.AutoMatch,v => library.AutoMatch = v);
+        Toggle("比较候选线路及卡顿时尝试切换",library.ProbeSources,v => library.ProbeSources = v);
+        content.Children.Add(Para("自动匹配会向已启用的网站发送公开片名。比较线路会短暂静音试播同一集，产生额外流量。本地作品不会自动搜索。").Gap(t:6,b:8));
         Label("关于 Kazumi");
-        content.Children.Add(Para("Windows 预览版 0.1.0   ·   x64   ·   GPL v3\nKazumi Native 独立客户端。番剧资料来自 Bangumi，部分横幅来自 AniList。播放器使用 LibVLC。应用不提供番剧正片。"));
+        content.Children.Add(Para($"Windows 预览版 {BuildInfo.Version}   ·   x64   ·   GPL v3\nKazumi Native 独立客户端。番剧资料来自 Bangumi，部分横幅来自 AniList。播放器使用 LibVLC。应用不提供番剧正片。"));
         content.Children.Add(Para("Ctrl + O 打开视频，Ctrl + K 搜索，Ctrl + 1 至 4 切换页面。播放时按空格暂停，左右键跳转 10 秒，F 全屏，Esc 返回。").Gap(t:12));
         void Label(string text) => content.Children.Add(Text(text,18,bold:true).Gap(0,12,0,13));
         void Toggle(string name,bool enabled,Action<bool> update)

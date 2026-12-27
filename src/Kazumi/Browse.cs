@@ -27,7 +27,7 @@ public partial class MainWindow
         {
             Place.History => library.History.ToList(),
             Place.Following => library.Entries.Where(x => x.Following).ToList(),
-            Place.Local => library.Entries.Where(x => x.Items.Any(e => !e.Online)).ToList(),
+            Place.Local => library.Entries.Where(x => x.HasLocal).ToList(),
             Place.Popular => popular.Select(library.Resolve).ToList(),
             _ => library.Entries
         };
@@ -169,7 +169,7 @@ public partial class MainWindow
             {
                 bool Match(string s) => s.Contains(key,StringComparison.OrdinalIgnoreCase);
                 var found = library.Entries.Where(e => Match(e.Show.Title) || Match(e.Show.Original) ||
-                    e.Items.Any(x => Match(x.Name) || !x.Online && Match(Path.GetFileName(x.Source)))).ToList();
+                    e.Items.Any(x => Match(x.Name) || x.Sources.Any(s => !s.Online && Match(Path.GetFileName(s.Address))))).ToList();
                 if (found.Count > 0) Wall(panel,found);
                 else Empty(panel,"folder","没有匹配的本机条目","添加媒体",() => Sources(null));
                 return;
@@ -250,18 +250,18 @@ public partial class MainWindow
         if (s.Original.Length != 0 && s.Original != s.Title) content.Children.Add(Text(s.Original,15,"#D5D6DE").Gap(t:3));
         if (s.Id < 0 && entry.Current is { } current)
         {
-            var format = current.Online ? "网络视频" : Path.GetExtension(current.Source).TrimStart('.').ToUpperInvariant();
+            var format = !current.HasSource ? "待绑定" : current.Online ? "网络视频" : Path.GetExtension(current.Source).TrimStart('.').ToUpperInvariant();
             content.Children.Add(Text($"{format}    ·    {entry.Items.Count} 集",14,"#DBDBE3").Gap(t:15,b:17));
         }
         else content.Children.Add(Meta(s).Gap(t:15,b:17));
         var buttons = new WrapPanel();
         var ep = entry.Suggested;
-        string playText = ep == null ? "选择来源" : ep.Resume > 0 && library.Resume ? "续播  " + Clock(ep.Resume) : "播放";
+        string playText = ep == null && (!library.AutoMatch || !SourceDiscovery.Enabled(library).Any()) ? "选择来源" : ep?.Resume > 0 && library.Resume ? "续播  " + Clock(ep.Resume) : "播放";
         buttons.Children.Add(Pill(playText, "play", () => Play(entry),true).Gap(0,0,10,6));
         if (s.Id != 0)
         {
             buttons.Children.Add(Pill(entry.Following ? "已追番" : "追番","heart",() => Follow(entry),active:entry.Following).Gap(0,0,10,6));
-            if (ep != null) buttons.Children.Add(Pill("换源","repeat",() => Sources(entry)).Gap(b:6));
+            if (playText != "选择来源") buttons.Children.Add(Pill("换源","repeat",() => Sources(entry)).Gap(b:6));
         }
         content.Children.Add(buttons);
         sheet.Children.Add(content);
@@ -284,7 +284,8 @@ public partial class MainWindow
                 var b = ButtonOf(line,"播放第 " + item.Number + " 集",() => Play(entry,item),ep == item ? "#20FF994E" : "#0EFFFFFF");
                 b.HorizontalContentAlignment = HorizontalAlignment.Stretch;
                 b.Padding = new(17,14,17,14);
-                b.ToolTip = item.Name;
+                b.ToolTip = item.Name + " · 右键选择本集来源";
+                b.PreviewMouseRightButtonUp += (_, e) => { e.Handled = true; Sources(entry, item.Number); };
                 episodes.Children.Add(b.Gap(0,0,12,11));
             }
             Page.Children.Add(episodes);
@@ -297,10 +298,10 @@ public partial class MainWindow
             Page.Children.Add(Text("简介",20,bold:true).Gap(Inset,23,0,11));
             Page.Children.Add(Para(string.Join("\n",s.Summary.Split('\n',StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)),15,"#C4C5CF").Gap(Inset,0,Inset));
         }
-        if (s.Id != 0 && entry.Items.Count > 0)
-            Page.Children.Add(Row(Pill("移除播放来源","trash",() => Confirm("移除播放来源","移除此条目的来源和观看记录，保留追番及磁盘上的原文件。",() =>
+        if (s.Id != 0 && entry.HasSources)
+            Page.Children.Add(Row(Pill("移除播放来源","trash",() => Confirm("移除播放来源","移除所有播放来源，保留进度、追番及磁盘上的原文件。",() =>
             {
-                entry.Items.Clear(); entry.SourceName = ""; entry.ClearHistory(); library.Store(entry); Save(); Back();
+                entry.Unbind(); library.Store(entry); Save(); Back();
             }))).Gap(Inset,30));
     }
 

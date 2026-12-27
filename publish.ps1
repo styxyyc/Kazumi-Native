@@ -2,15 +2,21 @@ param([switch]$SkipArchive)
 $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
 try {
-    $name = 'Kazumi-0.1.0-win-x64'
+    $version = ([xml](Get-Content -Raw 'Directory.Build.props')).Project.PropertyGroup.Version
+    $name = "Kazumi-$version-win-x64"
     $out = Join-Path $PSScriptRoot "out/$name"
     dotnet publish src/Kazumi/Kazumi.csproj -c Release -r win-x64 --self-contained true -o $out -p:DebugType=embedded -p:DebugSymbols=false -p:SatelliteResourceLanguages=zh-Hans
     if ($LASTEXITCODE -ne 0) { throw 'Publish failed' }
     foreach ($required in 'Kazumi.exe','Assets/Dusk.mp4','libvlc/win-x64/libvlc.dll','coreclr.dll','PresentationFramework.dll','LICENSE','NOTICE.md','LGPL-2.1.txt') {
         if (!(Test-Path -LiteralPath (Join-Path $out $required))) { throw "Missing $required" }
     }
-    Copy-Item -LiteralPath 'README.md' -Destination $out
+    Copy-Item -LiteralPath 'README.md','CHANGELOG.md' -Destination $out
+    Copy-Item -LiteralPath 'docs' -Destination $out -Recurse -Force
     $packages = (dotnet nuget locals global-packages --list) -replace '^.*?: ', ''
+    $sdk = ([xml](Get-Content -Raw "src/Kazumi/Kazumi.csproj")).Project.ItemGroup.PackageReference | Where-Object Include -eq 'Microsoft.Web.WebView2'
+    foreach ($file in 'LICENSE.txt','NOTICE.txt') {
+        Copy-Item -LiteralPath (Join-Path $packages "microsoft.web.webview2/$($sdk.Version)/$file") -Destination "$out/WebView2-$file"
+    }
     $frameworks = (Get-Content -Raw "$out/Kazumi.runtimeconfig.json" | ConvertFrom-Json).runtimeOptions.includedFrameworks
     foreach ($runtime in $frameworks) {
         $runtimeDir = Join-Path $packages "$($runtime.name).Runtime.win-x64/$($runtime.version)"
@@ -23,7 +29,9 @@ try {
     }
     if (!$SkipArchive) {
         Compress-Archive -LiteralPath $out -DestinationPath "out/$name.zip" -CompressionLevel Optimal -Force
-        Get-FileHash -LiteralPath "out/$name.zip" -Algorithm SHA256
+        $digest = (Get-FileHash -LiteralPath "out/$name.zip" -Algorithm SHA256).Hash
+        "$digest  $name.zip" | Set-Content -LiteralPath "out/$name.zip.sha256" -Encoding ASCII
+        Write-Output "$name.zip  $digest"
     }
 } finally {
     Pop-Location

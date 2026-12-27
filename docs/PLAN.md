@@ -1,6 +1,6 @@
 # Kazumi Windows 路线
 
-以用户的 [Kazumi Native](https://github.com/styxyyc/Kazumi-Native) 四入口与 [Mac 计划](https://github.com/styxyyc/Kazumi-Native/blob/main/Documentation/MacPlan.md) 为基线。首页优先续看，首次打开保留自制片。以 [Infuse](https://firecore.com/infuse) 的片架和媒体库为参考，暗色背景、尽量少的界面装饰、琥珀色交互反馈，宽窗口显示侧栏，窄窗口保留图标和快捷键。
+以用户的 [Kazumi Native](https://github.com/styxyyc/Kazumi-Native) 四入口与 [Mac 计划](https://github.com/styxyyc/Kazumi-Native/blob/main/Documentation/MacPlan.md) 为基线。首页优先续看，首次打开保留自制片。以 [Infuse](https://firecore.com/infuse) 的片架和媒体库为参考，以 [Mac 界面设计约定](https://github.com/styxyyc/Kazumi-Native/blob/macos/DESIGN_SYSTEM.md) 统一两端的精选图、侧栏、片架、选集、播放器与设置，保留 Windows 系统窗口操作。
 
 1. **本机可用**　独立 x64 工程，离线片、文件和单季目录导入，播放、切集、快进、字幕、全屏、断点保存。验证跳集保护和重启续播。
 2. **浏览与绑定**　公开条目、日历、独立本地检索、追番、详情和换源。用户手动指定 HTTPS 或导入兼容的 JSON 规则。验证无网回退和缓存。
@@ -10,6 +10,7 @@
 | --- | --- | --- |
 | 0.1.0 | Windows 桌面预览 | 本机播放、公开资料、追番与续播 |
 | 0.2.0 | 媒体数据与来源 | 旧库升级、多规则、自动匹配、线路与单集绑定 |
+| 0.2.1 | 桌面视觉对齐 | 参考 macOS 的浅深色、侧栏、工具栏、首页、详情、设置与播放器 |
 | 0.3.0 | 播放器 | 弹幕、字幕、片头片尾、画中画和窗口控制 |
 | 0.4.0 | 浏览与片库 | 首页、搜索、详情、追番分类与媒体管理 |
 | 0.5.0 | 离线与同步 | 下载队列、Bangumi 账号、WebDAV、跨端备份 |

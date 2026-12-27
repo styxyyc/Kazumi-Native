@@ -48,7 +48,7 @@ public partial class MainWindow
             Shelf("今日放送", schedule.Select(library.Resolve).ToList(), Place.Calendar);
         var following = library.Entries.Where(x => x.Following).ToList();
         if (following.Count != 0) Shelf("我的追番", following, Place.Following);
-        var local = library.Entries.Where(x => x.Items.Any(ep => !ep.Online)).ToList();
+        var local = library.Entries.Where(x => x.HasLocal).ToList();
         if (local.Count != 0) Shelf("本地视频", local, Place.Local);
         if (popular.Count == 0 && local.Count == 0)
         {
@@ -147,7 +147,7 @@ public partial class MainWindow
         var result = library.Online || s.Id == 0
             ? await art.GetAsync(url.Length > 0 ? url : s.Image, width) : null;
         if (result == null && url.Length != 0 && library.Online) result = await art.GetAsync(s.Image, width);
-        if (result == null && s.Id != 0 && library.Resolve(s).Current is { Online:false } file)
+        if (result == null && s.Id != 0 && library.Resolve(s).Current is { Online:false, HasSource:true } file)
             result = await LocalThumbnail.LoadAsync(file.Source);
         if (result == null) return;
         var brush = new ImageBrush(result) { Stretch = Stretch.UniformToFill };

@@ -132,6 +132,8 @@
                     <Button x:Name="Retry" Visibility="Collapsed" Margin="0,18,0,0" HorizontalAlignment="Center"
                             Style="{StaticResource PlayerButton}" Foreground="{StaticResource PlayerAccent}"
                             Padding="20,0" Background="#33FFFFFF" Content="重新加载" Click="RetryClick"/>
+                    <Button x:Name="ChooseSource" Visibility="Collapsed" Margin="0,12,0,0" HorizontalAlignment="Center"
+                            Style="{StaticResource PlayerButton}" Padding="20,0" Content="手动选源" Click="ChooseClick"/>
                 </StackPanel>
                 <Border x:Name="Toast" Background="#CE131418" Visibility="Collapsed" CornerRadius="10"
                         Padding="18,10" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">

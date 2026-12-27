@@ -75,11 +75,38 @@ internal static class Program
                     Console.WriteLine($"Persisted {progress} ms");
                     Click("移除播放来源");
                     Click("确认");
-                    if (store.Load().Entries.Count > 0 || !File.Exists(sample)) throw new Exception("Detach");
+                    var detached = store.Load().History.Single().Current!;
+                    if (detached.HasSource || detached.Position != progress || !File.Exists(sample)) throw new Exception("Detach");
                     await Shot("offline",650);
                 }
                 Click("设置");
                 await Shot(live ? "prefs" : "offline-prefs",350);
+                if (!live)
+                {
+                    Click("视频源规则");
+                    await Shot("rules",250);
+                    Click("离线示例");
+                    Click("运行本地测试");
+                    await Shot("rule-debug",700);
+                    if (!Tree(w).OfType<TextBlock>().Any(t => t.Text == "搜索命中 2 部")) throw new Exception("Rule demo");
+                    Click("返回");
+                    Click("完成");
+                    await WebMediaSmoke.RunAsync(root);
+                    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(9));
+                    var sampleScore = await Task.Run(() => StreamProbe.Measure(sample, timeout.Token));
+                    if (sampleScore == null) throw new Exception("Trial decode");
+                    Console.WriteLine($"Trial decode {sampleScore.FirstFrameSeconds:0.00}s, {sampleScore.DownloadBps:0}bps");
+                    var fallbacks = new Entry(new Show(-50, "测试回退"));
+                    fallbacks.Bind([new(1, "缺失", sample)], "有效");
+                    fallbacks.Bind([new(1, "缺失", sample + ".missing")], "无效");
+                    var temp = new Library { Online = false };
+                    var player = new PlayerWindow(fallbacks, fallbacks.Current!, temp, () => {}) { Owner = w, ShowInTaskbar = false };
+                    player.Show();
+                    await Task.Delay(2900);
+                    player.Close();
+                    if (fallbacks.Current!.Source != sample || fallbacks.Current.Position < 500) throw new Exception("Before-ready fallback");
+                    Console.WriteLine("Fallback from unavailable preferred source passed.");
+                }
                 Click("添加媒体");
                 await Shot(live ? "sources" : "offline-sources",300);
                 status = 0;

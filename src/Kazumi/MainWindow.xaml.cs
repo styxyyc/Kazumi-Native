@@ -16,6 +16,7 @@ public partial class MainWindow : Window
         ("heart","我的追番"), ("history","观看历史"), ("folder","本地视频"), ("setup","设置"), ("star","人气番剧")
     ];
 
+    private readonly string dataRoot;
     private readonly LibraryStore storage;
     private readonly Library library;
     private readonly Catalog catalog;
@@ -40,6 +41,7 @@ public partial class MainWindow : Window
 
     public MainWindow(string root, string[] args)
     {
+        dataRoot = root;
         storage = new LibraryStore(root);
         library = storage.Load();
         catalog = new Catalog(root);

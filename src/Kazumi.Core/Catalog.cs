@@ -22,7 +22,7 @@ public sealed class Catalog(string cacheRoot)
     };
 
     static Catalog() =>
-        Client.DefaultRequestHeaders.UserAgent.ParseAdd("styxyyc-Kazumi-Windows/0.1 (https://github.com/styxyyc/Kazumi-Native)");
+        Client.DefaultRequestHeaders.UserAgent.ParseAdd(BuildInfo.UserAgent);
 
     public Task<List<Show>> SearchAsync(string keyword, CancellationToken ct = default)
     {

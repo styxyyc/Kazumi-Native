@@ -1,0 +1,125 @@
+using System.Net;
+using System.Text.Json;
+using Kazumi.Core;
+
+internal static class RuleBookTests
+{
+    public static void Run()
+    {
+        ImportsAndSamples();
+        Installation();
+        RepositoryAsync().GetAwaiter().GetResult();
+    }
+
+    private static void Assert(bool condition, string scenario)
+    {
+        if (!condition) throw new Exception("规则管理验证失败 · " + scenario);
+    }
+
+    private static void Reject(Action action)
+    {
+        try { action(); }
+        catch (InvalidDataException) { return; }
+        throw new Exception("错误的规则或索引未被拒绝。");
+    }
+
+    private static string Fixture(string name, string version = "1.0", string domain = "video.example.org") =>
+        RuleBookSamples.Template.Replace("本地练习",name).Replace("1.0",version).Replace("video.example.invalid",domain);
+
+    private static void ImportsAndSamples()
+    {
+        var sample = RuleDraft.Read(RuleBookSamples.Template);
+        Assert(!sample.CanEnable && sample.Targets == "video.example.invalid","保留示例域名");
+        var client = new RuleClient(sample.Json);
+        var hits = client.ParseSearch(RuleBookSamples.Search);
+        Assert(hits.Count == 2 && hits[0].Title == "暮色湖畔", "离线搜索");
+        var lines = client.ParseEpisodes(RuleBookSamples.Episodes,hits[0].Key);
+        Assert(lines.Count == 2 && lines.All(l => l.Episodes.Count == 2), "离线分集");
+
+        string a = Fixture("甲"), b = Fixture("乙");
+        string link = RuleDraft.Read(b).ShareLink;
+        var entries = RuleDraft.Import(["\uFEFF[" + a + "," + b + "]",a,sample.ShareLink + "\n" + link]);
+        Assert(entries.Select(i => i.Name).SequenceEqual(["甲","乙","本地练习"]),"多文件、数组、分享链接与去重");
+        string safeLink = "kazumi://" + link[9..].TrimEnd('=').Replace('+','-').Replace('/','_');
+        Assert(RuleDraft.Import([safeLink])[0].Json == b, "分享链接兼容 URL 安全编码");
+        Reject(() => RuleDraft.Import([a,Fixture("甲","2")]));
+        Reject(() => RuleDraft.Import([a,"kazumi://???"]));
+        Reject(() => RuleDraft.Import(Enumerable.Repeat(a,201)));
+        Reject(() => RuleDraft.Read(a.Replace("\"name\":","\"name\": \"丙\", \"name\":")));
+        Assert(RuleDraft.TryRead("{") == null, "无效 JSON");
+    }
+
+    private static void Installation()
+    {
+        string repo = RuleBookRepository.Default;
+        var book = new RuleBook();
+        var first = book.Install(RuleDraft.Read(Fixture("A")),repo);
+        var second = book.Install(RuleDraft.Read(RuleBookSamples.Template));
+        Assert(!first.Enabled && !second.Enabled && book.Find("a") == first,"默认禁用");
+        Reject(() => book.SetEnabled(second,true));
+        Assert(!book.Move(first,-1) && book.Move(second,-1) && book.Items[0] == second,"调整优先级");
+        book.SetEnabled(first,true);
+        string old = first.Json;
+        var upgraded = book.Install(RuleDraft.Read(Fixture("A","2")),repo);
+        Assert(first == upgraded && first.Enabled && first.Previous == old && book.Items[1] == first,"原仓库升级保持顺序和授权");
+        book.Install(RuleDraft.Read(Fixture("A","3","new.example.org")),repo);
+        Assert(!first.Enabled && first.Previous == Fixture("A","2"), "换域名暂停授权并保留一代");
+        var reloaded = JsonSerializer.Deserialize<RuleBook>(JsonSerializer.Serialize(book))!;
+        var restored = reloaded.Items[1];
+        reloaded.Restore(restored);
+        Assert(!restored.Enabled && restored.Json == Fixture("A","2") && restored.Repository == repo,"重新加载与回退");
+        reloaded.SetEnabled(restored,true);
+        reloaded.Install(RuleDraft.Read(Fixture("A","3")),"https://other.example.org/");
+        Assert(!restored.Enabled,"跨仓库更新需核对");
+        reloaded.SetEnabled(restored,true);
+        reloaded.Install(RuleDraft.Read(Fixture("A","4")));
+        Assert(!restored.Enabled,"本地编辑需重新核对");
+    }
+
+    private static async Task RepositoryAsync()
+    {
+        using var client = new HttpClient(new StubIndex());
+        Reject(() => new RuleBookRepository("http://example.org/",client));
+        Reject(() => new RuleBookRepository("https://127.0.0.1/",client));
+        Reject(() => new RuleBookRepository("https://example.org/?token=private",client));
+        var repository = new RuleBookRepository("https://rules.example.org/sub/index.json",client);
+        Assert(repository.Root.AbsoluteUri == "https://rules.example.org/sub/","索引地址规范化");
+        var (items,skipped) = await repository.IndexAsync(default);
+        Assert(items.Count == 4 && skipped == 3 && items[0].IsNewerThan("1.2"),"过滤冲突与危险路径，按数字比较版本");
+        var received = new List<RuleDownload>();
+        await repository.FetchAsync(items,received.AddRange,default);
+        Assert(received.Select(r => r.Item).SequenceEqual(items),"处理结果顺序");
+        Assert(received[0].Draft?.Version == "1.10" && received[1].Error != null &&
+               received[2].Error != null && received[3].Draft?.Name == "D","名称/版本核对、失败隔离");
+        using var stop = new CancellationTokenSource();
+        int completed = 0;
+        try
+        {
+            await repository.FetchAsync(items,batch => { completed += batch.Length; stop.Cancel(); },stop.Token);
+            throw new Exception("取消后仍继续处理。");
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+        Assert(completed == 3,"取消时仅交付已处理的批次");
+    }
+
+    private sealed class StubIndex : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var body = request.RequestUri!.AbsolutePath switch
+            {
+                "/sub/index.json" => """
+                    [{"name":"A","version":"1.10"},{"name":"B","version":2},{"name":"C","version":1},
+                     {"name":"D","version":1},{"name":"../escape","version":1},
+                     {"name":"duplicate","version":"v1"},{"name":"duplicate","version":"v2"}]
+                    """,
+                "/sub/A.json" => Fixture("A","1.10"),
+                "/sub/B.json" => Fixture("B","1"),
+                "/sub/C.json" => throw new HttpRequestException(),
+                "/sub/D.json" => Fixture("D","1"),
+                _ => throw new Exception("意外请求")
+            };
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
+        }
+    }
+}

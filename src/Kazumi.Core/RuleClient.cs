@@ -1,233 +1,233 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Text;
 using System.Text.Json;
-using System.Text.RegularExpressions;
+using System.Xml.XPath;
 
 namespace Kazumi.Core;
 
 public sealed record MatchResult(string Title, string Key);
-public sealed record SourceEpisode(string Title, string Url);
+public sealed record SourceEpisode(string Title, string Url, bool Inferred = false);
 public sealed record SourceLine(string Title, List<SourceEpisode> Episodes);
 
-/// <summary>Kazumi API 10 direct streams. Only declarative GET and delimited JSON rules are supported.</summary>
-public sealed class RuleClient
+/// <summary>Declarative Kazumi API 1–10. Parsing a saved sample never starts a request or a browser.</summary>
+public sealed partial class RuleClient
 {
+    private const int MaxResponse = 2 * 1024 * 1024;
+    private const int MaxResults = 500, MaxRoads = 50, MaxEpisodes = 3000;
     private readonly HttpClient http;
-    private readonly Request search, chapter;
-    private readonly string listPath, namePath, keyPath, roadsPath, episodesPath;
-    private readonly string roadSeparator, episodeSeparator, fieldSeparator;
+    private readonly Uri origin;
+    private readonly JsonElement rule, search, chapter;
+    private readonly bool apiSearch, apiChapter;
+    private readonly HashSet<string> targets = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, JsonPath> paths = [];
+    private readonly Dictionary<string, XPathExpression> selectors = [];
 
     public string Name { get; }
+    public string Host => origin.IdnHost;
+    public string Version { get; }
+    public string UserAgent { get; }
+    public string Referer { get; }
+    public string[] Targets => targets.Order(StringComparer.OrdinalIgnoreCase).ToArray();
+    public bool UseWebView { get; }
+    public bool CanExecute { get; private set; } = true;
 
     public RuleClient(string ruleJson) : this(ruleJson, SharedClient) { }
 
     internal RuleClient(string ruleJson, HttpClient client)
     {
         http = client;
-        if (string.IsNullOrWhiteSpace(ruleJson) || ruleJson.Length > 65536)
-            throw new InvalidDataException("规则为空或超过 65536 个字符。");
-
+        if (string.IsNullOrWhiteSpace(ruleJson) || Encoding.UTF8.GetByteCount(ruleJson) > 65536)
+            throw new InvalidDataException("规则为空或超过 64 KiB。");
         try
         {
-            using var document = JsonDocument.Parse(ruleJson, new JsonDocumentOptions { MaxDepth = 16 });
-            var rule = document.RootElement;
-            if (rule.GetProperty("api").ToString() != "10" ||
-                rule.GetProperty("useWebview").ValueKind != JsonValueKind.False ||
-                rule.GetProperty("searchMode").GetString() != "api" ||
-                rule.GetProperty("chapterMode").GetString() != "api" ||
-                rule.TryGetProperty("useNativePlayer", out var native) && !native.GetBoolean() ||
-                rule.TryGetProperty("deprecated", out var old) && old.GetBoolean())
-                throw new InvalidDataException("请导入支持直接播放的 API 10 规则，不支持网页解析或已停用的规则。");
+            using var doc = JsonDocument.Parse(ruleJson, new JsonDocumentOptions { MaxDepth = 20, AllowDuplicateProperties = false });
+            rule = doc.RootElement.Clone();
+            Name = SafeText(rule, "name", 100);
+            Version = SafeText(rule, "version", 80, "1");
+            if (Name.Length == 0 || !int.TryParse(Text(rule, "api", "1"), out var level) || level is < 1 or > 10)
+                throw new InvalidDataException("规则需要名称，支持的 API 版本是 1 至 10。");
+            apiSearch = ApiMode("searchMode");
+            apiChapter = ApiMode("chapterMode");
+            UseWebView = Flag(rule, "useWebview", true);
+            UserAgent = HeaderValue(Scalar(Field(rule, "userAgent")));
+            Referer = HeaderValue(Scalar(Field(rule, "referer")));
+            CanExecute = !Flag(rule, "deprecated");
+            search = Field(rule, "searchApiConfig");
+            chapter = Field(rule, "chapterApiConfig");
+            // The complete document can be shared, including unused modes. Keep embedded credentials out.
+            foreach (var address in new[]
+            {
+                Text(rule, "searchURL"), Text(search, "sourceTemplate"),
+                Text(Field(search, "request"), "url"), Text(Field(chapter, "request"), "url"),
+                Text(Field(chapter, "episodePage"), "url")
+            })
+            {
+                if (Uri.TryCreate(address, UriKind.Absolute, out var endpoint) && endpoint.UserInfo.Length > 0)
+                    throw new InvalidDataException("请移除规则网址中的登录信息。");
+            }
+            var baseUrl = Text(rule, "baseURL");
+            // Some v0.1 direct API imports omitted the optional base. Use only the validated search origin.
+            if (baseUrl.Length == 0 && apiSearch && apiChapter &&
+                PublicHttps(Text(Field(search, "request"), "url"), out var fallback))
+                baseUrl = fallback.GetLeftPart(UriPartial.Authority);
+            origin = RegisterEndpoint(baseUrl);
+            if (Referer.Length > 0) RegisterEndpoint(Referer, isHeader: true);
+            foreach (var config in new[] { search, chapter })
+                CheckHeaders(Field(Field(config, "request"), "headers"));
 
-            Name = Required(rule, "name", 80).Trim();
-            var find = rule.GetProperty("searchApiConfig");
-            var detail = rule.GetProperty("chapterApiConfig");
-            if (Required(detail, "format") != "delimited" ||
-                detail.TryGetProperty("episodePage", out _) ||
-                find.TryGetProperty("sourceTemplate", out var template) && !string.IsNullOrEmpty(template.GetString()))
-                throw new InvalidDataException("仅支持 delimited 格式的直链，不支持页面模板。");
-
-            search = ReadRequest(find, "@keyword");
-            chapter = ReadRequest(detail, "@source");
-            listPath = PathOf(find, "listPath", list: true);
-            namePath = PathOf(find, "namePath");
-            keyPath = PathOf(find, "sourcePath");
-            roadsPath = PathOf(detail, "roadNamesPath");
-            episodesPath = PathOf(detail, "roadEpisodesPath");
-            roadSeparator = Required(detail, "roadSeparator", 16);
-            episodeSeparator = Required(detail, "episodeSeparator", 16);
-            fieldSeparator = Required(detail, "fieldSeparator", 16);
-            if (roadSeparator == episodeSeparator || roadSeparator == fieldSeparator || episodeSeparator == fieldSeparator)
-                throw new InvalidDataException("线路、剧集和字段的分隔符不能相同。");
+            if (apiSearch)
+            {
+                RegisterRequest(search, "keyword");
+                RegisterPath(search, "listPath", "$.data[*]");
+                RegisterPath(search, "namePath", "$.name");
+                RegisterPath(search, "sourcePath", "$.url");
+                if (Text(search, "sourceTemplate") is { Length: > 0 } template)
+                {
+                    RequireVariable(template, "source");
+                    RegisterEndpoint(template, relative: true);
+                }
+            }
+            else
+            {
+                var url = Text(rule, "searchURL");
+                RequireVariable(url, "keyword");
+                RegisterEndpoint(url);
+                RegisterXPath("searchList");
+                RegisterXPath("searchName", relative: true);
+                RegisterXPath("searchResult", relative: true);
+                var captcha = Field(rule, "antiCrawlerConfig");
+                if (Flag(captcha, "enabled") && Text(captcha, "captchaDetectType") is not ("2" or "3")
+                    && Detection(captcha).Length > 0)
+                    RegisterXPath("captcha", expression: Detection(captcha));
+            }
+            if (apiChapter)
+            {
+                RegisterRequest(chapter, "source");
+                RegisterChapter();
+            }
+            else
+            {
+                RegisterXPath("chapterRoads");
+                RegisterXPath("chapterResult", relative: true);
+            }
         }
-        catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException or ArgumentException or XPathException)
         {
-            throw new InvalidDataException("规则 JSON 无效或缺少必需字段。", e);
+            throw new InvalidDataException("规则 JSON、选择器或请求配置无效。", ex);
         }
+    }
+
+    private bool ApiMode(string key) => Text(rule, key).ToLowerInvariant() switch
+    {
+        "api" => true,
+        "" or "xpath" => false,
+        _ => throw new InvalidDataException($"不支持的规则模式 {key}。")
+    };
+
+    private static JsonElement Field(JsonElement node, string name) =>
+        node.ValueKind == JsonValueKind.Object && node.TryGetProperty(name, out var value) ? value : default;
+
+    private static string Scalar(JsonElement value) => value.ValueKind switch
+    {
+        JsonValueKind.String or JsonValueKind.Number => value.ToString(),
+        JsonValueKind.True => "true",
+        JsonValueKind.False => "false",
+        _ => ""
+    };
+
+    private static string Text(JsonElement node, string name, string fallback = "") =>
+        Field(node, name) is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } value
+            ? Scalar(value).Trim() : fallback;
+
+    private static string SafeText(JsonElement node, string name, int length, string fallback = "")
+    {
+        var value = Scalar(Field(node, name));
+        if (value.Length > length || value.Any(char.IsControl))
+            throw new InvalidDataException($"无效的规则字段 {name}。");
+        return string.IsNullOrWhiteSpace(value) ? fallback : value.Trim();
+    }
+
+    private static bool Flag(JsonElement obj, string key, bool fallback = false) =>
+        Text(obj, key).ToLowerInvariant() switch
+        {
+            "" => fallback,
+            "true" or "1" => true,
+            "false" or "0" => false,
+            _ => throw new InvalidDataException($"无效的开关 {key}。")
+        };
+
+    private static IEnumerable<JsonProperty> Properties(JsonElement node)
+    {
+        if (node.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null) yield break;
+        int count = 0;
+        foreach (var property in node.EnumerateObject())
+        {
+            if (++count > 64) throw new InvalidDataException("规则的参数太多。");
+            yield return property;
+        }
+    }
+
+    public bool IsTrustedMatch(string key)
+    {
+        if (!CanExecute || string.IsNullOrWhiteSpace(key) || key.Length > 8192) return false;
+        try
+        {
+            using var message = Request(false, key);
+            return targets.Contains(message.RequestUri!.IdnHost);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or ArgumentException or FormatException)
+        { return false; }
     }
 
     public async Task<List<MatchResult>> SearchAsync(string keyword, CancellationToken ct = default)
     {
-        using var response = await FetchAsync(search, keyword, ct).ConfigureAwait(false);
-        var list = ReadPath(response.RootElement, listPath);
-        if (list.ValueKind != JsonValueKind.Array)
-            throw new InvalidDataException("搜索响应中找不到规则指定的列表。");
-
-        List<MatchResult> matches = [];
-        HashSet<string> keys = new(StringComparer.Ordinal);
-        foreach (var item in list.EnumerateArray())
-        {
-            var name = Scalar(item, namePath);
-            var key = Scalar(item, keyPath);
-            if (name.Length is > 0 and <= 512 && key.Length is > 0 and <= 2048 && keys.Add(key))
-                matches.Add(new(name, key));
-            if (matches.Count == 200) break;
-        }
-        return matches;
+        var response = await FetchAsync(true, keyword, ct).ConfigureAwait(false);
+        return ParseSearch(response, ct);
     }
 
     public async Task<List<SourceLine>> EpisodesAsync(string key, CancellationToken ct = default)
     {
-        using var response = await FetchAsync(chapter, key, ct).ConfigureAwait(false);
-        var root = response.RootElement;
-        var names = Scalar(root, roadsPath).Split(roadSeparator, 65);
-        var roads = Scalar(root, episodesPath).Split(roadSeparator, 65);
-        List<SourceLine> lines = [];
-        for (int i = 0; i < Math.Min(roads.Length, 64); i++)
-        {
-            var entries = roads[i].Split(episodeSeparator, 5001);
-            List<SourceEpisode> episodes = [];
-            for (int j = 0; j < Math.Min(entries.Length, 5000); j++)
-            {
-                var entry = entries[j];
-                var at = entry.IndexOf(fieldSeparator, StringComparison.Ordinal);
-                if (at < 0) continue;
-                var title = entry[..at].Trim();
-                var url = entry[(at + fieldSeparator.Length)..].Trim();
-                if (title.Length > 512 || !PublicHttps(url, out var uri)) continue;
-                episodes.Add(new(title.Length == 0 ? $"第 {j + 1} 集" : title, uri.AbsoluteUri));
-            }
-            if (episodes.Count == 0) continue;
-            var name = i < names.Length ? names[i].Trim() : "";
-            lines.Add(new(name.Length is 0 or > 128 ? $"线路 {i + 1}" : name, episodes));
-        }
-        return lines;
+        var response = await FetchAsync(false, key, ct).ConfigureAwait(false);
+        return ParseEpisodes(response, key, ct);
     }
 
-    private static string Required(JsonElement node, string property, int maxLength = 256)
+    public List<MatchResult> ParseSearch(string response) => ParseSearch(response, default);
+    public List<SourceLine> ParseEpisodes(string response, string key) => ParseEpisodes(response, key, default);
+
+    private List<MatchResult> ParseSearch(string response, CancellationToken ct) => Parse(response, ct, () =>
     {
-        var value = node.GetProperty(property).GetString();
-        if (string.IsNullOrWhiteSpace(value) || value.Length > maxLength || value.Any(char.IsControl))
-            throw new InvalidDataException($"无效的规则字段 {property}。");
-        return value;
-    }
+        var rows = apiSearch ? JsonSearch(response, ct) : HtmlSearch(response, ct);
+        return rows.Where(hit => hit.Title.Length > 0 && hit.Key.Length is > 0 and <= 8192 && !hit.Key.Any(char.IsControl))
+            .DistinctBy(hit => hit.Key, StringComparer.Ordinal).Take(MaxResults).ToList();
+    });
 
-    private static string PathOf(JsonElement node, string property, bool list = false)
+    private List<SourceLine> ParseEpisodes(string response, string key, CancellationToken ct) => Parse(response, ct, () =>
     {
-        var path = Required(node, property);
-        if (list && path.EndsWith("[*]", StringComparison.Ordinal)) path = path[..^3];
-        if (!Regex.IsMatch(path, @"\A\$(?:\.[a-zA-Z0-9_$-]+|\[[0-9]{1,6}\])*\z", RegexOptions.NonBacktracking))
-            throw new InvalidDataException($"暂不支持 {property} 中的 JSONPath 表达式。");
-        return path;
-    }
+        if (key.Length > 8192) throw new InvalidDataException("来源标识过长。");
+        var roads = apiChapter ? JsonRoads(response, key, ct) : HtmlRoads(response, ct);
+        return roads.Where(r => r.Episodes.Count > 0).Take(MaxRoads).ToList();
+    });
 
-    // Only member access and numeric indices. A final [*] is handled by SearchAsync.
-    private static JsonElement ReadPath(JsonElement value, string path)
-    {
-        var remaining = path.AsSpan(1);
-        while (!remaining.IsEmpty)
-        {
-            if (remaining[0] == '.')
-            {
-                remaining = remaining[1..];
-                var end = remaining.IndexOfAny('.', '[');
-                if (end < 0) end = remaining.Length;
-                if (value.ValueKind != JsonValueKind.Object || !value.TryGetProperty(remaining[..end], out value))
-                    return default;
-                remaining = remaining[end..];
-            }
-            else
-            {
-                var end = remaining.IndexOf(']');
-                var index = int.Parse(remaining[1..end], System.Globalization.CultureInfo.InvariantCulture);
-                if (value.ValueKind != JsonValueKind.Array || value.GetArrayLength() <= index) return default;
-                value = value[index];
-                remaining = remaining[(end + 1)..];
-            }
-        }
-        return value;
-    }
-
-    private static string Scalar(JsonElement node, string path)
-    {
-        var value = ReadPath(node, path);
-        try
-        {
-            return value.ValueKind is JsonValueKind.String or JsonValueKind.Number ? value.ToString().Trim() : "";
-        }
-        catch (InvalidOperationException e)
-        {
-            throw new InvalidDataException("来源返回了无效的 JSON 字符串。", e);
-        }
-    }
-
-    private sealed record Request(Uri Endpoint, string Token, Dictionary<string, string> Query, Uri? Referer);
-
-    private static Request ReadRequest(JsonElement config, string token)
-    {
-        var request = config.GetProperty("request");
-        if (Required(request, "method") != "GET" || !PublicHttps(Required(request, "url", 2048), out var url))
-            throw new InvalidDataException("规则必须使用公网 HTTPS 的 GET 请求。");
-        Dictionary<string, string> query = [];
-        foreach (var item in request.GetProperty("query").EnumerateObject())
-            query[item.Name] = item.Value.GetString() ?? "";
-        if (query.Count > 32 || query.Values.Sum(value => value.AsSpan().Count(token)) != 1)
-            throw new InvalidDataException($"请求的 query 参数必须包含一个 {token}，最多 32 项。");
-
-        Uri? referer = null;
-        if (request.TryGetProperty("headers", out var headers))
-        {
-            foreach (var header in headers.EnumerateObject())
-            {
-                if (header.Name.Equals("Accept", StringComparison.OrdinalIgnoreCase)) continue;
-                if (!header.Name.Equals("Referer", StringComparison.OrdinalIgnoreCase) ||
-                    !PublicHttps(header.Value.GetString() ?? "", out referer))
-                    throw new InvalidDataException("仅支持 Accept 和公网 HTTPS Referer 请求头。");
-            }
-        }
-        return new(url, token, query, referer);
-    }
-
-    private async Task<JsonDocument> FetchAsync(Request request, string input, CancellationToken ct)
+    private static T Parse<T>(string response, CancellationToken ct, Func<T> parse)
     {
         ct.ThrowIfCancellationRequested();
-        if (string.IsNullOrWhiteSpace(input) || input.Length > 2048)
-            throw new ArgumentException("搜索词或来源标识为空或过长。", nameof(input));
-
-        var parts = request.Query.Select(pair =>
-            Uri.EscapeDataString(pair.Key) + "=" + Uri.EscapeDataString(pair.Value.Replace(request.Token, input)));
-        var endpoint = request.Endpoint.AbsoluteUri + (request.Endpoint.Query.Length == 0 ? "?" : "&") + string.Join("&", parts);
-        if (endpoint.Length > 16384) throw new InvalidDataException("请求地址过长。");
-        using var message = new HttpRequestMessage(HttpMethod.Get, endpoint);
-        message.Headers.Referrer = request.Referer;
-        message.Headers.Accept.ParseAdd("application/json");
-        try
-        {
-            using var response = await http.SendAsync(message, ct).ConfigureAwait(false);
-            response.EnsureSuccessStatusCode();
-            return JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false));
-        }
-        catch (OperationCanceledException e) when (!ct.IsCancellationRequested)
-        {
-            throw new TimeoutException("规则请求超时，请稍后重试。", e);
-        }
-        catch (JsonException e)
-        {
-            throw new InvalidDataException("来源返回了无效的 JSON。", e);
-        }
+        if (string.IsNullOrWhiteSpace(response) || Encoding.UTF8.GetByteCount(response) > MaxResponse)
+            throw new InvalidDataException("来源响应为空或超过 2 MiB。");
+        try { return parse(); }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException or ArgumentException or XPathException)
+        { throw new InvalidDataException("无法解析来源响应，请核对规则和示例格式。", ex); }
     }
 
-    private static readonly HttpClient SharedClient = new(new SocketsHttpHandler
+    private static string Short(string value, int size = 300) =>
+        value.Length <= size ? value : value[..(char.IsHighSurrogate(value[size - 1]) ? size - 1 : size)];
+
+    private static SourceEpisode Episode(string title, string url, int index) =>
+        new(title.Length == 0 ? $"第 {index + 1} 集" : Short(title, 240), url, title.Length == 0);
+
+    private static readonly HttpClient SharedClient = CreatePublicClient();
+
+    public static HttpClient CreatePublicClient() => new(new PublicTransport(new SocketsHttpHandler
     {
         AllowAutoRedirect = false,
         UseCookies = false,
@@ -236,12 +236,37 @@ public sealed class RuleClient
         PooledConnectionLifetime = TimeSpan.FromMinutes(5),
         AutomaticDecompression = DecompressionMethods.All,
         ConnectCallback = ConnectPublicAsync
-    }) { Timeout = TimeSpan.FromSeconds(15), MaxResponseContentBufferSize = 2 * 1024 * 1024 };
+    }))
+    { Timeout = TimeSpan.FromSeconds(15), MaxResponseContentBufferSize = MaxResponse };
+
+    private sealed class PublicTransport(HttpMessageHandler handler) : DelegatingHandler(handler)
+    {
+        private static void Validate(HttpRequestMessage request)
+        {
+            if (!PublicHttps(request.RequestUri?.AbsoluteUri ?? "", out var uri) ||
+                uri.IdnHost.TrimEnd('.').EndsWith(".invalid", StringComparison.OrdinalIgnoreCase))
+                throw new HttpRequestException("仅允许公网 HTTPS 请求。");
+        }
+
+        protected override HttpResponseMessage Send(HttpRequestMessage request, CancellationToken ct)
+        {
+            Validate(request);
+            return base.Send(request, ct);
+        }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Validate(request);
+            return base.SendAsync(request, ct);
+        }
+    }
 
     // Resolve once and connect to the checked address, never to a second DNS lookup.
     private static async ValueTask<Stream> ConnectPublicAsync(SocketsHttpConnectionContext context, CancellationToken ct)
     {
         var endpoint = context.DnsEndPoint;
+        if (endpoint.Port != 443 || endpoint.Host.TrimEnd('.').EndsWith(".invalid", StringComparison.OrdinalIgnoreCase))
+            throw new HttpRequestException("规则只允许公网 HTTPS 地址。");
         var addresses = await Dns.GetHostAddressesAsync(endpoint.Host, ct).ConfigureAwait(false);
         if (addresses.Length == 0 || addresses.Any(address => !PublicAddress(address)))
             throw new HttpRequestException("规则地址未解析到有效的公网地址。");
@@ -258,15 +283,16 @@ public sealed class RuleClient
         }
     }
 
-    private static bool PublicHttps(string value, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Uri? uri)
+    /// <summary>Checks an address before DNS. CreatePublicClient also checks every resolved IP at connect time.</summary>
+    public static bool PublicHttps(string value, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Uri? uri)
     {
         uri = null;
-        if (value.Length > 16384 || !Uri.TryCreate(value, UriKind.Absolute, out uri) ||
+        if (string.IsNullOrWhiteSpace(value) || value.Length > 16384 || !Uri.TryCreate(value, UriKind.Absolute, out uri) ||
             uri.Scheme != Uri.UriSchemeHttps || !uri.IsDefaultPort || uri.UserInfo.Length != 0 ||
             uri.Fragment.Length != 0 || uri.IsLoopback || value.Contains('\\') || value.Any(char.IsControl))
             return false;
         string host;
-        try { host = uri.IdnHost.TrimEnd('.'); }
+        try { host = uri.IdnHost.TrimEnd('.').ToLowerInvariant(); }
         catch (UriFormatException) { return false; }
         if (IPAddress.TryParse(host, out var ip)) return PublicAddress(ip);
         return uri.HostNameType == UriHostNameType.Dns && host.Contains('.') &&
@@ -283,7 +309,7 @@ public sealed class RuleClient
 
     private static readonly IPNetwork GlobalV6 = IPNetwork.Parse("2000::/3");
 
-    private static bool PublicAddress(IPAddress address)
+    public static bool PublicAddress(IPAddress address)
     {
         if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
         if (address.AddressFamily == AddressFamily.InterNetworkV6 && !GlobalV6.Contains(address)) return false;

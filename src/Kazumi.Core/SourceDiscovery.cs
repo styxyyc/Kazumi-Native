@@ -1,0 +1,90 @@
+using System.Runtime.CompilerServices;
+
+namespace Kazumi.Core;
+
+public sealed record RuleSearchResult(RuleClient Client, List<MatchResult> Hits, string? Error = null);
+
+public static class SourceDiscovery
+{
+    public static IEnumerable<RuleClient> Enabled(Library library, bool auto = false)
+    {
+        var installed = library.Rules.Items.Where(r => r.Enabled).DistinctBy(r => r.Name, StringComparer.OrdinalIgnoreCase);
+        if (auto) installed = installed.OrderByDescending(r => r.Name == library.LastGoodRule);
+        foreach (var item in installed)
+        {
+            RuleClient client;
+            try { client = new RuleClient(item.Json); }
+            catch (InvalidDataException) { continue; }
+            if (client.Name == item.Name && client.CanExecute) yield return client;
+        }
+    }
+
+    public static bool Recoverable(Exception ex) => ex is HttpRequestException or TimeoutException or InvalidDataException
+        or OperationCanceledException or IOException or ArgumentException or System.Text.Json.JsonException;
+
+    public static async Task<RuleSearchResult> SearchAsync(RuleClient client, string keyword, CancellationToken ct)
+    {
+        try
+        {
+            var hits = await client.SearchAsync(keyword, ct).ConfigureAwait(false);
+            return new(client, hits);
+        }
+        catch (Exception e) when (Recoverable(e) && !ct.IsCancellationRequested)
+        { return new(client, [], "请求失败，请检查来源或稍后重试。"); }
+    }
+
+    public static async IAsyncEnumerable<List<ResolvedLine>> MatchAsync(Show show, int episode,
+        IEnumerable<RuleClient> clients, Action<RuleHit>? collect = null,
+        [EnumeratorCancellation] CancellationToken ct = default)
+    {
+        if (show.Id <= 0 || string.IsNullOrWhiteSpace(show.Title) || episode is < 1 or > 99999) yield break;
+        using var scope = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        try
+        {
+            foreach (var group in clients.DistinctBy(x => x.Name).Chunk(3))
+            {
+                var pending = group.Select((client, index) => TryMatch(client, index * 300, scope.Token)).ToList();
+                while (pending.Count > 0)
+                {
+                    var completed = await Task.WhenAny(pending).ConfigureAwait(false);
+                    pending.Remove(completed);
+                    var (hits, lines) = await completed.ConfigureAwait(false);
+                    ct.ThrowIfCancellationRequested();
+                    if (collect != null) foreach (var hit in hits) collect(hit);
+                    if (lines.Count > 0) yield return lines;
+                }
+            }
+        }
+        finally { await scope.CancelAsync().ConfigureAwait(false); }
+
+        async Task<(List<RuleHit>, List<ResolvedLine>)> TryMatch(RuleClient client, int delay, CancellationToken token)
+        {
+            List<RuleHit> hits = [];
+            try
+            {
+                if (delay > 0) await Task.Delay(delay, token).ConfigureAwait(false);
+                using var search = CancellationTokenSource.CreateLinkedTokenSource(token);
+                search.CancelAfter(TimeSpan.FromSeconds(6));
+                var results = await client.SearchAsync(show.Title, search.Token).ConfigureAwait(false);
+                search.Token.ThrowIfCancellationRequested();
+                hits.AddRange(results.Take(8).Select(m => new RuleHit(client, m)));
+                var match = SourceLineup.UniqueMatch(show, results);
+                if (match == null || !client.IsTrustedMatch(match.Key)) return (hits, []);
+                using var details = CancellationTokenSource.CreateLinkedTokenSource(token);
+                details.CancelAfter(TimeSpan.FromSeconds(6));
+                var response = await client.EpisodesAsync(match.Key, details.Token).ConfigureAwait(false);
+                details.Token.ThrowIfCancellationRequested();
+                var unique = response.GroupBy(l => l.Title).Where(g => g.Count() == 1);
+                var resolved = new List<ResolvedLine>();
+                foreach (var g in unique)
+                {
+                    var line = new SourceLineup(g.Single());
+                    if (line.Find(episode) is { } anchor)
+                        resolved.Add(new(new(client, match), line, line.Select(anchor, episode, false)));
+                }
+                return (hits, resolved);
+            }
+            catch (Exception e) when (Recoverable(e)) { return (hits, []); }
+        }
+    }
+}

@@ -20,7 +20,7 @@ public sealed class ArtworkCache(string cacheRoot)
     };
 
     static ArtworkCache() =>
-        Client.DefaultRequestHeaders.UserAgent.ParseAdd("styxyyc-Kazumi-Windows/0.1 (https://github.com/styxyyc/Kazumi-Native)");
+        Client.DefaultRequestHeaders.UserAgent.ParseAdd(BuildInfo.UserAgent);
 
     private readonly record struct Key(string Url, int Width);
     private sealed record Entry(Key Key, BitmapSource Image, long Bytes);
