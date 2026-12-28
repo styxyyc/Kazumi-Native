@@ -20,9 +20,10 @@ public partial class MainWindow
             AutomationProperties.SetName(host, "代理主机");
             AutomationProperties.SetName(port, "代理端口");
             var choices = new WrapPanel();
-            var status = Para(old == null ? "正在使用默认连接" : "下次公开请求会使用已保存的代理", 13);
+            var status = Para(old == null ? Settings.DirectPublicHttp ? "公开资料仅直连" : "正在使用默认连接" : "下次公开请求会使用已保存的代理", 13);
             var test = Pill("测试连接", null, null);
             var save = Pill("保存代理", null, null, true);
+            var direct = Pill("仅直连", null, null);
             var reset = Pill("恢复默认连接", null, null);
             CancellationTokenSource? probe = null;
             void Draw()
@@ -42,9 +43,10 @@ public partial class MainWindow
             Grid.SetColumn(host, 1);
             hostRow.Children.Add(host);
             var buttons = new WrapPanel();
-            foreach (var action in new[] { test, save, reset }) buttons.Children.Add(action.Gap(r: 8, b: 6));
+            foreach (var action in new[] { test, save, direct, reset }) buttons.Children.Add(action.Gap(r: 8, b: 6));
             Group("公开资料代理", choices.Gap(13, 12, 13, 8), hostRow,
                 Setting("端口", port), buttons.Gap(13, 12, 6, 5), status.Gap(13, 10, 13, 10));
+            Note("仅直连让资料和海报不使用系统 HTTP 代理，仍可访问已允许的镜像。只访问原站时，请同时关闭自动切换并将图片设为原站。系统 VPN 不受影响。");
             Note("支持免认证代理。测试会请求 Bangumi 公开时间表，保存后用于目录、海报和规则查询。代理可见目标主机或地址，连接失败时不自动改走直连。");
             Note("账号、WebDAV、视频播放、网页解析、下载、字幕、弹幕和检查更新维持各自的网络设置。");
             Group("公开资料",
@@ -54,7 +56,7 @@ public partial class MainWindow
                     Settings.ApplyNetwork();
                     if (Settings.Online) main.FetchHome();
                 }));
-            Note("默认连接不畅时，可改用 api.kazumi.fyi 读取公开条目、日历和热门榜，从 jsDelivr 或 GitHub 获取规则与片名索引。备用搜索在本机匹配，镜像不接收搜索词、账号或播放链接。已保存代理时不切换这些线路。");
+            Note("默认连接不畅时，可改用 api.kazumi.fyi 读取公开条目、日历和热门榜，从 GitHub、jsDelivr 或 GitCode 获取默认仓库规则。片名索引通过 jsDelivr 或 GitHub 获取。备用搜索在本机匹配，镜像不接收搜索词、账号或播放链接。已保存代理时不切换这些线路。");
             Group("公开图片",
                 Setting("图片加速", Stepper(Enum.GetValues<ImageRoute>(), Settings.Images,
                     v => v switch { ImageRoute.Automatic => "自动", ImageRoute.RelayFirst => "优先加速", _ => "原站" },
@@ -72,7 +74,7 @@ public partial class MainWindow
                 if (probe != null) { probe.Cancel(); return; }
                 using var stop = new CancellationTokenSource();
                 probe = stop;
-                host.IsEnabled = port.IsEnabled = reset.IsEnabled = save.IsEnabled = choices.IsEnabled = false;
+                host.IsEnabled = port.IsEnabled = direct.IsEnabled = reset.IsEnabled = save.IsEnabled = choices.IsEnabled = false;
                 test.Content = Text("取消测试", 14, Pale, true);
                 status.Text = "正在请求公开时间表…";
                 try
@@ -86,7 +88,7 @@ public partial class MainWindow
                 { status.Text = stop.IsCancellationRequested ? "已取消" : "连接未成功，请检查协议、地址和端口。"; }
                 finally
                 {
-                    host.IsEnabled = port.IsEnabled = save.IsEnabled = choices.IsEnabled = reset.IsEnabled = true;
+                    host.IsEnabled = port.IsEnabled = save.IsEnabled = choices.IsEnabled = direct.IsEnabled = reset.IsEnabled = true;
                     test.Content = Text("测试连接", 14, Pale, true);
                     probe = null;
                 }
@@ -97,21 +99,25 @@ public partial class MainWindow
                 catch (Exception ex) when (ex is InvalidDataException or ArgumentException or FormatException)
                 { status.Text = ex is InvalidDataException ? ex.Message : "请检查代理地址。"; }
             };
+            direct.Click += (_, _) => Apply(null, true);
             reset.Click += (_, _) => Apply(null);
-            void Apply(CatalogProxy? proxy)
+            void Apply(CatalogProxy? proxy, bool onlyDirect = false)
             {
                 var last = Settings.PublicProxy;
+                bool wasDirect = Settings.DirectPublicHttp;
+                Settings.DirectPublicHttp = onlyDirect;
                 Settings.PublicProxy = proxy;
                 try { main.storage.Save(Settings); }
                 catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
                 {
                     Settings.PublicProxy = last;
+                    Settings.DirectPublicHttp = wasDirect;
                     status.Text = "无法保存更改，请检查磁盘空间和目录权限。";
                     return;
                 }
                 Settings.ApplyNetwork();
                 if (proxy == null) { host.Clear(); port.Text = "7890"; }
-                status.Text = proxy != null ? "已保存 · " + proxy.Label : "已恢复默认连接";
+                status.Text = proxy != null ? "已保存 · " + proxy.Label : onlyDirect ? "公开资料仅直连" : "已恢复默认连接";
                 if (Settings.Online) main.FetchHome();
             }
         }

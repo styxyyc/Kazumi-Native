@@ -124,6 +124,9 @@ public partial class MainWindow : Window
             if (activePlayer != null || (writeFailed && !CanLeavePlayer(this)))
             { e.Cancel = true; shuttingDown = false; }
         };
+        static void ResetRoutes(object? sender, EventArgs args) => CatalogNetwork.ResetRoutePreferences();
+        System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += ResetRoutes;
+        Closed += (_, _) => System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged -= ResetRoutes;
         Closed += (_, _) => { StopOfflineQueue(); StopReminders(); SystemEvents.UserPreferenceChanged -= ThemeChanged; rotation.Stop(); updateWork?.Cancel(); network.Cancel(); sheetWork.Cancel(); searchWork.Cancel(); reflow.Stop(); toastTimer.Stop(); };
         MouseDown += (_, e) => { if (e.ChangedButton == MouseButton.XButton1) Back(); };
     }

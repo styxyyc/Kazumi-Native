@@ -10,11 +10,12 @@ namespace Kazumi.Core;
 /// <summary>Public Bangumi metadata only. No file names or playback state are sent.</summary>
 public sealed partial class Catalog(string cacheRoot)
 {
-    private static readonly HttpClient Client = new(new SocketsHttpHandler
+    private static readonly HttpClient Client = CreateCatalogClient(true), DirectClient = CreateCatalogClient(false);
+    private static HttpClient CreateCatalogClient(bool useProxy) => new(new SocketsHttpHandler
     {
         AutomaticDecompression = DecompressionMethods.All, AllowAutoRedirect = false,
         PooledConnectionLifetime = TimeSpan.FromMinutes(10),
-        UseCookies = false
+        UseCookies = false, UseProxy = useProxy
     })
     {
         BaseAddress = new Uri("https://api.bgm.tv/"),
@@ -22,8 +23,11 @@ public sealed partial class Catalog(string cacheRoot)
         MaxResponseContentBufferSize = 8 * 1024 * 1024
     };
 
-    static Catalog() =>
+    static Catalog()
+    {
         Client.DefaultRequestHeaders.UserAgent.ParseAdd(BuildInfo.UserAgent);
+        DirectClient.DefaultRequestHeaders.UserAgent.ParseAdd(BuildInfo.UserAgent);
+    }
 
     private readonly AsyncLocal<int> forceDepth = new();
     private readonly ConcurrentDictionary<string, byte> staleKeys = new();

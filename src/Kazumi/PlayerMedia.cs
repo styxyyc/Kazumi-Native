@@ -169,7 +169,7 @@ public partial class PlayerWindow
     private void ResetWait()
     {
         waitBegan = Now;
-        waitDeadline = Now + (chosen?.Source.CanProbe == true ? 9500 : 25000);
+        waitDeadline = Now + (chosen?.Source.CanProbe == true ? CandidateRun.FirstFrameMs : 25000);
         WaitDetail.Visibility = Visibility.Collapsed;
         extendUntil = 0;
         bufferingStatus = false;

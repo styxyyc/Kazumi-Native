@@ -7,8 +7,37 @@ internal static class NetworkTests
 {
     static void Check(bool value) { if (!value) throw new Exception("Public request or cache assertion failed"); }
 
+    private static async Task PublicRaces()
+    {
+        var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var winner = await PublicRead.FirstValidAsync(2, 20, 2000, async (i, token) =>
+        {
+            if (i == 1) return "image";
+            try { await Task.Delay(Timeout.Infinite, token); }
+            finally { stopped.TrySetResult(); }
+            throw new Exception("Unexpected completion");
+        }, default);
+        Check(winner == (1, "image"));
+        await stopped.Task.WaitAsync(TimeSpan.FromSeconds(1));
+        int calls = 0;
+        var first = await PublicRead.FirstValidAsync(2, 100, 1000, (i, _) => Task.FromResult(++calls), default);
+        Check(first == (0, 1) && calls == 1);
+        var third = await PublicRead.FirstValidAsync(3, 10, 600, async (i, token) =>
+        {
+            if (i != 2) await Task.Delay(Timeout.Infinite, token);
+            return i;
+        }, default);
+        Check(third.Index == 2);
+        using var cancel = new CancellationTokenSource();
+        cancel.Cancel();
+        try { await PublicRead.FirstValidAsync(2, 10, 100, (i, _) => Task.FromResult(++calls), cancel.Token); }
+        catch (OperationCanceledException) { Check(calls == 1); return; }
+        throw new Exception("取消后仍然发送请求");
+    }
+
     internal static async Task Run()
     {
+        await PublicRaces();
         foreach (var text in new[] { "https://host", "name@host", "host:8080", @"host\path", "", "127.1", "x#x", "name?x=5", "0.0.0.0" })
         {
             try { new CatalogProxy(ProxyKind.Http, text, 1080).Endpoint(); throw new Exception("proxy input accepted"); }
@@ -55,6 +84,15 @@ internal static class NetworkTests
             CatalogNetwork.ArtCandidates(cover, ImageRoute.Automatic)[0] == cover);
         new Library { Images = ImageRoute.Direct, PublicProxy = new(ProxyKind.Http,"localhost",3128) }.ApplyNetwork();
         Check(!CatalogNetwork.Automatic && CatalogNetwork.Images == ImageRoute.Direct);
+        CatalogNetwork.Configure(null,ImageRoute.Automatic);
+        new Library { DirectPublicHttp = true }.ApplyNetwork();
+        Check(CatalogNetwork.DirectPublicHttp && CatalogNetwork.Automatic);
+        CatalogNetwork.RuleRoutes.Remember(2);
+        CatalogNetwork.ArtworkSucceeded(true);
+        CatalogNetwork.ResetRoutePreferences();
+        Check(CatalogNetwork.RuleRoutes.Preferred == 0 && CatalogNetwork.ArtCandidates(cover, ImageRoute.Automatic)[0] == cover);
+        new Library { DirectPublicHttp = true, PublicProxy = new(ProxyKind.Http,"localhost",3128) }.ApplyNetwork();
+        Check(!CatalogNetwork.DirectPublicHttp && !CatalogNetwork.Automatic);
         CatalogNetwork.Configure(null,ImageRoute.Automatic);
         PublicEndpoints();
 

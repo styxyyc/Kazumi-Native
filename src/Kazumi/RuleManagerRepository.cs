@@ -11,7 +11,7 @@ public partial class MainWindow
     {
         ShowSheet("规则仓库");
         var field = Field("提供 index.json 的 HTTPS 目录",Book.Repository);
-        Dialog.Children.Add(Para("默认使用 KazumiRules。可填写自定义仓库目录或 index.json 链接。仅使用可信仓库。").Gap(b:14));
+        Dialog.Children.Add(Para("默认仓库支持 GitHub、jsDelivr 和 GitCode 自动切换。自定义地址只访问指定仓库。请选择可信来源。").Gap(b:14));
         Dialog.Children.Add(BookBar(BookButton("读取索引",() => BookTry(() =>
         {
             var source = new RuleBookRepository(field.Text);
@@ -29,8 +29,19 @@ public partial class MainWindow
         Dialog.Children.Add(BookBar(BookButton("取消",back), BookButton("仓库地址",Configure)));
         try
         {
-            var (rows,skipped) = await source.IndexAsync(token);
-            if (!token.IsCancellationRequested) BrowseRules(source,rows,skipped,back);
+            var index = await source.BrowseAsync(dataRoot, token);
+            if (token.IsCancellationRequested) return;
+            if (index.SavedUtc is { } saved)
+            {
+                ShowSheet("规则仓库");
+                Dialog.Children.Add(Para($"暂时无法连接。以下为 {saved.ToLocalTime():yyyy-MM-dd HH:mm} 保存的索引，仅供查看。"));
+                Dialog.Children.Add(BookBar(BookButton("重试", () => ReadRuleIndex(source, back), true),
+                    BookButton("直连规则", () => QuickRules(back)), BookButton("修改地址", Configure), BookButton("返回", back)));
+                foreach (var row in index.Items.Take(150))
+                    Dialog.Children.Add(Para($"{row.Name}   ·   v{row.Version}", 14).Gap(b:6));
+                return;
+            }
+            BrowseRules(source,index.Items,index.Skipped,back,index.Host);
         }
         catch (Exception e)
         {
@@ -42,11 +53,11 @@ public partial class MainWindow
         }
     }
 
-    private void BrowseRules(RuleBookRepository source,List<RuleVersion> rows,int skipped,Action back,string query = "",int filter = 0,double offset = 0)
+    private void BrowseRules(RuleBookRepository source,List<RuleVersion> rows,int skipped,Action back,string host,string query = "",int filter = 0,double offset = 0)
     {
         ShowSheet("规则仓库");
         var search = Field("按名称搜索",query);
-        void Reload() => BrowseRules(source,rows,skipped,back,search.Text,filter,SheetScroll.VerticalOffset);
+        void Reload() => BrowseRules(source,rows,skipped,back,host,search.Text,filter,SheetScroll.VerticalOffset);
         var loaded = Book.Items.ToDictionary(i => i.Name,i => RuleDraft.TryRead(i.Json),StringComparer.OrdinalIgnoreCase);
         var add = rows.Where(r => !loaded.ContainsKey(r.Name)).ToList();
         var update = rows.Where(r => loaded.TryGetValue(r.Name,out var rule) && rule != null && r.IsNewerThan(rule.Version)).ToList();
@@ -55,7 +66,7 @@ public partial class MainWindow
         Dialog.Children.Add(top);
         if (add.Count > 0) top.Children.Add(BookButton($"安装全部 · {add.Count}",() => Start(add),true));
         if (update.Count > 0) top.Children.Add(BookButton($"更新全部 · {update.Count}",() => Start(update),true));
-        Dialog.Children.Add(Para($"{source.Root.IdnHost}   ·   可用 {rows.Count} 条" +
+        Dialog.Children.Add(Para($"索引来源 {host}   ·   可用 {rows.Count} 条" +
             (skipped == 0 ? "" : $"，跳过 {skipped} 条无效或冲突记录"),13).Gap(b:10));
         var list = new StackPanel();
         var statusTabs = BookBar();
@@ -101,13 +112,13 @@ public partial class MainWindow
         }
 
         void Start(List<RuleVersion> entries) => BookConfirm("确认仓库",
-            $"将从 {source.Root.AbsoluteUri} 获取 {entries.Count} 条规则。新规则默认停用，更改域名、解析模式或仓库后需重新启用。取消时保留已保存的规则。",
+            $"将从 {(source.Root.AbsoluteUri == RuleBookRepository.Default && CatalogNetwork.Automatic ? "默认仓库或其镜像" : source.Root.AbsoluteUri)} 获取 {entries.Count} 条规则。新规则默认停用，更改域名、解析模式或仓库后需重新启用。取消时保留已保存的规则。",
             () => InstallRules(source,entries,Reload,back),Reload);
 
         async void Preview(RuleVersion row)
         {
             double before = SheetScroll.VerticalOffset;
-            void RestoreList() => BrowseRules(source,rows,skipped,back,search.Text,filter,before);
+            void RestoreList() => BrowseRules(source,rows,skipped,back,host,search.Text,filter,before);
             var token = ShowSheet("核对 " + row.Name);
             Dialog.Children.Add(BookButton("取消",RestoreList));
             try

@@ -261,7 +261,7 @@ public partial class PlayerWindow : Window
             // alone cannot bound a blocked address, a slow DNS answer or VLC startup.
             if (run is { Remaining: <= 0 })
             {
-                EndSearch("等待播放超时，请切换来源或重试。");
+                EndSearch(player == null ? "选源超时，请切换来源或重试。" : "等待首帧超时，请切换来源或重试。");
                 return;
             }
             ShowWait();
@@ -405,7 +405,9 @@ public partial class PlayerWindow : Window
             pauseAfterSwitch = player?.State == VLCState.Paused || pausedIntent;
         }
         stopped = true;
-        message ??= chosen?.Source.Online == true ? "无法播放，请检查网络或更换来源。" : "无法解码视频，请检查文件是否完整。";
+        message ??= chosen?.Source.Online == true
+            ? hadPlayback ? "播放中断，请检查网络或切换来源。" : "媒体未能出画，请切换来源或重试。"
+            : "无法解码视频，请检查文件是否完整。";
         bool retryAutomatic = hadPlayback && !triedAgain && ForegroundTrials && sources.AllowProbe(chosen?.Source);
         if (retryAutomatic)
         {

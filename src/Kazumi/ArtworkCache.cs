@@ -9,9 +9,10 @@ public sealed class ArtworkCache(string cacheRoot)
 {
     private const int MiB = 1024 * 1024;
     private const int MaxFile = 12 * MiB, MaxMemory = 96 * MiB, MaxDisk = 192 * MiB;
-    private static readonly HttpClient Client = new(new SocketsHttpHandler
+    private static readonly HttpClient Client = CreateClient(true), DirectClient = CreateClient(false);
+    private static HttpClient CreateClient(bool useProxy) => new(new SocketsHttpHandler
     {
-        UseCookies = false,
+        UseCookies = false, UseProxy = useProxy,
         PooledConnectionLifetime = TimeSpan.FromMinutes(10)
     })
     {
@@ -19,15 +20,19 @@ public sealed class ArtworkCache(string cacheRoot)
         MaxResponseContentBufferSize = MaxFile
     };
 
-    static ArtworkCache() =>
+    static ArtworkCache()
+    {
         Client.DefaultRequestHeaders.UserAgent.ParseAdd(BuildInfo.UserAgent);
+        DirectClient.DefaultRequestHeaders.UserAgent.ParseAdd(BuildInfo.UserAgent);
+    }
 
     private readonly record struct Key(string Url, int Width);
     private sealed record Entry(Key Key, BitmapSource Image, long Bytes);
     private readonly Dictionary<Key, LinkedListNode<Entry>> _images = [];
     private readonly LinkedList<Entry> _lru = [];
     private readonly Dictionary<string, (int Width, Task<BitmapSource?> Work)> _pending = [];
-    private readonly SemaphoreSlim _workers = new(5);
+    private readonly SemaphoreSlim _workers = new(3);
+    private static readonly SemaphoreSlim Downloads = new(6);
     private readonly SemaphoreSlim _backdrops = new(1);
     private readonly Lock _disk = new();
     private readonly Lock _memory = new();
@@ -88,15 +93,16 @@ public sealed class ArtworkCache(string cacheRoot)
             string path = CacheFile(key.Url);
             if (ReadFile(path, key, cached: true) is { } cached) return cached;
 
+            using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(backdrop ? 4 : 8));
             // Keep the full-size disk cache authoritative across upgrades. A small
             // tile has its own URL so it can never replace a later, larger artwork.
             if (key.Width <= 400 && CatalogNetwork.CoverThumbnail(uri) is { } thumb)
             {
                 string small = CacheFile(thumb.AbsoluteUri);
                 if (ReadFile(small, key, cached:true) is { } bitmap) return bitmap;
-                if (await DownloadAsync(thumb, key, small, false).ConfigureAwait(false) is { } tile) return tile;
+                if (await DownloadAsync(thumb, key, small, 4000, budget.Token).ConfigureAwait(false) is { } tile) return tile;
             }
-            return await DownloadAsync(uri,key,path,backdrop).ConfigureAwait(false);
+            return await DownloadAsync(uri, key, path, 8000, budget.Token).ConfigureAwait(false);
         }
         catch (Exception)
         {
@@ -110,36 +116,49 @@ public sealed class ArtworkCache(string cacheRoot)
         }
     }
 
-    private async Task<BitmapSource?> DownloadAsync(Uri uri, Key key, string path, bool backdrop)
+    private async Task<BitmapSource?> DownloadAsync(Uri uri, Key key, string path, int limit, CancellationToken ct)
     {
         var mode = CatalogNetwork.Images;
         var choices = CatalogNetwork.ArtCandidates(uri, mode);
-        foreach (var address in choices)
+        try
         {
-            bool first = choices.Length == 2 && address == choices[0];
+            var (winner, result) = await PublicRead.FirstValidAsync(choices.Length, 600, limit, Fetch, ct)
+                .ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            if (mode == ImageRoute.Automatic && winner == 1 && CatalogNetwork.Images == mode)
+                CatalogNetwork.ArtworkSucceeded(choices[winner] != uri);
+            Remember(key, result.Image, result.Bytes.Length);
+            Save(path, result.Bytes);
+            return result.Image;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException or InvalidDataException)
+        {
+            return null;
+        }
+
+        async Task<(BitmapSource Image, byte[] Bytes)> Fetch(int index, CancellationToken token)
+        {
+            await Downloads.WaitAsync(token).ConfigureAwait(false);
             try
             {
-                double seconds = choices.Length == 1 ? (backdrop ? 4 : 15) : address != uri ? 9 : first ? 2.5 : 5;
-                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(seconds));
-                using var request = new HttpRequestMessage(HttpMethod.Get, address);
-                using var response = await CatalogNetwork.SendAsync(Client, request, PublicRequest.Artwork, deadline.Token).ConfigureAwait(false);
+                if (CatalogNetwork.Images != mode) throw new OperationCanceledException(token);
+                using var request = new HttpRequestMessage(HttpMethod.Get, choices[index]);
+                using var response = await CatalogNetwork.SendAsync(CatalogNetwork.DirectPublicHttp ? DirectClient : Client, request, PublicRequest.Artwork, token).ConfigureAwait(false);
                 response.EnsureSuccessStatusCode();
-                if (response.Content.Headers.ContentType?.MediaType is "text/html" or "application/json" or "text/plain") continue;
-                var bytes = await response.Content.ReadAsByteArrayAsync(deadline.Token).ConfigureAwait(false);
+                if (response.Content.Headers.ContentType?.MediaType is "text/html" or "application/json" or "text/plain")
+                    throw new InvalidDataException("未返回图片。");
+                var bytes = await response.Content.ReadAsByteArrayAsync(token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
                 using var source = new MemoryStream(bytes, writable: false);
-                if (Decode(source, key, bytes.Length) is not { } image) continue;
-                if (mode == ImageRoute.Automatic && choices.Length == 2 && !first)
-                    CatalogNetwork.ArtworkSucceeded(address != uri);
-                Save(path, bytes);
-                return image;
+                return (Decode(source, key) ?? throw new InvalidDataException("图片尺寸无效。"), bytes);
             }
-            catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException or NotSupportedException or
-                FormatException or InvalidOperationException or ArgumentException or System.Runtime.InteropServices.COMException)
+            catch (Exception ex) when (ex is NotSupportedException or FormatException or InvalidOperationException
+                or ArgumentException or System.Runtime.InteropServices.COMException)
             {
-                // The first returning valid bitmap wins. Never cache an error page.
+                throw new InvalidDataException("无法解码图片。", ex);
             }
+            finally { Downloads.Release(); }
         }
-        return null;
     }
 
     private BitmapSource? ReadFile(string path, Key key, bool cached)
@@ -148,7 +167,8 @@ public sealed class ArtworkCache(string cacheRoot)
         {
             if (!File.Exists(path)) return null;
             using var file = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            var image = Decode(file, key, 0);
+            var image = Decode(file, key);
+            if (image != null) Remember(key, image, 0);
             if (cached && image is not null)
             {
                 try { File.SetLastWriteTimeUtc(path, DateTime.UtcNow); }
@@ -163,7 +183,7 @@ public sealed class ArtworkCache(string cacheRoot)
         }
     }
 
-    private BitmapSource? Decode(Stream source, Key key, int retained)
+    private static BitmapSource? Decode(Stream source, Key key)
     {
         if (source.Length is <= 0 or > MaxFile) return null;
         var frame = BitmapFrame.Create(source, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
@@ -180,6 +200,11 @@ public sealed class ArtworkCache(string cacheRoot)
             image.DecodePixelWidth = Math.Min(key.Width, w);
         image.EndInit();
         image.Freeze();
+        return image;
+    }
+
+    private void Remember(Key key, BitmapSource image, int retained)
+    {
 
         long weight = retained + (long)image.PixelWidth * image.PixelHeight * Math.Max(4, (image.Format.BitsPerPixel + 7) / 8);
         lock (_memory)
@@ -193,7 +218,6 @@ public sealed class ArtworkCache(string cacheRoot)
                 _lru.RemoveLast();
             }
         }
-        return image;
     }
 
     private void Save(string path, byte[] bytes)

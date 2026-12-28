@@ -217,7 +217,7 @@ public partial class MainWindow
             }));
             Note("番剧资料和播出时间表来自 Bangumi，部分横幅来自 AniList。关闭后仍可查看本地视频和观看记录。");
             Group("连接与存储",
-                Link("代理与图片加速", Settings.PublicProxy?.Label ?? "默认连接", () => SelectPage(PreferencePage.Route)),
+                Link("代理与图片加速", Settings.PublicProxy?.Label ?? (Settings.DirectPublicHttp ? "仅直连" : "默认连接"), () => SelectPage(PreferencePage.Route)),
                 Link("管理缓存", "清理与重置", () => SelectPage(PreferencePage.Storage)));
             Group("剧集图片", Link("TMDB 分集剧照", "连接与设置", main.OpenTmdbSettings));
         }

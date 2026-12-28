@@ -237,6 +237,7 @@ internal partial class SourcePlayback
     {
         var clock = Stopwatch.StartNew();
         int checkedCount = 0, opened = 0, hits = 0, shortClips = 0;
+        var errors = new HashSet<string>();
         long expected = length > 0 ? length : ep.Duration > 0 ? ep.Duration :
             (Directory.FirstOrDefault(row => row.Number == ep.Number)?.Seconds ?? 0) * 1000L;
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -254,8 +255,9 @@ internal partial class SourcePlayback
             if (!switching && Suggestions.Count < 12) Suggestions.Add(hit);
         }, token, selected), Accept, Check, ct)) yield return route;
         if (!switching)
-            FailureHint = shortClips > 0 && shortClips == opened ? "视频时长明显短于本集，已跳过疑似提示短片。" :
-                opened > 0 ? "已取得视频，但没有解出可播放的画面。可换源重试。" :
+            FailureHint = shortClips > 0 && shortClips == opened ? "仅找到疑似提示短片，请切换来源或手动确认。" :
+                opened > 0 ? "已取得播放地址，但未能出画。请检查媒体连接或切换来源。" :
+                errors.Count == 1 ? $"{errors.Single()}，请切换来源或重试。" :
                 checkedCount > 0 ? "已找到本集，未取得可用的视频地址。请换源或重试。" :
                 hits > 0 ? "片名或集号无法唯一确认，请手动选择。" : "未匹配到本集，请换个片名搜索或检查规则。";
 
@@ -266,21 +268,30 @@ internal partial class SourcePlayback
             try
             {
                 if (!source.Online && !File.Exists(source.Address)) return null;
-                var url = await ResolveAddress(source, token);
+                var url = await ResolveAddress(source, token, reason =>
+                {
+                    if (switching || token.IsCancellationRequested) return;
+                    errors.Add(reason);
+                    AddTrial(source, null, reason);
+                });
                 token.ThrowIfCancellationRequested();
                 if (url == null) return null;
                 opened++;
+                status("已取得播放地址，正在检查首帧");
                 var option = Choice(source, url, candidate.Group);
                 var measure = await CheckPicture(option, point, point == 0 && source.Rule != null ? expected : length, token);
                 token.ThrowIfCancellationRequested();
-                if (measure?.IsPlaceholder(expected) == true && source.Rule != null)
+                // Some sites serve a three-second notice before the actual episode.
+                // Without metadata, keep these out of automatic selection only.
+                bool tiny = !switching && expected <= 0 && measure?.MediaDuration is > 0 and < 5000;
+                if (source.Rule != null && (tiny || measure?.IsPlaceholder(expected) == true))
                 {
                     shortClips++;
-                    if (!switching) AddTrial(source, measure, "视频过短");
+                    if (!switching) AddTrial(source, measure, tiny ? "不足 5 秒，请手动确认" : "视频过短");
                     return null;
                 }
                 if (!switching) AddTrial(source, measure, measure == null ? "未能出画" : "已出画");
-                return measure == null ? null : new(option, measure, clock.Elapsed);
+                return measure == null ? null : new(option with { PictureVerified = true }, measure, clock.Elapsed);
             }
             catch (Exception ex) when (SourceDiscovery.Recoverable(ex)) { return null; }
         }

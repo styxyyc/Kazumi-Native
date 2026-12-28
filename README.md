@@ -2,8 +2,8 @@
   <img src="docs/screenshots/icon.png" width="86" alt="Kazumi 暖霞琥珀图标">
   <h1>Kazumi for Windows</h1>
   <p>在 Windows 上整理动画、匹配分集，接着上次的进度看。</p>
-  <p><strong>1.0.5 未签名预发行版 · Windows 10 / 11 x64 · 简体中文</strong></p>
-  <p><a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.5/Kazumi-1.0.5-win-x64.msi"><strong>下载 Windows x64 安装包</strong></a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.5/Kazumi-1.0.5-win-x64.zip">便携 ZIP</a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v1.0.5">校验值与版本说明</a></p>
+  <p><strong>1.0.6 未签名预发行版 · Windows 10 / 11 x64 · 简体中文</strong></p>
+  <p><a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.6/Kazumi-1.0.6-win-x64.msi"><strong>下载 Windows x64 安装包</strong></a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.6/Kazumi-1.0.6-win-x64.zip">便携 ZIP</a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v1.0.6">校验值与版本说明</a></p>
   <p><a href="https://github.com/styxyyc/Kazumi-Native/tree/main">iPhone 和 iPad</a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/tree/macos">Mac</a>　·　<a href="CHANGELOG.md">Windows 版本记录</a></p>
 </div>
 
@@ -14,7 +14,13 @@
 
 [首页与片库](docs/LIBRARY.md) · [播放指南](docs/PLAYER.md) · [画面增强、投屏与一起看](docs/ADVANCED.md) · [下载与同步](docs/SYNC.md) · [软件更新](docs/UPDATES.md) · [来源与隐私](docs/SOURCES.md) · [Windows 11 适配与跨端差异](docs/WINDOWS11.md) · [开发计划](docs/PLAN.md) · [76 项功能对照](docs/STATUS.md) · [验收记录](docs/VERIFICATION.md) · [许可](docs/NOTICE.md)
 
-## 1.0.5 自动选源与网页播放
+## 1.0.6 直连与线路恢复
+
+「设置 → 代理与图片」中的「仅直连」让公开资料和海报停用系统 HTTP 代理。自动模式会在原站响应慢时提前尝试备用线路，封面实际解码后才写入缓存。默认规则仓库新增 GitCode，显示实际索引来源，断网时仍可浏览上次保存的有效索引。
+
+本次使用真实规则获取节目并检查音视频解码。部分站点会返回只有几秒的提示片，自动选源会核对时长并继续试下一路。请查看[在线验证与未通过项目](docs/VERIFICATION.md)、[跨平台网络规范](docs/NETWORK-POLICY.md)和[版本说明](docs/releases/windows-v1.0.6.md)。
+
+## 自动选源与网页播放
 
 点播放后，程序自动匹配本集，优先播放最先出画的一路。点右上角的「切换来源」，就能看到当前线路和已通过试播的备选。检测时原视频继续播放，切换时保留兼容的进度及暂停状态。
 
@@ -74,8 +80,8 @@
 
 | 包类型 | 下载与校验 | 如何使用 |
 | --- | --- | --- |
-| 安装版 | [MSI](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.5/Kazumi-1.0.5-win-x64.msi) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.5/Kazumi-1.0.5-win-x64.msi.sha256) | 双击安装包，在「安装位置」选择可写的新目录或空文件夹，完成后打开 Kazumi。 |
-| 便携版 | [ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.5/Kazumi-1.0.5-win-x64.zip) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.5/Kazumi-1.0.5-win-x64.zip.sha256) | 完整解压到独立可写目录，运行 `Kazumi.exe`。请保留同目录的运行时和资源。 |
+| 安装版 | [MSI](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.6/Kazumi-1.0.6-win-x64.msi) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.6/Kazumi-1.0.6-win-x64.msi.sha256) | 双击安装包，在「安装位置」选择可写的新目录或空文件夹，完成后打开 Kazumi。 |
+| 便携版 | [ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.6/Kazumi-1.0.6-win-x64.zip) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.6/Kazumi-1.0.6-win-x64.zip.sha256) | 完整解压到独立可写目录，运行 `Kazumi.exe`。请保留同目录的运行时和资源。 |
 
 1. 如要从便携版切换至安装版，请先退出 Kazumi 并备份用户数据，再运行 MSI。两者共用本机媒体库。详见[安装、更新与回退](docs/UPDATES.md)。
 2. 从右上角「打开视频」旁的下拉菜单选「播放测试片」试播 40 秒静音短片《暮色湖畔》。也可将视频或单季文件夹拖入窗口，核对顺序和字幕后入库。仅扫描目录第一层。默认引用原视频，也可选[复制到媒体库](docs/screenshots/windows-copy-import.png)。
@@ -117,7 +123,7 @@ Ctrl + Shift + P 打开快速命令，Ctrl + O 选择视频，Ctrl + K / Ctrl + 
 
 OCR 需要 x64 Visual C++ 运行库。TMDB 剧照、弹弹play 在线弹幕需用户自行提供获批凭据。放送提醒在应用运行时工作，当天再次打开可补发。详见[首页、搜索与媒体库](docs/LIBRARY.md)。
 
-默认获取 Bangumi 资料及 AniList 横幅。连接不畅时可向 api.kazumi.fyi 请求公开资料，通过 jsDelivr 或 GitHub 读取默认规则与公开片名索引，或通过 wsrv.nl 读取公开图片。未设应用内代理时，1.0.2 的「原站」图片选项会一次性迁移到「自动」，可在「设置 → 代理与图片」改回。启用规则后，自动匹配可发送公开片名和原名，手动搜索发送确认的关键词。联网资料和自动匹配分别控制。自动选源默认并行静音试播，手动切换时也会检查备选，可能产生额外流量。「设置 → 视频源规则」可关闭自动试播。动态网页需要 WebView2 Runtime，站内验证由用户主动打开。
+默认获取 Bangumi 资料及 AniList 横幅。连接不畅时可向 api.kazumi.fyi 请求公开资料，通过 GitHub、jsDelivr 或 GitCode 获取默认仓库规则，通过 GitHub 或 jsDelivr 获取片名索引，或通过 wsrv.nl 读取公开图片。未设应用内代理时，1.0.2 的「原站」图片选项会一次性迁移到「自动」，可在「设置 → 代理与图片」改回。启用规则后，自动匹配可发送公开片名和原名，手动搜索发送确认的关键词。联网资料和自动匹配分别控制。自动选源默认并行静音试播，手动切换时也会检查备选，可能产生额外流量。「设置 → 视频源规则」可关闭自动试播。动态网页需要 WebView2 Runtime，站内验证由用户主动打开。
 
 ## 源码构建与复核
 

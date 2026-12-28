@@ -16,7 +16,7 @@ internal static class RouteSelectionSmoke
         : SourcePlayback(config, entry, root)
     {
         public int Started, Finished;
-        public bool Block, Empty;
+        public bool Block, Empty, Unavailable;
         public bool MultipleBatches;
         private readonly RuleClient client = new(RuleBookSamples.Template.Replace(".invalid", ".com"));
         internal override async IAsyncEnumerable<List<ResolvedLine>> Matches(int episode, IEnumerable<RuleClient> clients,
@@ -43,6 +43,7 @@ internal static class RouteSelectionSmoke
             Started++;
             try
             {
+                if (Unavailable) throw new HttpRequestException("private-location", null, HttpStatusCode.BadGateway);
                 if (Block || source.Rule?.Line != "fast") await Task.Delay(Timeout.Infinite,ct);
                 await Task.Delay(50,ct);
                 return new(sample);
@@ -71,6 +72,15 @@ internal static class RouteSelectionSmoke
             finally { run.Cancel(); }
             await Until(()=>routes.Started == routes.Finished,"abandoned page");
         }
+        var unavailable = new Routes(config,entry,root,sample) { Unavailable = true };
+        var unreachable = new CandidateRun(unavailable,item,_=>{});
+        try
+        {
+            if (await unreachable.NextAsync() != null || unavailable.Trials.Count != 2 ||
+                unavailable.Trials.Any(t => t.Result != "来源返回 HTTP 502") || unavailable.FailureHint?.Contains("502") != true)
+                throw new Exception("Expected a sanitised per-route HTTP error");
+        }
+        finally { unreachable.Cancel(); }
         var none = new Routes(config,entry,root,sample){ Block=true };
         var pending = new CandidateRun(none,item,_=>{}, timeoutMs:280);
         try { await pending.NextAsync(); throw new Exception("Candidate deadline ignored"); }

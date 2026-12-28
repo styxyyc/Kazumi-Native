@@ -9,9 +9,10 @@ public sealed partial class Catalog
     public const string LocalTitlesKey = "public-titles";
     private readonly SemaphoreSlim titleRead = new(1, 1);
     private const int TitleLimit = 16 * 1024 * 1024;
-    private static readonly HttpClient TitlesClient = new(new SocketsHttpHandler
+    private static readonly HttpClient TitlesClient = NewTitlesClient(true), DirectTitles = NewTitlesClient(false);
+    private static HttpClient NewTitlesClient(bool useProxy) => new(new SocketsHttpHandler
     {
-        AllowAutoRedirect = false, UseCookies = false,
+        AllowAutoRedirect = false, UseCookies = false, UseProxy = useProxy,
         AutomaticDecompression = System.Net.DecompressionMethods.All,
         ConnectTimeout = TimeSpan.FromSeconds(4), PooledConnectionLifetime = TimeSpan.FromMinutes(5)
     }) { MaxResponseContentBufferSize = TitleLimit, Timeout = TimeSpan.FromSeconds(9) };
@@ -83,7 +84,7 @@ public sealed partial class Catalog
                 {
                     using var request = new HttpRequestMessage(HttpMethod.Get, address);
                     request.Headers.UserAgent.ParseAdd(BuildInfo.UserAgent);
-                    using var response = await CatalogNetwork.SendAsync(TitlesClient, request, PublicRequest.Catalog, ct).ConfigureAwait(false);
+                    using var response = await CatalogNetwork.SendAsync(CatalogNetwork.DirectPublicHttp ? DirectTitles : TitlesClient, request, PublicRequest.Catalog, ct).ConfigureAwait(false);
                     response.EnsureSuccessStatusCode();
                     var data = await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
                     var titles = ExtractTitles(data, ct);

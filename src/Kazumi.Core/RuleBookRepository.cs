@@ -13,9 +13,11 @@ public sealed record RuleVersion(string Name, string Version)
 public sealed record RuleDownload(RuleVersion Item, RuleDraft? Draft, string? Error);
 
 /// <summary>Reads index.json and individual sibling JSON files only. Loading the index never installs a rule.</summary>
-public sealed class RuleBookRepository
+public sealed partial class RuleBookRepository
 {
     public const string Default = "https://raw.githubusercontent.com/Predidit/KazumiRules/main/";
+    public const string GitCode = "https://raw.gitcode.com/gh_mirrors/ka/KazumiRules/raw/main/";
+    public const string JsDelivr = "https://cdn.jsdelivr.net/gh/Predidit/KazumiRules@main/";
     private static readonly Lazy<HttpClient> Transport = new(RuleClient.CreatePublicClient);
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private readonly HttpClient client;
@@ -75,45 +77,47 @@ public sealed class RuleBookRepository
 
     public async Task<(List<RuleVersion> Items, int Skipped)> IndexAsync(CancellationToken token)
     {
-        return await ReadAsync("index.json", text =>
+        var index = await LiveIndexAsync(token).ConfigureAwait(false);
+        return (index.Items, index.Skipped);
+    }
+
+    private async Task<RuleDirectory> LiveIndexAsync(CancellationToken token)
+    {
+        return await ReadAsync("index.json", (text, host) =>
         {
             var items = ParseIndex(text, out int skipped);
-            return (items, skipped);
+            if (items.Count == 0 && Root.AbsoluteUri == Default)
+                throw new InvalidDataException("默认仓库没有有效规则，请重试或切换线路。");
+            return new RuleDirectory(items, skipped, host, null);
         }, token).ConfigureAwait(false);
     }
 
-    private async Task<T> ReadAsync<T>(string file, Func<string,T> validate, CancellationToken token)
+    private async Task<T> ReadAsync<T>(string file, Func<string,string,T> validate, CancellationToken token)
     {
         bool fallback = Root.AbsoluteUri == Default && CatalogNetwork.Automatic;
         var routes = CatalogNetwork.RuleRoutes;
-        bool cdnFirst = fallback && routes.AlternateFirst;
-        for (int attempt = 0; ; attempt++)
+        Uri[] roots = fallback ? [Root, new Uri(JsDelivr), new Uri(GitCode)] : [Root];
+        int preferred = fallback ? routes.Preferred : 0;
+        int[] order = fallback ? [preferred, .. Enumerable.Range(0, 3).Where(i => i != preferred)] : [0];
+        var result = await PublicRead.FirstValidAsync(order.Length, 1000, fallback ? 10000 : 15000, Fetch, token)
+            .ConfigureAwait(false);
+        if (fallback && result.Index != 0 && CatalogNetwork.Automatic) routes.Remember(order[result.Index]);
+        return result.Value;
+
+        async Task<T> Fetch(int index, CancellationToken ct)
         {
-            token.ThrowIfCancellationRequested();
-            bool cdn = attempt == 0 ? cdnFirst : !cdnFirst;
-            var root = cdn ? new Uri("https://cdn.jsdelivr.net/gh/Predidit/KazumiRules@main/") : Root;
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-            if (fallback) timeout.CancelAfter(TimeSpan.FromSeconds(attempt == 0 ? 3.5 : 8));
-            try
-            {
-                using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(root, file));
-                request.Headers.UserAgent.ParseAdd(BuildInfo.UserAgent);
-                using var response = ReferenceEquals(client, Transport.Value)
-                    ? await CatalogNetwork.SendAsync(client, request, PublicRequest.Rule, timeout.Token).ConfigureAwait(false)
-                    : await client.SendAsync(request, timeout.Token).ConfigureAwait(false);
-                response.EnsureSuccessStatusCode();
-                var data = await response.Content.ReadAsByteArrayAsync(timeout.Token).ConfigureAwait(false);
-                if (data.Length > RuleDraft.MaxInputBytes) throw new InvalidDataException("仓库文件超过 2 MiB。");
-                var result = validate(Utf8.GetString(data).TrimStart('\uFEFF'));
-                token.ThrowIfCancellationRequested();
-                if (attempt == 1) routes.Recovered(cdn);
-                return result;
-            }
-            catch (Exception e) when (attempt == 0 && fallback && CatalogNetwork.Automatic && !token.IsCancellationRequested &&
-                e is HttpRequestException or IOException or InvalidDataException or DecoderFallbackException or OperationCanceledException)
-            {
-                // The CDN can lag behind GitHub. The same name/version checks apply on both paths.
-            }
+            int route = order[index];
+            if (route != 0 && !CatalogNetwork.Automatic) throw new OperationCanceledException(ct);
+            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(roots[route], file));
+            request.Headers.UserAgent.ParseAdd(BuildInfo.UserAgent);
+            using var response = ReferenceEquals(client, Transport.Value)
+                ? await CatalogNetwork.SendAsync(client, request, PublicRequest.Rule, ct).ConfigureAwait(false)
+                : await client.SendAsync(request, ct).ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+            var data = await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            if (data.Length > RuleDraft.MaxInputBytes) throw new InvalidDataException("仓库文件超过 2 MiB。");
+            try { return validate(Utf8.GetString(data).TrimStart('\uFEFF'), roots[route].IdnHost); }
             catch (DecoderFallbackException e) { throw new InvalidDataException("仓库文件须为 UTF-8 文本。", e); }
         }
     }
@@ -121,7 +125,7 @@ public sealed class RuleBookRepository
     public async Task<RuleDraft> DownloadAsync(RuleVersion expected, CancellationToken token)
     {
         if (!SafeName(expected.Name)) throw new InvalidDataException("索引中的规则名无效。");
-        return await ReadAsync(Uri.EscapeDataString(expected.Name) + ".json", body =>
+        return await ReadAsync(Uri.EscapeDataString(expected.Name) + ".json", (body, _) =>
         {
             var rule = RuleDraft.Read(body);
             if (rule.Name != expected.Name || rule.Version != expected.Version)

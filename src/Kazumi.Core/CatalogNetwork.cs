@@ -13,6 +13,7 @@ public sealed partial class Library
 {
     public CatalogProxy? PublicProxy { get; set; }
     public ImageRoute Images { get; set; } = ImageRoute.Automatic;
+    public bool DirectPublicHttp { get; set; }
     public bool? PublicFallback { get; set; }
 
     public void ApplyNetwork()
@@ -24,7 +25,7 @@ public sealed partial class Library
             PublicFallback = true;
             if (PublicProxy == null && Images == ImageRoute.Direct) Images = ImageRoute.Automatic;
         }
-        CatalogNetwork.Configure(PublicProxy, Images, PublicFallback == true);
+        CatalogNetwork.Configure(PublicProxy, Images, PublicFallback == true, DirectPublicHttp);
     }
 }
 
@@ -69,6 +70,14 @@ public static partial class CatalogNetwork
     public static ImageRoute Images { get; private set; }
     private static long preferRelayUntil;
     private static bool autoFallback;
+    public static bool DirectPublicHttp { get; private set; }
+    public static void ResetRoutePreferences()
+    {
+        DirectoryRoutes.Reset();
+        RuleRoutes.Reset();
+        Interlocked.Exchange(ref preferRelayUntil, 0);
+    }
+
     public static bool Automatic { get { lock (Gate) return autoFallback && current == null && !blocked; } }
     internal static readonly RoutePreference DirectoryRoutes = new(), RuleRoutes = new();
 
@@ -100,7 +109,7 @@ public static partial class CatalogNetwork
         return client;
     }
 
-    public static void Configure(CatalogProxy? proxy, ImageRoute images, bool fallback = true)
+    public static void Configure(CatalogProxy? proxy, ImageRoute images, bool fallback = true, bool directPublicHttp = false)
     {
         Route? replacement = null;
         bool invalid = false;
@@ -112,10 +121,9 @@ public static partial class CatalogNetwork
             current = replacement;
             blocked = invalid;
             autoFallback = fallback;
-            DirectoryRoutes.Reset();
-            RuleRoutes.Reset();
+            DirectPublicHttp = directPublicHttp && proxy == null;
+            ResetRoutePreferences();
             Images = Enum.IsDefined(images) ? images : ImageRoute.Direct;
-            Interlocked.Exchange(ref preferRelayUntil, 0);
             if (old != null)
             {
                 old.Retired = true;
@@ -231,12 +239,12 @@ public static partial class CatalogNetwork
 // Prefer a working fallback for a few minutes, then give the original host another chance.
 internal sealed class RoutePreference
 {
-    private long until;
-    internal bool AlternateFirst => Environment.TickCount64 < Interlocked.Read(ref until);
-    internal void Reset() => Interlocked.Exchange(ref until, 0);
-    internal void Recovered(bool alternate)
-    {
-        if (alternate) Interlocked.Exchange(ref until, Environment.TickCount64 + 5 * 60 * 1000);
-        else Reset();
-    }
+    private sealed record Selection(int Index, long Until);
+    private volatile Selection? recent;
+    internal int Preferred => recent is { } choice && Environment.TickCount64 < choice.Until ? choice.Index : 0;
+    internal bool AlternateFirst => Preferred != 0;
+    internal void Reset() => recent = null;
+    internal void Recovered(bool alternate) => Remember(alternate ? 1 : 0);
+    internal void Remember(int index) =>
+        recent = index == 0 ? null : new(index, Environment.TickCount64 + 5 * 60 * 1000);
 }

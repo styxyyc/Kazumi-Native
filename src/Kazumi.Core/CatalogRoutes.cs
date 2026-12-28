@@ -43,31 +43,25 @@ public sealed partial class Catalog
         var alternate = auto ? PublicMirror(key, request) : null;
         var routes = CatalogNetwork.DirectoryRoutes;
         bool otherFirst = alternate != null && routes.AlternateFirst;
-        for (int attempt = 0; ; attempt++)
+        var result = await PublicRead.FirstValidAsync(alternate == null ? 1 : 2, 800,
+            alternate != null ? 8000 : !auto ? 12000 : routes.AlternateFirst ? 1800 : 5000, Fetch, ct)
+            .ConfigureAwait(false);
+        if (result.Index == 1 && CatalogNetwork.Automatic) routes.Recovered(!otherFirst);
+        return result.Value;
+
+        async Task<(byte[], T)> Fetch(int index, CancellationToken token)
         {
-            ct.ThrowIfCancellationRequested();
-            bool other = attempt == 0 ? otherFirst : !otherFirst;
+            bool other = index == 0 ? otherFirst : !otherFirst;
+            if (other && !CatalogNetwork.Automatic) throw new OperationCanceledException(token);
             using var mirror = other ? new HttpRequestMessage(HttpMethod.Get, alternate!) : null;
-            using var time = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            if (auto)
-                time.CancelAfter(TimeSpan.FromSeconds(other ? 7 : alternate != null ? 2.5 : routes.AlternateFirst ? 1.8 : 5));
-            try
-            {
-                using var response = transport != null
-                    ? await transport.SendAsync(request, time.Token).ConfigureAwait(false)
-                    : await CatalogNetwork.SendAsync(Client, mirror ?? request, PublicRequest.Catalog, time.Token).ConfigureAwait(false);
-                response.EnsureSuccessStatusCode();
-                var bytes = await response.Content.ReadAsByteArrayAsync(time.Token).ConfigureAwait(false);
-                var value = Decode(bytes, parse);
-                ct.ThrowIfCancellationRequested();
-                if (attempt == 1) routes.Recovered(other);
-                return (bytes, value);
-            }
-            catch (Exception e) when (attempt == 0 && alternate != null && !ct.IsCancellationRequested &&
-                CatalogNetwork.Automatic && e is HttpRequestException or IOException or JsonException or OperationCanceledException)
-            {
-                // The second transport must also return well-formed catalogue data.
-            }
+            if (mirror != null) mirror.Headers.CacheControl = request.Headers.CacheControl;
+            using var response = transport != null
+                ? await transport.SendAsync(request, token).ConfigureAwait(false)
+                : await CatalogNetwork.SendAsync(CatalogNetwork.DirectPublicHttp ? DirectClient : Client, mirror ?? request, PublicRequest.Catalog, token).ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+            var bytes = await response.Content.ReadAsByteArrayAsync(token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            return (bytes, Decode(bytes, parse));
         }
     }
 }

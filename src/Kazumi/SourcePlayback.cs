@@ -7,6 +7,7 @@ namespace Kazumi;
 internal sealed record StreamChoice(PlaySource Source, ResolvedMedia Media, List<Episode>? Pending = null, PlaybackHeaders Headers = default)
 {
     internal string Playable => Media.Url;
+    internal bool PictureVerified { get; init; }
 }
 
 // The player owns a single enumerator per requested episode. Nothing is committed until the first picture.
@@ -157,15 +158,32 @@ internal partial class SourcePlayback(Library library, Entry entry, string root)
         Action<RuleHit> collect, CancellationToken token) =>
         SourceDiscovery.MatchAsync(entry.Show, episode, clients, collect, token);
 
-    private async Task<ResolvedMedia?> ResolveAddress(PlaySource source, CancellationToken ct)
+    private async Task<ResolvedMedia?> ResolveAddress(PlaySource source, CancellationToken ct,
+        Action<string>? failed = null)
     {
         if (source.Rule == null) return await Address(source, ct);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(TimeSpan.FromSeconds(source.Rule.WebPage ? 16 : source.CanProbe ? 7 : 12));
-        try { return await Address(source, limit.Token).WaitAsync(limit.Token); }
-        catch (Exception ex) when (SourceDiscovery.Recoverable(ex))
+        try
+        {
+            var result = await Address(source, limit.Token).WaitAsync(limit.Token);
+            ct.ThrowIfCancellationRequested();
+            if (result == null) failed?.Invoke("没有可用的公开媒体地址");
+            return result;
+        }
+        catch (Exception ex) when (SourceDiscovery.Recoverable(ex) || ex is InvalidOperationException
+            or System.Net.Sockets.SocketException or PlatformNotSupportedException or System.Runtime.InteropServices.COMException)
         {
             ct.ThrowIfCancellationRequested();
+            failed?.Invoke(ex switch
+            {
+                OperationCanceledException or TimeoutException => source.Rule.WebPage ? "网页解析超时" : "媒体连接超时",
+                HttpRequestException { HttpRequestError: HttpRequestError.NameResolutionError } => "无法解析站点域名",
+                HttpRequestException { HttpRequestError: HttpRequestError.SecureConnectionError } => "安全连接失败",
+                HttpRequestException { StatusCode: { } code } => $"来源返回 HTTP {(int)code}",
+                InvalidDataException => "未取得有效视频或清单",
+                _ => source.Rule.WebPage ? "网页解析失败" : "无法连接媒体"
+            });
             return null;
         }
     }
@@ -173,17 +191,11 @@ internal partial class SourcePlayback(Library library, Entry entry, string root)
     internal virtual async Task<ResolvedMedia?> Address(PlaySource source, CancellationToken ct)
     {
         if (source.Rule == null) return new(source.Address);
-        try
-        {
-            var headers = HeadersFor(source);
-            var response = source.Rule.WebPage
-                ? await WebMediaResolver.ResolveAsync(source.Address, root, headers, library.MaxStreamHeight, ct)
-                : new ResolvedMedia(await WebMediaResolver.DirectAsync(source.Address, ct, headers: headers));
-            return await response.PublicAsync(ct) ? response : null;
-        }
-        catch (Exception ex) when (SourceDiscovery.Recoverable(ex) || ex is InvalidOperationException
-            or System.Net.Sockets.SocketException or PlatformNotSupportedException or System.Runtime.InteropServices.COMException)
-        { return null; }
+        var headers = HeadersFor(source);
+        var response = source.Rule.WebPage
+            ? await WebMediaResolver.ResolveAsync(source.Address, root, headers, library.MaxStreamHeight, ct)
+            : new ResolvedMedia(await WebMediaResolver.DirectAsync(source.Address, ct, headers: headers));
+        return await response.PublicAsync(ct) ? response : null;
     }
 
     public Episode Commit(Episode requested, StreamChoice chosen)
@@ -230,7 +242,7 @@ internal static class StreamProbe
                     long time = probe.Time;
                     // Short warning clips sometimes decode before VLC reports duration.
                     // Wait briefly when a catalogue length is available to compare.
-                    if (point == 0 && previousDuration >= 120000 && probe.Length <= 0 &&
+                    if (point == 0 && probe.Length <= 0 &&
                         clock.Elapsed.TotalSeconds < 1.2) continue;
                     if (point > 0)
                     {
@@ -271,12 +283,14 @@ internal sealed class CandidateRun
     private Task<bool>? moving;
     private bool ended;
     private long deadline;
+    internal const int FirstFrameMs = 9500;
+    private bool handoffGranted;
     internal long Remaining => deadline - Environment.TickCount64;
     internal void Extend() => deadline = Environment.TickCount64 + 30000;
 
     public CandidateRun(SourcePlayback sources, Episode episode, Action<string> status, PlaySource? preferred = null,
         long point = 0, long previousDuration = 0, Func<bool>? visible = null,
-        IReadOnlyList<PlaySource>? excluded = null, int timeoutMs = 30000, StreamChoice? verified = null)
+        IReadOnlyList<PlaySource>? excluded = null, int timeoutMs = 25000, StreamChoice? verified = null)
     {
         deadline = Environment.TickCount64 + timeoutMs;
         var token = stop.Token;
@@ -294,7 +308,16 @@ internal sealed class CandidateRun
         try
         {
             bool found = await moving.WaitAsync(TimeSpan.FromMilliseconds(Math.Max(1, Remaining)), stop.Token);
-            return found && !ended ? stream.Current : null;
+            if (!found || ended) return null;
+            var choice = stream.Current;
+            // A verified route near the deadline still has to reopen in the visible
+            // player. Allow the normal first-frame window just once per run.
+            if (choice.PictureVerified && !handoffGranted && Remaining is > 0 and < FirstFrameMs)
+            {
+                handoffGranted = true;
+                deadline = Environment.TickCount64 + FirstFrameMs;
+            }
+            return choice;
         }
         catch (TimeoutException) { Cancel(); throw; }
     }

@@ -119,6 +119,31 @@ internal static class RuleBookTests
         Assert(verified.Version == "2" && !CatalogNetwork.RuleRoutes.AlternateFirst && routes.Hosts.SequenceEqual(
             ["raw.githubusercontent.com","cdn.jsdelivr.net","cdn.jsdelivr.net","raw.githubusercontent.com"]),
             "CDN 旧版本被拒绝并返回原站");
+        CatalogNetwork.Configure(null,ImageRoute.Automatic);
+        routes.OnlyGitCode = true;
+        routes.Hosts.Clear();
+        var (fromMirror, _) = await builtin.IndexAsync(default);
+        var valid = await builtin.DownloadAsync(fromMirror.Single(), default);
+        Assert(valid.Version == "2" && routes.Hosts.SequenceEqual(
+            ["raw.githubusercontent.com","cdn.jsdelivr.net","raw.gitcode.com","raw.gitcode.com"]),
+            "前两路返回空索引后使用 GitCode，下载复用同一条线路");
+        var scratch = Directory.CreateTempSubdirectory("kazumi-index-");
+        try
+        {
+            var live = await builtin.BrowseAsync(scratch.FullName,default);
+            Assert(live.Host == "raw.gitcode.com" && live.SavedUtc == null, "显示实际索引主机");
+            routes.Offline = true;
+            var stale = await builtin.BrowseAsync(scratch.FullName,default);
+            Assert(stale.SavedUtc != null && stale.Items.SequenceEqual(live.Items), "断网浏览默认索引");
+            try { await new RuleBookRepository("https://custom.example.org/", mocked).BrowseAsync(scratch.FullName,default); throw new Exception("自定义仓库泄漏默认缓存"); }
+            catch (HttpRequestException) { }
+            File.SetLastWriteTimeUtc(Path.Combine(scratch.FullName,"bangumi","rules-index.json"), DateTime.UtcNow.AddDays(-8));
+            try { await builtin.BrowseAsync(scratch.FullName,default); throw new Exception("接受过期索引"); }
+            catch (HttpRequestException) { }
+        }
+        finally { scratch.Delete(true); }
+        routes.Offline = false;
+        routes.OnlyGitCode = false;
         CatalogNetwork.Configure(null,ImageRoute.Direct,false);
         foreach (var instance in new[] { builtin, new RuleBookRepository("https://rules.example.org/",mocked) })
         {
@@ -132,14 +157,19 @@ internal static class RuleBookTests
 
     private sealed class Routes : HttpMessageHandler
     {
+        internal bool OnlyGitCode, Offline;
         internal List<string> Hosts { get; } = [];
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             var uri = request.RequestUri!;
             Hosts.Add(uri.Host);
+            if (Offline) throw new HttpRequestException();
+            if (OnlyGitCode && uri.Host != "raw.gitcode.com")
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("[]") });
+            if (OnlyGitCode) Assert(uri.AbsolutePath.StartsWith("/gh_mirrors/ka/KazumiRules/raw/main/"), "GitCode 路径");
             bool alternate = uri.Host == "cdn.jsdelivr.net";
             string body = uri.AbsolutePath.EndsWith("index.json")
-                ? alternate ? """[{"name":"A","version":"2"}]""" : "<html>unavailable</html>"
+                ? alternate || OnlyGitCode ? """[{"name":"A","version":"2"}]""" : "<html>unavailable</html>"
                 : Fixture("A",alternate ? "1" : "2");
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
         }

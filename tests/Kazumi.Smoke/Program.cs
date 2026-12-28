@@ -62,12 +62,13 @@ internal static class Program
             SystemTransferSmoke.RunAsync().GetAwaiter().GetResult();
             return 0;
         }
+        bool realRules = args is ["--live-rules", ..];
         bool directHome = args.Contains("--direct-home");
-        bool direct = directHome || args.Contains("--web-pages") || args.Contains("--direct") || args.Contains("--rules-online");
+        bool direct = realRules || directHome || args.Contains("--web-pages") || args.Contains("--direct") || args.Contains("--rules-online");
         if (direct) System.Net.Http.HttpClient.DefaultProxy = new System.Net.WebProxy(); // This test process only
         bool live = args.Contains("--online");
         string output = Path.GetFullPath(".builds/screens");
-        string root = Path.GetFullPath(directHome ? ".builds/home-" + Guid.NewGuid().ToString("N") : live ? ".builds/live" : ".builds/offline");
+        string root = Path.GetFullPath(realRules ? ".builds/real-" + Guid.NewGuid().ToString("N") : directHome ? ".builds/home-" + Guid.NewGuid().ToString("N") : live ? ".builds/live" : ".builds/offline");
         Directory.CreateDirectory(output);
         var store = new LibraryStore(root);
         bool wheel = args.Contains("--wheel");
@@ -93,6 +94,12 @@ internal static class Program
             try
             {
                 if (app.Windows.Count != 1 || app.MainWindow != w) throw new Exception("Unexpected window outside isolated smoke");
+                if (realRules)
+                {
+                    try { status = await LiveRuleSmoke.Run(root,args[1..]); }
+                    catch (Exception ex) { Console.WriteLine($"Live check stopped: {ex.GetType().Name}"); status = 2; }
+                    return;
+                }
                 if (args.Contains("--web") || args.Contains("--web-pages"))
                 {
                     await WebMediaSmoke.RunAsync(root);
