@@ -173,7 +173,7 @@ export struct Rules {
             Icon($r('sys.symbol.forward_end_fill'), 20, $r('app.color.accent'))
             Column({ space: 4 }) {
               Text('自动播放下一集').fontSize(16).fontWeight(FontWeight.Medium).fontColor($r('app.color.ink'))
-              Text('仅连播已配置的相邻下一集').fontSize(13).fontColor($r('app.color.sub'))
+              Text('下一集未配源时按自动匹配设置查找').fontSize(13).fontColor($r('app.color.sub'))
             }.layoutWeight(1).alignItems(HorizontalAlign.Start)
             Toggle({ type: ToggleType.Switch, isOn: this.autoNext }).selectedColor($r('app.color.accentFill'))
               .onChange(this.setNext)
@@ -185,7 +185,7 @@ export struct Rules {
             Toggle({ type: ToggleType.Switch, isOn: this.automatic }).selectedColor($r('app.color.accentFill'))
               .onChange((v: boolean) => this.setAuto(v))
           }.width('100%').padding(16).borderRadius(18).backgroundColor($r('app.color.soft'))
-          Text('启用后，仅在公开作品的该集尚未配源时，向已启用的来源发送片名。重名、缺集或多条线路会请你手动选择。')
+          Text('公开作品未配源时，按片名或原名查找。首次起播失败最多再试两个已启用来源。重名、缺集或多条线路需手动确认。')
             .fontSize(14).lineHeight(21).fontColor($r('app.color.sub'))
           ForEach(this.rules, (rule: RuleItem) => {
             this.ruleRow(rule)
@@ -232,7 +232,7 @@ export struct Rules {
           Text('支持本地 JSON 索引和部分 Kazumi API 10 规则（同站 HTTPS GET、JSON 分集、媒体直链）。不执行网页脚本，不提供登录或 DRM 解析。请只导入有权使用的可信来源，避免输入令牌和密码。')
             .fontSize(14).fontColor($r('app.color.sub')).lineHeight(22)
           Divider().color($r('app.color.hair')).margin({ top: 12 })
-          Text('Kazumi Native  ·  HarmonyOS 0.1.0').fontSize(15).fontWeight(FontWeight.Bold).fontColor($r('app.color.ink'))
+          Text('Kazumi Native  ·  HarmonyOS 0.1.1').fontSize(15).fontWeight(FontWeight.Bold).fontColor($r('app.color.ink'))
           Text('© 2026 Kazumi Native 贡献者。独立开发的非官方版本，按 GPL v3 分发，不提供担保。资料来自 Bangumi，横幅来自 AniList。\n\ngithub.com/styxyyc/Kazumi-Native')
             .fontSize(13).lineHeight(20).fontColor($r('app.color.sub')).copyOption(CopyOptions.LocalDevice)
         }.width('100%').alignItems(HorizontalAlign.Start).padding({ top: 12, bottom: 60 })

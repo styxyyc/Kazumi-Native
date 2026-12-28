@@ -1,6 +1,6 @@
 import { Frame, idleFrame, Playback } from '../platform/Playback'
 import { stageWindow } from '../platform/Screen'
-import { timeText } from '../core/Model'
+import { Episode, timeText } from '../core/Model'
 import { MediaLink } from '../core/Sources'
 import { Icon, IconButton, Pill } from './Common'
 
@@ -16,6 +16,11 @@ export interface PlayRequest {
 export struct Player {
   engine: Playback = new Playback()
   @Prop title: string = ''
+  @Prop chapters: Episode[] = []
+  @Prop allowAlternate: boolean = false
+  alternate: () => void = () => {}
+  @State private picking: boolean = false
+  @State private query: string = ''
   @Prop count: number = 1
   @Prop @Watch('reload') request: PlayRequest
   @Link full: boolean
@@ -48,7 +53,7 @@ export struct Player {
         this.controls = true
         this.armTimer()
         this.cancelNext()
-        if (f.state === 'completed' && !this.hidden && this.advance(this.request.episode)) {
+        if (f.state === 'completed' && !this.picking && !this.hidden && this.advance(this.request.episode)) {
           this.nextIn = 5
           this.nextTimer = setInterval(() => {
             if (this.hidden || this.current.state !== 'completed') {
@@ -225,6 +230,54 @@ export struct Player {
     .enabled(this.allowed(index)).opacity(this.allowed(index) ? 1 : 0.3).onClick(() => this.operate(index))
   }
 
+  private numbers(): number[] {
+    const result: number[] = []
+    const q = this.query.trim().toLowerCase()
+    for (let i = 1; i <= this.count; i++) {
+      if (!q || (/^\d+$/.test(q) ? Number(q) === i :
+        (this.chapters[i - 1]?.name ?? '').toLowerCase().includes(q))) {
+        result.push(i)
+      }
+    }
+    return result
+  }
+
+  @Builder
+  private episodesPanel() {
+    Column({ space: 10 }) {
+      Row() {
+        Text('选集').fontSize(22).fontWeight(FontWeight.Bold).fontColor($r('app.color.ink'))
+        Blank()
+        Button('完成').backgroundColor(Color.Transparent).fontColor($r('app.color.accent'))
+          .onClick(() => this.picking = false)
+      }.width('100%')
+      Search({ value: this.query, placeholder: '输入集号或集名' })
+        .onChange((value: string) => this.query = value)
+      if (!this.numbers().length) {
+        Text('未找到对应剧集').fontColor($r('app.color.sub'))
+      }
+      List() {
+        ForEach(this.numbers(), (n: number) => {
+          ListItem() {
+            Row({ space: 12 }) {
+              Text('第 ' + n.toString() + ' 集').fontWeight(FontWeight.Bold).fontColor($r('app.color.accent'))
+              Text(this.chapters[n - 1]?.name ?? '').fontColor($r('app.color.ink')).layoutWeight(1)
+                .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+              if (this.request.episode === n) {
+                Text('当前').fontColor($r('app.color.accent'))
+              }
+            }.height(52).width('100%').onClick(() => {
+              this.picking = false
+              if (n !== this.request.episode) {
+                this.change(n)
+              }
+            })
+          }
+        }, (n: number) => n.toString())
+      }.layoutWeight(1).width('100%')
+    }.padding(16).height('100%').width('100%').backgroundColor($r('app.color.paper'))
+  }
+
   @Builder
   private top() {
     Row({ space: 12 }) {
@@ -236,6 +289,14 @@ export struct Player {
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
       }
       .alignItems(HorizontalAlign.Start).layoutWeight(1)
+      if (this.count > 1) {
+        Button('选集').backgroundColor('#70353740').fontColor(Color.White).fontSize(14).height(44)
+          .onClick(() => {
+            this.cancelNext()
+            this.query = ''
+            this.picking = true
+          })
+      }
       Button('换源').backgroundColor('#70353740').fontColor(Color.White).fontSize(14).height(44)
         .onClick(() => this.choose())
     }
@@ -350,6 +411,10 @@ export struct Player {
             Pill($r('sys.symbol.arrow_clockwise'), '重试', Color.White, Color.Black, () => this.change(this.request.episode))
             Pill($r('sys.symbol.link'), '更换来源', '#464750', Color.White, () => this.choose())
           }
+          if (this.allowAlternate) {
+            Button('自动查找其他来源').backgroundColor('#464750').fontColor(Color.White)
+              .onClick(() => this.alternate())
+          }
         }.width('92%').constraintSize({ maxWidth: 420 })
       } else if (this.current.state === 'paused' && !this.current.rendered && !this.current.message) {
         IconButton($r('sys.symbol.play_fill'), '继续播放', Color.White, '#80353537', () => this.engine.toggle())
@@ -380,6 +445,7 @@ export struct Player {
         .hitTestBehavior(HitTestMode.Transparent)
       }
     }.width('100%').height('100%').backgroundColor(Color.Black)
+    .bindSheet($$this.picking, this.episodesPanel(), { height: SheetSize.LARGE, showClose: false })
     .onAreaChange((old: Area, area: Area) => this.widthVp = Math.max(1, Number(area.width)))
   }
 }

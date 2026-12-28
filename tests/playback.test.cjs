@@ -294,3 +294,20 @@ test('record episode 2, terminate, restore 01:20, switch to episode 1 with indep
   assert.equal(app.progress(old, 1).position, 4500)
   assert.equal(old.favorite, true)
 })
+
+test('only foreground startup failure requests recovery once, never after a frame',async()=>{
+  const {p}=setup()
+  const failures=[]
+  p.onStartupFailure=n=>failures.push(n)
+  await p.open(url,'screen',2,0)
+  players[0].emit('error',{code:10})
+  players[0].emit('error',{code:10})
+  assert.deepEqual(failures,[2])
+  await p.open(url,'screen',3,0)
+  players[1].emit('startRenderFrame')
+  players[1].emit('error',{code:10})
+  await p.open(url,'screen',4,0)
+  p.background(true)
+  players[2].emit('error',{code:10})
+  assert.deepEqual(failures,[2])
+})

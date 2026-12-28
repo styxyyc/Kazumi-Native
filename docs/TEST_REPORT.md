@@ -1,4 +1,10 @@
-# 0.1.0 验收记录
+# 0.1.1 验收记录
+
+[未签名 HAP](https://github.com/styxyyc/Kazumi-Native/releases/download/harmonyos-v0.1.1/Kazumi-HarmonyOS-0.1.1-release-unsigned.hap) · [校验文件](https://github.com/styxyyc/Kazumi-Native/releases/download/harmonyos-v0.1.1/Kazumi-HarmonyOS-0.1.1-release-unsigned.hap.sha256)
+
+主机测试 48 项通过。新增条目链接及编号、本机搜索、原名匹配与缺号、无绑定连播条件、首帧失败回调与后台保护。系统播放事件使用替身。Release 构建和未签名验包通过。未连接设备，选集面板、跨来源重试、真实声音画面和连播尚待实机验收。
+
+## 0.1.0 历史验收记录
 
 2026 年 12 月 28 日 · [未签名 HAP](https://github.com/styxyyc/Kazumi-Native/releases/download/harmonyos-v0.1.0/Kazumi-HarmonyOS-0.1.0-release-unsigned.hap) · [校验文件](https://github.com/styxyyc/Kazumi-Native/releases/download/harmonyos-v0.1.0/Kazumi-HarmonyOS-0.1.0-release-unsigned.hap.sha256) · [iOS 对照](IOS.md)
 

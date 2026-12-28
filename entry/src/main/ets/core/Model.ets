@@ -143,7 +143,7 @@ export function canAdvance(db: Library, id: number, n: number, count: number): b
   }
   const binding = bindingAt(entryFor(db, id), n + 1)
   if (!binding) {
-    return false
+    return id > 0 && db.auto && db.rules.some((r: RuleItem) => r.enabled)
   }
   return binding.kind !== 'rule' || db.rules.some((r: RuleItem) => r.id === binding.ruleId && r.enabled)
 }
@@ -258,7 +258,8 @@ export function episodePage(list: Episode[], count: number, page: number, revers
 }
 
 export function localSearch(db: Library, keyword: string): Show[] {
-  const term = keyword.toLowerCase().trim()
-  return db.entries.filter((e: Entry) => (e.show.title + ' ' + e.show.original).toLowerCase().includes(term))
+  const term = keyword.normalize('NFKC').toLowerCase().replace(/\s/g, '')
+  return db.entries.filter((e: Entry) => [e.show.title, e.show.original]
+    .some((name: string) => name.normalize('NFKC').toLowerCase().replace(/\s/g, '').includes(term)))
     .map((e: Entry) => e.show)
 }

@@ -6,9 +6,9 @@
   在手机上找番，在平板上看剧。收藏、追番、分集进度都留在本机。
 </p>
 <p align="center">
-  <strong><a href="https://github.com/styxyyc/Kazumi-Native/releases/download/harmonyos-v0.1.0/Kazumi-HarmonyOS-0.1.0-release-unsigned.hap">下载 0.1.0 未签名 HAP</a></strong>　·　
-  <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/harmonyos-v0.1.0/Kazumi-HarmonyOS-0.1.0-release-unsigned.hap.sha256">SHA-256</a>　·　
-  <a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/harmonyos-v0.1.0">发布说明</a>
+  <strong><a href="https://github.com/styxyyc/Kazumi-Native/releases/download/harmonyos-v0.1.1/Kazumi-HarmonyOS-0.1.1-release-unsigned.hap">下载 0.1.1 未签名 HAP</a></strong>　·　
+  <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/harmonyos-v0.1.1/Kazumi-HarmonyOS-0.1.1-release-unsigned.hap.sha256">SHA-256</a>　·　
+  <a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/harmonyos-v0.1.1">发布说明</a>
 </p>
 <p align="center">
   <a href="docs/SOURCES.md">配置视频源</a>　·　
@@ -31,7 +31,7 @@
 | --- | --- |
 | 看自己的视频 | 点右上角 **＋ → 选择本地视频**，从系统文件选择器打开一个文件。应用不复制原片。 |
 | 打开有权使用的媒体链接 | 点 **＋ → 播放网址**，输入 HTTPS 直链，可填写名称。再次打开同一地址可沿用进度。 |
-| 找一部动画 | 在 **搜索 → 在线** 输入中文名或原名。也可以浏览首页推荐、今日放送、热门动画、高分佳作和每周时间表。 |
+| 找一部动画 | 在 **搜索 → 在线** 输入中文名、原名、Bangumi 作品链接或 `#400602` 这样的条目编号。也可以浏览首页推荐、今日放送、热门动画、高分佳作和每周时间表。 |
 | 留到以后看 | 详情页点爱心收藏到「喜爱」，点「追番」加入追番列表。两者独立，取消其中一项会保留另一项和观看记录。 |
 | 给剧集配源 | 在详情页点某集右侧的 **•••**，选择本地文件、HTTPS 直链或已启用的规则。先核对集号，再保存。 |
 | 接着上次看 | 首页「继续观看」点封面看详情，点圆形播放键直接续播。媒体库可查看追番、喜爱、已配源和历史。 |
@@ -53,15 +53,15 @@ Bangumi 提供作品资料与封面。**应用不附带剧集、测试片或预�
 - 轻点画面收起或显示控制条。双击中央暂停或继续，双击左右两侧后退或前进 10 秒。可横滑定位，也可以拖动进度条。
 - 左下角提供 0.75× 至 2× 六档倍速。播放时长按临时加速到 2×，松开恢复之前的速度。切集沿用本次播放的倍速。
 - 右上角可换源。右下角切换横屏全屏。全屏时系统返回先退出全屏，再返回作品详情。
-- 每集单独保存进度。切后台或音频受中断时暂停，回到前台后由你恢复。相邻下一集已有可用绑定时，播完会倒数 5 秒，可取消或立即播放。自动连播可在齿轮中关闭。
+- 每集单独保存进度。切后台或音频受中断时暂停，回到前台后由你恢复。有相邻下一集可播或可自动匹配时，播完倒数 5 秒。可取消或立即播放。播放器中点「选集」可查集号或集名。自动连播可在齿轮中关闭。
 
-以上配图来自华为 SDK Previewer 的隔离回放，使用公开片目快照。播放器画面使用本项目《暮色湖畔》静帧和模拟进度。正式包使用系统 AVPlayer 和 XComponent，未包含这些预览数据。详见[测试分层和限制](docs/TEST_REPORT.md)。
+以上配图为 0.1.0 版本，来自华为 SDK Previewer 的隔离回放，使用公开片目快照。播放器画面使用本项目《暮色湖畔》静帧和模拟进度。正式包使用系统 AVPlayer 和 XComponent，未包含这些预览数据。详见[测试分层和限制](docs/TEST_REPORT.md)。
 
 ## 系统与构建信息
 
-应用使用 ArkTS、ArkUI、Stage 模型和系统媒体组件，运行时无需电脑服务。适用于 HarmonyOS 7，编译、目标及最低 SDK 均为 API 26。应用包名 `net.kazumi.harmony`，版本 `0.1.0`，版本号 `1`。
+应用使用 ArkTS、ArkUI、Stage 模型和系统媒体组件，运行时无需电脑服务。适用于 HarmonyOS 7，编译、目标及最低 SDK 均为 API 26。应用包名 `net.kazumi.harmony`，版本 `0.1.1`，版本号 `2`。
 
-首版聚焦找番、选源、播放和续看。尚未提供网页解析、自动测速换线、文件夹批量导入、外接字幕与弹幕、下载、投屏、一起看或跨端同步。切换设备后不会自动出现另一台设备的记录。
+当前版本聚焦找番、选源、播放和续看。尚未提供网页解析、自动测速换线、文件夹批量导入、外接字幕与弹幕、下载、投屏、一起看或跨端同步。切换设备后不会自动出现另一台设备的记录。
 
 ## 数据与权限
 
@@ -82,9 +82,9 @@ pwsh -NoProfile -File .\tools\Build.ps1 -Mode release -Clean
 pwsh -NoProfile -File .\tools\Verify.ps1
 ```
 
-将 `D:\HarmonyTools` 换成本机工具链的父目录。需要重建本次发布时，检出 `harmonyos-v0.1.0` 标签。构建脚本将缓存放在 `.local` 中，SDK 路径含中文时会在其中创建目录联接。请勿沿联接清理已安装的工具链。
+将 `D:\HarmonyTools` 换成本机工具链的父目录。需要重建本次发布时，检出 `harmonyos-v0.1.1` 标签。构建脚本将缓存放在 `.local` 中，SDK 路径含中文时会在其中创建目录联接。请勿沿联接清理已安装的工具链。
 
-生成的文件位于 `dist/Kazumi-HarmonyOS-0.1.0-release-unsigned.hap` 及同名 `.hap.sha256`。验证脚本核对包名、版本、API、设备类型、权限、内容清单和签名块。可选的 `tools/Preview.ps1 -Device Phone` 或 `-Device Tablet` 会用 SDK 预览编译入口，详见[验收记录](docs/TEST_REPORT.md)。
+生成的文件位于 `dist/Kazumi-HarmonyOS-0.1.1-release-unsigned.hap` 及同名 `.hap.sha256`。验证脚本核对包名、版本、API、设备类型、权限、内容清单和签名块。可选的 `tools/Preview.ps1 -Device Phone` 或 `-Device Tablet` 会用 SDK 预览编译入口，详见[验收记录](docs/TEST_REPORT.md)。
 
 ## 更多平台与许可
 

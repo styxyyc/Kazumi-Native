@@ -82,3 +82,39 @@ test('automatic continuation stops at gaps, disabled sources and season end', ()
   db.autoNext=false
   assert.equal(M.canAdvance(db,80,1,3),false)
 })
+test('direct subject lookup accepts Bangumi URLs and numeric shortcuts on the fixed API host', async () => {
+  const http={get:async url=>{
+    assert.equal(url,C.BGM+'/v0/subjects/80')
+    return JSON.stringify(base)
+  }}
+  for(const term of ['#80','https://bgm.tv/subject/80','https://bangumi.tv/subject/80/']){
+    assert.deepEqual(await C.search(http,term,0),{items:[show],next:-1})
+  }
+  await assert.rejects(C.search(http,'#81',0))
+})
+test('matching retries the original name and preserves the missing episode gap',async()=>{
+  const source={id:9,enabled:true,body:JSON.stringify({name:'片架',library:[
+    {title:'Original',roads:'主线',episodes:'1$https://v.example.org/1.mp4#3$https://v.example.org/3.mp4'}]})}
+  const result=await match(show,1,12,[source],{},()=>true)
+  assert.deepEqual(result.bindings.map(b=>b.number),[1,3])
+  await assert.rejects(match(show,2,12,[source],{},()=>true))
+})
+test('unbound next episode requires public title, enabled rule, matching and auto-next',()=>{
+  const db=M.emptyLibrary()
+  db.rules=[{id:2,enabled:true}]
+  assert.equal(M.canAdvance(db,80,1,3),true)
+  assert.equal(M.canAdvance(db,-1,1,3),false)
+  assert.equal(M.canAdvance(db,80,3,3),false)
+  db.auto=false
+  assert.equal(M.canAdvance(db,80,1,3),false)
+  db.auto=true
+  db.rules[0].enabled=false
+  assert.equal(M.canAdvance(db,80,1,3),false)
+})
+test('library search normalizes width and whitespace without crossing title boundaries',()=>{
+  const db=M.emptyLibrary()
+  M.keep(db,show)
+  assert.equal(M.localSearch(db,'ＯＲＩ GINAL').length,1)
+  assert.equal(M.localSearch(db,'群 山').length,1)
+  assert.equal(M.localSearch(db,'山Ori').length,0)
+})

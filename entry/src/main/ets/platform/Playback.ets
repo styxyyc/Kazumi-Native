@@ -28,6 +28,7 @@ export function policy(uri: string): fileShare.PolicyInfo {
 
 // Only callbacks belonging to the current opening may affect playback or the watch log.
 export class Playback {
+  onStartupFailure: (n: number) => void = () => {}
   onFirstFrame: (n: number) => void = () => {}
   onFrame: (value: Frame) => void = () => {}
   onRate: (value: number) => void = () => {}
@@ -122,10 +123,14 @@ export class Playback {
     if (cycle !== this.generation) {
       return
     }
+    const failedEpisode = !this.frame.rendered && !this.suspended && this.desired ? this.number : 0
     this.close()
     this.frame.state = 'error'
     this.frame.message = msg
     this.notify()
+    if (failedEpisode > 0) {
+      this.onStartupFailure(failedEpisode)
+    }
   }
 
   async open(link: MediaLink, surface: string, n: number, position: number, rate: number = 1): Promise<void> {

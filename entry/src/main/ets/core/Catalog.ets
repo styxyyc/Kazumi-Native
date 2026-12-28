@@ -248,6 +248,11 @@ export async function search(http: CatalogHttp, term: string, offset: number): P
   if (!word || word === '.' || word === '..') {
     throw new Error('请输入有效的片名。')
   }
+  const subject = /^(?:#|https:\/\/(?:bgm\.tv|bangumi\.tv|chii\.in)\/subject\/)([1-9]\d{0,8})\/?$/.exec(word)
+  if (subject) {
+    const id = Number(subject[1])
+    return { items: [parseDetail(await http.get(BGM + '/v0/subjects/' + subject[1]), id)], next: -1 }
+  }
   const body = '{"keyword":' + JSON.stringify(word) + ',"sort":"match","filter":{"type":[2],"nsfw":false}}'
   try {
     return parsePage(await http.post(BGM + '/v0/search/subjects?limit=20&offset=' + offset.toString(), body), offset, 20)

@@ -1,5 +1,5 @@
 import { Show, RuleItem, Binding } from './Model'
-import { MediaLink, Source, exactHit, uniqueClip, mapClips, Reader } from './Sources'
+import { MediaLink, Hit, Source, normalized, exactHit, uniqueClip, mapClips, Reader } from './Sources'
 
 export interface Candidate {
   bindings: Binding[]
@@ -23,7 +23,12 @@ export async function match(show: Show, episode: number, limit: number, rules: R
     }
     try {
       const source = new Source(rule.body)
-      const hits = await source.search(show.title, http)
+      let hits = await source.search(show.title, http)
+      if (valid() && normalized(show.original) && normalized(show.original) !== normalized(show.title) &&
+        !hits.some((h: Hit) => normalized(h.title) === normalized(show.title) ||
+          normalized(h.title) === normalized(show.original))) {
+        hits = await source.search(show.original, http)
+      }
       if (!valid()) {
         return undefined
       }

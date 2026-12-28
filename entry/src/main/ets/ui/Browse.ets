@@ -179,7 +179,7 @@ export struct SearchPageView {
   build() {
     Column({ space: 15 }) {
       Row({ space: 8 }) {
-        Search({ value: this.term, placeholder: this.scope === 0 ? '搜索动画名称或原名' : '搜索媒体库' })
+        Search({ value: this.term, placeholder: this.scope === 0 ? '片名、原名或 Bangumi 链接' : '搜索媒体库' })
           .height(48).layoutWeight(1).backgroundColor($r('app.color.soft'))
           .fontColor($r('app.color.ink')).maxLength(100)
           .onChange((v: string) => this.term = v)

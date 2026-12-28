@@ -63,6 +63,7 @@ struct Index {
   private searchSeq: number = 0
   private subjectSeq: number = 0
   private playSeq: number = 0
+  private failedRules: number[] = []
   private proposed: Binding[] = []
   private feedSeq: number = 0
   private isRefreshing: boolean = false
@@ -80,10 +81,17 @@ struct Index {
     } catch (_) {
       this.storeError = '本机存储暂不可用。'
     }
+    this.player.onStartupFailure = (n: number) => {
+      if (n === this.active && this.library.auto && this.proposed.length > 0 &&
+        this.failedRules.length < 2 && this.hasAlternative()) {
+        this.play(n, true)
+      }
+    }
     this.player.onFirstFrame = (n: number) => {
       if (this.active !== n || !this.current.id) {
         return
       }
+      this.failedRules = []
       const discovered = this.proposed.length > 0
       if (discovered) {
         bind(keep(this.library, this.current, this.chapters), this.proposed, n)
@@ -393,10 +401,17 @@ struct Index {
     this.play(n || suggested(this.item(), countOf(this.current, this.item(), this.chapters)))
   }
 
-  private async play(n: number): Promise<void> {
+  private hasAlternative(): boolean {
+    const id = this.proposed.find((b: Binding) => b.number === this.active)?.ruleId ||
+      bindingAt(this.item(), this.active)?.ruleId
+    return this.current.id > 0 && !!id && this.library.rules.some((r: RuleItem) => r.enabled && r.id !== id && !this.failedRules.includes(r.id))
+  }
+
+  private async play(n: number, alternate: boolean = false): Promise<void> {
     if (n < 1 || !this.current.id || n > countOf(this.current, this.item(), this.chapters)) {
       return
     }
+    const proposedRule = this.proposed.find((b: Binding) => b.number === n)?.ruleId ?? 0
     this.player.close()
     this.proposed = []
     const seq = ++this.playSeq
@@ -407,9 +422,16 @@ struct Index {
     this.issue = ''
     try {
       let candidate: MediaLink | undefined = undefined
-      let source = bindingAt(this.item(), n)
-      if (!source && this.current.id > 0 && this.library.auto && this.library.rules.some((r: RuleItem) => r.enabled)) {
-        const found = await match(this.current, n, countOf(this.current, this.item(), this.chapters), this.library.rules,
+      const prior = bindingAt(this.item(), n)
+      const skip = proposedRule || prior?.ruleId
+      if (!alternate) {
+        this.failedRules = []
+      } else if (skip && !this.failedRules.includes(skip)) {
+        this.failedRules.push(skip)
+      }
+      let source = alternate ? undefined : prior
+      if (!source && this.current.id > 0 && (alternate || this.library.auto) && this.library.rules.some((r: RuleItem) => r.enabled)) {
+        const found = await match(this.current, n, countOf(this.current, this.item(), this.chapters), this.library.rules.filter((r: RuleItem) => !this.failedRules.includes(r.id)),
           this.sources, () => seq === this.playSeq, this.library.lastRule)
         if (seq !== this.playSeq) {
           return
@@ -696,6 +718,8 @@ struct Index {
     if (this.request) {
       Player({ engine: this.player, request: this.request, full: $full, count: countOf(this.current, this.item(), this.chapters),
         advance: (n: number) => canAdvance(this.library, this.current.id, n, countOf(this.current, this.item(), this.chapters)),
+        chapters: this.chapters, alternate: () => this.play(this.active, true),
+        allowAlternate: this.hasAlternative(),
         title: this.current.title, exit: () => this.onBackPress(), change: (n: number) => this.play(n),
         choose: () => this.choose(this.active), toggleFull: () => this.rotateScreen() })
     }
@@ -703,7 +727,7 @@ struct Index {
       Stack() {
         Column({ space: 12 }) {
           LoadingProgress().color($r('app.color.accent')).width(36).height(36)
-          Text('正在解析第 ' + this.active.toString() + ' 集…').fontSize(16).fontColor($r('app.color.ink'))
+          Text((this.failedRules.length ? '正在换源 · 第 ' : '正在解析第 ') + this.active.toString() + ' 集…').fontSize(16).fontColor($r('app.color.ink'))
           Button('取消').height(42).backgroundColor($r('app.color.soft')).fontColor($r('app.color.accent'))
             .onClick(() => this.stopPlayback())
         }.padding(24).borderRadius(24).backgroundColor($r('app.color.paper'))
