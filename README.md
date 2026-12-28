@@ -1,16 +1,24 @@
-# Kazumi for Android 0.5.4
+# Kazumi for Android 0.5.5
 
 Android 14（API 34）及以上的手机。使用 Kotlin、Jetpack Compose、Media3 和系统文件选择器。源码在 `android` 分支，其他平台独立维护。
 
-[下载 APK](https://github.com/styxyyc/Kazumi-Native/releases/download/android-v0.5.4/Kazumi-Android-0.5.4.apk) · [版本与校验值](https://github.com/styxyyc/Kazumi-Native/releases/tag/android-v0.5.4) · [验收记录](docs/ACCEPTANCE-054.md) · [路线与进度](docs/ROADMAP.md)
+[下载 APK](https://github.com/styxyyc/Kazumi-Native/releases/download/android-v0.5.5/Kazumi-Android-0.5.5.apk) · [版本与校验值](https://github.com/styxyyc/Kazumi-Native/releases/tag/android-v0.5.5) · [验收记录](docs/ACCEPTANCE-055.md) · [路线与进度](docs/ROADMAP.md)
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/styxyyc/Kazumi-Native/android-v0.5.4/docs/screenshots/live52.png" width="31%" alt="首页" />
-  <img src="https://raw.githubusercontent.com/styxyyc/Kazumi-Native/android-v0.5.4/docs/screenshots/week52.png" width="31%" alt="时间表" />
-  <img src="https://raw.githubusercontent.com/styxyyc/Kazumi-Native/android-v0.5.4/docs/screenshots/more52.png" width="31%" alt="番剧详情" />
+  <img src="https://raw.githubusercontent.com/styxyyc/Kazumi-Native/android-v0.5.5/docs/screenshots/live52.png" width="31%" alt="首页" />
+  <img src="https://raw.githubusercontent.com/styxyyc/Kazumi-Native/android-v0.5.5/docs/screenshots/week52.png" width="31%" alt="时间表" />
+  <img src="https://raw.githubusercontent.com/styxyyc/Kazumi-Native/android-v0.5.5/docs/screenshots/more52.png" width="31%" alt="番剧详情" />
 </p>
 
 截图来自 Android 15 全新安装后的正常使用界面，条目和封面由 Bangumi 提供。
+
+## 版本回退和更新下载
+
+日常安装请选择 **Kazumi-Android-0.5.5.apk**。应用内进入「首页 → 设置 → 检查更新 → 选择版本 · 历史回退」，可切换 0.5.4、0.5.2，也可切回 0.5.5。
+
+- 两个 Kazumi-Restore 安装包分别由旧版源码重建，保留 0.5.5 更新器和兼容的 Android 版本号，使用同一签名。若应用无法打开，可从本页下载对应回退包覆盖安装。请勿先卸载。建议先备份重要数据，旧版可能无法识别新设置。
+- 下载前同时比较 GitHub 与 gh-proxy.com 的前 192 KiB 传输速度，选中后沿用当前连接。失败后尝试其他线路。安装前核对大小、SHA-256、包名、版本与签名。
+- 回退包适用于本次 0.5.5 版本组。Android 系统仍需用户确认安装。
 
 ## 直连浏览与播放
 
@@ -23,7 +31,7 @@ Android 14（API 34）及以上的手机。使用 Kotlin、Jetpack Compose、Med
 
 ## 海报布局与更新
 
-适用于 Android 14 及以上。下载 Kazumi-Android-0.5.4.apk 后直接覆盖安装，无需卸载。旧版首次升级请从本页下载安装包。
+适用于 Android 14 及以上。下载 Kazumi-Android-0.5.5.apk 后直接覆盖安装，无需卸载。旧版首次升级请从本页下载安装包。
 
 - 首页设置 → 外观与首页 → 每行封面。默认每行 3 张，可切换 4 张，适用于首页、搜索和栏目列表。
 - 首页设置 → 检查更新。仅检查本仓库的 Android 正式版。手动确认后下载，校验文件、包名、版本及签名，再由 Android 系统确认安装。

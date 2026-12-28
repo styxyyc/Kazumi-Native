@@ -37,6 +37,18 @@ class UpdateTest {
         bad.getJSONArray("assets").getJSONObject(0).put("browser_download_url","https://example.org/app.apk")
         assertThrows(java.io.IOException::class.java){latestAndroid(JSONArray().put(bad),"0.4.9")}
     }
+    @Test fun compatibleHistory(){
+        val release=row("0.5.5")
+        val name="Kazumi-Restore-0.5.4.apk"
+        val old=row("0.5.4").getJSONArray("assets").getJSONObject(0).put("name",name)
+            .put("browser_download_url","https://github.com/styxyyc/Kazumi-Native/releases/download/android-v0.5.5/$name")
+        release.getJSONArray("assets").put(old)
+        val rows=JSONArray().put(release).put(row("0.5.1"))
+        assertEquals(listOf("0.5.4"),compatibleReleases(rows,"0.5.5").map {it.version})
+        assertEquals(listOf("0.5.5"),compatibleReleases(rows,"0.5.4").map {it.version})
+        old.put("digest","bad")
+        assertTrue(compatibleReleases(rows,"0.5.5").isEmpty())
+    }
     @Test fun tampering(){
         val file=File.createTempFile("apk",".tmp")
         try{

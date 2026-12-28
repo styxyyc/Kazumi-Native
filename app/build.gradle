@@ -11,8 +11,8 @@ android {
         minSdk 34
         targetSdk 35
         testInstrumentationRunner 'net.kazumi.mobile.RuleSmokeTest'
-        versionCode 20
-        versionName '0.5.4'
+        versionCode 21
+        versionName '0.5.5'
     }
     buildFeatures { compose true }
     compileOptions {

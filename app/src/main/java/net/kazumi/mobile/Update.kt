@@ -24,9 +24,9 @@ import java.util.concurrent.TimeUnit
 private const val repo="styxyyc/Kazumi-Native"
 private const val releases="https://github.com/$repo/releases"
 private const val maxSize=256L*1024*1024
-internal data class AndroidUpdate(val version:String,val size:Long,val hash:String,val assetId:Long=0){
-    val tag get()="android-v$version"
-    val name get()="Kazumi-Android-$version.apk"
+internal data class AndroidUpdate(val version:String,val size:Long,val hash:String,val assetId:Long=0,val base:String=version){
+    val tag get()="android-v$base"
+    val name get()=if(base==version)"Kazumi-Android-$version.apk" else "Kazumi-Restore-$version.apk"
     val url get()="$releases/download/$tag/$name"
 }
 private val versionPattern=Regex("""(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})""")
@@ -92,25 +92,41 @@ internal fun downloadUrls(update:AndroidUpdate,direct:Boolean):List<String>{
     }
 }
 
-internal fun checkRelease(current:String,direct:Boolean=false):AndroidUpdate? {
-    val urls=metadataUrls(direct)
-    var checked=false
-    var failure:Exception?=null
-    for(url in urls){
-        try {
-            val rows=updateCall(url).execute().use {
-                if(!it.isSuccessful)throw IOException("GitHub HTTP ${it.code}")
+internal const val series="0.5.5"
+internal fun compatibleReleases(rows:JSONArray,current:String):List<AndroidUpdate>{
+    val latest=latestAndroid(rows,current)
+    val release=rows.rows().firstOrNull {it.text("tag_name")=="android-v$series" &&
+        !it.optBoolean("draft") && !it.optBoolean("prerelease")}
+    val assets=release?.optJSONArray("assets")?.rows().orEmpty()
+    val history=listOf(series,"0.5.4","0.5.2").filter {it!=current}.mapNotNull {version->
+        val entry=assets.singleOrNull {it.text("name")==AndroidUpdate(version,0,"",base=series).name &&
+            it.text("state")=="uploaded"} ?: return@mapNotNull null
+        AndroidUpdate(version,entry.optLong("size"),entry.text("digest").removePrefix("sha256:"),
+            entry.optLong("id"),series).takeIf {it.url==entry.text("browser_download_url") &&
+            it.size in 1..maxSize && it.hash.matches(Regex("[a-f0-9]{64}"))}
+    }
+    return (listOfNotNull(latest)+history).distinctBy {it.version}
+}
+
+internal fun checkRelease(current:String,direct:Boolean=false)=
+    releaseChoices(current,direct).firstOrNull {versionOrder(it.version)>versionOrder(current)}
+
+private fun releaseChoices(current:String,direct:Boolean):List<AndroidUpdate>{
+    var result:List<AndroidUpdate>?=null
+    for(url in metadataUrls(direct)){
+        try{
+            val rows=updateCall(url).apply {timeout().timeout(6,TimeUnit.SECONDS)}.execute().use {
+                if(!it.isSuccessful)throw IOException()
                 val src=requireNotNull(it.body).source()
                 require(!src.request(4L*1024*1024))
                 JSONArray(src.readUtf8())
             }
-            val offer=latestAndroid(rows,current)
-            if(offer!=null || !direct || !url.startsWith("https://cdn.jsdelivr.net/"))return offer
-            checked=true
-        }catch(e:Exception){failure=e}
+            val choices=compatibleReleases(rows,current)
+            if(choices.isNotEmpty() && rows.rows().any {it.text("tag_name")=="android-v$series"})return choices
+            if(result==null || choices.size>result.size)result=choices
+        }catch(_:Exception){}
     }
-    if(checked)return null
-    throw IOException("No Android release",failure)
+    return result ?: throw IOException("No Android release")
 }
 
 internal fun verifyDownload(file:File,update:AndroidUpdate){
@@ -133,7 +149,9 @@ private fun verifyPackage(context:Context,file:File,update:AndroidUpdate){
     val flags=PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
     val current=pm.getPackageInfo(context.packageName,flags)
     val apk=requireNotNull(pm.getPackageArchiveInfo(file.path,flags))
-    require(apk.packageName==current.packageName && apk.longVersionCode>current.longVersionCode &&
+    require(apk.packageName==current.packageName && (apk.longVersionCode>current.longVersionCode ||
+        (update.base==series && apk.longVersionCode==current.longVersionCode && apk.longVersionCode==21L &&
+            update.version!=current.versionName)) &&
         apk.versionName==update.version)
     val installed=requireNotNull(current.signingInfo).apkContentsSigners.toSet()
     val candidate=requireNotNull(apk.signingInfo)
@@ -143,47 +161,75 @@ private fun verifyPackage(context:Context,file:File,update:AndroidUpdate){
         (installed.size==1 && signers.size==1 && lineage.containsAll(installed))))
 }
 
-internal suspend fun downloadRelease(root:File,update:AndroidUpdate,direct:Boolean=false,progress:(Int)->Unit):File {
-    val urls=downloadUrls(update,direct)
+internal suspend fun downloadRelease(root:File,update:AndroidUpdate,direct:Boolean=false,progress:(Int)->Unit):File =
+    raceDownload(root,update,downloadUrls(update,direct).associateWith {url->{updateCall(url,true)}},progress)
+
+internal suspend fun raceDownload(root:File,update:AndroidUpdate,
+    routes:Map<String,()->okhttp3.Call>,progress:(Int)->Unit):File {
+    require(update.size in 1..maxSize)
+    root.mkdirs()
+    val remaining=routes.toMutableMap()
     var failure:Exception?=null
-    for(url in urls){
+    while(remaining.isNotEmpty()){
         currentCoroutineContext().ensureActive()
-        progress(0)
-        try {return fetchApk(root,update,url,progress)}
-        catch(e:CancellationException){throw e}
-        catch(e:Exception){failure=e}
+        progress(-1)
+        val calls=remaining.mapValues {it.value()}
+        val winner=java.util.concurrent.atomic.AtomicReference<String?>()
+        val left=java.util.concurrent.atomic.AtomicInteger(calls.size)
+        try {
+            return suspendCancellableCoroutine {continuation->
+                continuation.invokeOnCancellation {calls.values.forEach {it.cancel()}}
+                for((url,call) in calls)call.enqueue(object:okhttp3.Callback{
+                    private fun failed(error:Exception){
+                        if(left.decrementAndGet()==0 && continuation.isActive)
+                            continuation.resumeWith(Result.failure(error))
+                    }
+                    override fun onFailure(call:okhttp3.Call,e:IOException)=failed(e)
+                    override fun onResponse(call:okhttp3.Call,response:okhttp3.Response){
+                        var partial:File?=null
+                        try {
+                            response.use {
+                                if(it.code!=200)throw IOException("HTTP ${it.code}")
+                                val body=requireNotNull(it.body)
+                                require(body.contentLength() in listOf(-1L,update.size))
+                                val src=body.source()
+                                val sample=minOf(update.size,192L*1024)
+                                if(!src.request(sample) || src.buffer[0]!=80.toByte() ||
+                                    src.buffer[1]!=75.toByte())throw IOException("Invalid APK")
+                                if(!continuation.isActive || !winner.compareAndSet(null,url))throw IOException("Lost race")
+                                calls.values.filter {other->other!==call}.forEach {other->other.cancel()}
+                                val file=File.createTempFile("release-",".apk",root)
+                                partial=file
+                                var total=0L
+                                var last=-1
+                                file.outputStream().use {out->
+                                    val buffer=ByteArray(65536)
+                                    while(continuation.isActive){
+                                        val n=src.read(buffer)
+                                        if(n<0)break
+                                        total+=n
+                                        require(total<=update.size)
+                                        out.write(buffer,0,n)
+                                        val percent=(total*100/update.size).toInt()
+                                        if(percent!=last){progress(percent);last=percent}
+                                    }
+                                }
+                                if(!continuation.isActive)throw IOException("Cancelled")
+                                verifyDownload(file,update)
+                                continuation.resumeWith(Result.success(file))
+                                partial=null
+                            }
+                        }catch(e:Exception){partial?.delete();failed(e)}
+                    }
+                })
+            }
+        }catch(e:CancellationException){throw e}
+        catch(e:Exception){
+            failure=e
+            remaining.remove(winner.get() ?: break)
+        }
     }
     throw IOException("Download failed",failure)
-}
-
-private suspend fun fetchApk(root:File,update:AndroidUpdate,url:String,progress:(Int)->Unit):File {
-    val file=File.createTempFile("release-",".apk",root)
-    try {
-        val call=updateCall(url,true)
-        try {
-            call.execute().use {response->
-                if(!response.isSuccessful)throw IOException("GitHub HTTP ${response.code}")
-                val input=requireNotNull(response.body).byteStream()
-                file.outputStream().use {out->
-                    val buffer=ByteArray(65536)
-                    var total=0L
-                    var last=-1
-                    while(true){
-                        currentCoroutineContext().ensureActive()
-                        val count=input.read(buffer)
-                        if(count<0)break
-                        total+=count
-                        require(total<=update.size && total<=maxSize)
-                        out.write(buffer,0,count)
-                        val percent=(total*100/update.size).toInt()
-                        if(percent!=last){progress(percent);last=percent}
-                    }
-                }
-            }
-        }finally{call.cancel()}
-        verifyDownload(file,update)
-        return file
-    }catch(e:Exception){file.delete();throw e}
 }
 
 @Composable
@@ -191,6 +237,8 @@ internal fun UpdateDialog(close:()->Unit){
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
     val current=remember {context.packageManager.getPackageInfo(context.packageName,0).versionName.orEmpty()}
+    var choices by remember {mutableStateOf(emptyList<AndroidUpdate>())}
+    var expanded by remember {mutableStateOf(false)}
     var next by remember {mutableStateOf<AndroidUpdate?>(null)}
     var busy by remember {mutableStateOf(true)}
     var error by remember {mutableStateOf("")}
@@ -203,11 +251,12 @@ internal fun UpdateDialog(close:()->Unit){
         busy=true
         error=""
         try {
-            next=withContext(Dispatchers.IO){
+            choices=withContext(Dispatchers.IO){
                 root.listFiles()?.filter {it.extension=="apk" && it.lastModified()<System.currentTimeMillis()-86400000L}
                     ?.forEach {it.delete()}
-                checkRelease(current,directNetwork(context))
+                releaseChoices(current,directNetwork(context))
             }
+            next=choices.firstOrNull {versionOrder(it.version)>versionOrder(current)}
         }catch(e:CancellationException){throw e}
         catch(_:Exception){error="未能从 GitHub 获取 Android 版本，请重试。"}
         finally{busy=false}
@@ -243,14 +292,34 @@ internal fun UpdateDialog(close:()->Unit){
         Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
             Text("当前版本  $current",color=Muted)
             val update=next
-            if(update!=null)Text("新版 ${update.version} · Android 正式版 · ${update.size/1048576} MB")
+            if(choices.isNotEmpty() && !busy)Box {
+                TextButton({expanded=true}){Text("选择版本 · 历史回退  ▾")}
+                DropdownMenu(expanded,{expanded=false}){
+                    choices.forEach {item->
+                        DropdownMenuItem({Text(item.version+if(versionOrder(item.version)<versionOrder(current))"  ·  回退" else "  ·  更新")},{
+                            expanded=false
+                            if(next!=item){
+                                next=item
+                                ready=null
+                                needsAccess=false
+                                error=""
+                            }
+                        })
+                    }
+                }
+            }
+            if(update!=null){
+                Text("Kazumi ${update.version} · ${update.size/1048576} MB")
+                if(versionOrder(update.version)<versionOrder(current))
+                    Text("将覆盖安装旧版功能并保留新版更新器。请先备份重要数据，旧版可能无法识别新设置。无需卸载。")
+            }
             when {
                 error.isNotEmpty()->Text(error,color=MaterialTheme.colorScheme.error)
                 busy && update==null->Text("正在检查 GitHub 发布版本…")
-                busy->Text(if(progress in 0..99)"正在下载  $progress%" else if(progress==100)"正在校验安装包…" else "正在准备安装…")
+                busy->Text(if(progress in 0..99)"正在下载  $progress%" else if(progress==100)"正在校验安装包…" else "正在比较下载速度…")
                 update==null->Text("已是最新版本")
                 needsAccess->Text("请在系统设置中允许安装此来源的应用，返回后点「继续安装」。")
-                else->Text("直连优先使用 gh-proxy.com，使用 VPN 或系统代理时优先从 GitHub 下载。校验通过后由系统确认安装。")
+                else->Text("同时测速 GitHub 和备用线路，校验通过后由系统确认安装。")
             }
             if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
             TextButton({
@@ -261,7 +330,7 @@ internal fun UpdateDialog(close:()->Unit){
         }
     },confirmButton={
         if(!busy)next?.let {update->
-            TextButton({install(update)}){Text(if(ready!=null)"继续安装" else "下载并安装")}
+            TextButton({install(update)}){Text(if(ready!=null)"继续安装" else if(versionOrder(update.version)<versionOrder(current))"下载并回退" else "下载并安装")}
         } ?: if(error.isNotEmpty())TextButton({retry++}){Text("重试")} else Unit
     },dismissButton={TextButton(close){Text(if(busy)"取消" else "关闭")}})
 }

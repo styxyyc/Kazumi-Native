@@ -1,16 +1,30 @@
 [
   {
+    "tag_name": "android-v0.5.5",
+    "prerelease": false,
     "draft": false,
     "assets": [
       {
+        "browser_download_url": "https://github.com/styxyyc/Kazumi-Native/releases/download/android-v0.5.5/Kazumi-Android-0.5.5.apk",
+        "digest": "sha256:31c977cfec2509c3695cc6563cdf3700f6e14caa282cfd32b3e0155421502c4c",
+        "size": 27927588,
         "state": "uploaded",
-        "name": "Kazumi-Android-0.5.4.apk",
-        "browser_download_url": "https://github.com/styxyyc/Kazumi-Native/releases/download/android-v0.5.4/Kazumi-Android-0.5.4.apk",
-        "digest": "sha256:a931e6b3c545eb3b2ff1409e257a4615210472bda19646f00ab7500eea224237",
-        "size": 27915300
+        "name": "Kazumi-Android-0.5.5.apk"
+      },
+      {
+        "browser_download_url": "https://github.com/styxyyc/Kazumi-Native/releases/download/android-v0.5.5/Kazumi-Restore-0.5.4.apk",
+        "digest": "sha256:4be4d864789162f9b8088f70f56b2b21bb59be9479747aa7eb59660d2f1eb25f",
+        "size": 27927588,
+        "state": "uploaded",
+        "name": "Kazumi-Restore-0.5.4.apk"
+      },
+      {
+        "browser_download_url": "https://github.com/styxyyc/Kazumi-Native/releases/download/android-v0.5.5/Kazumi-Restore-0.5.2.apk",
+        "digest": "sha256:514130a84e1f39eccdcad412985ec74116dd5812b728539798dc4e7a8c734d68",
+        "size": 27480850,
+        "state": "uploaded",
+        "name": "Kazumi-Restore-0.5.2.apk"
       }
-    ],
-    "prerelease": false,
-    "tag_name": "android-v0.5.4"
+    ]
   }
 ]
