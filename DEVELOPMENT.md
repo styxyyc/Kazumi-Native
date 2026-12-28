@@ -6,7 +6,7 @@
 
 本版本使用 Apple 芯片 Mac、macOS 26.7.4、Xcode 27.3、Swift 6.4.4 和 macOS SDK 27.3 验证，应用部署下限为 macOS 26.0。准备完整 Xcode、其命令行开发工具和 Python 3。工程只引用本地 [KazumiCore](Core/Package.swift) 与系统 SDK，主图标、静音示例和隐私清单均随源码提供。
 
-继续开发可检出 `macos` 分支。复现 0.2.2 时，从[统一发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.2)解压 `Kazumi-macOS-0.2.2-Source.zip`，或运行 `git clone --single-branch --branch macos-v0.2.2 https://github.com/styxyyc/Kazumi-Native.git`。独立 Mac 工程只有原生 Mac 目标。需要实窗调试时在独占测试桌面打开 `Kazumi.xcodeproj`，选 `KazumiMac` 和“我的 Mac”。
+继续开发可检出 `macos` 分支。复现 0.2.4 时，从[统一发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.3)解压 `Kazumi-macOS-0.2.4-Source.zip`，或运行 `git clone --single-branch --branch macos-v0.2.4 https://github.com/styxyyc/Kazumi-Native.git`。独立 Mac 工程只有原生 Mac 目标。需要实窗调试时在独占测试桌面打开 `Kazumi.xcodeproj`，选 `KazumiMac` 和“我的 Mac”。
 
 ## 日常后台检查
 
@@ -27,14 +27,38 @@ bash Scripts/CheckMacPlayback.sh
 python3 Scripts/VerifyMacRecovery.py
 ```
 
-[回环检查](Scripts/VerifyMacRecovery.py) 将 40 秒静音片临时切成十段，只提供本机可访问的测试响应。第三段延迟发送，一轮验证切换，一轮验证原流恢复。检查结束会停止监听。两项均无需联网到外部站点。像素取自播放器自己的视频输出，不捕获桌面。命令行无法证明窗口焦点、鼠标命中和系统全屏动画正确。
+[回环检查](Scripts/VerifyMacRecovery.py) 将 40 秒静音片临时切成十段，只提供本机可访问的测试响应。第三段延迟发送，覆盖同源换线、跨来源、原流恢复、暂停、拖动、备用源失败、不同剪辑和关闭开关。检查结束会停止监听。像素取自播放器自己的视频输出，不捕获桌面。命令行无法证明窗口焦点、实体鼠标拖放和系统全屏动画正确。
 
-干净目录默认跳过两个网络用例与两个本地规则样本用例。可选项分别如下。后者需要另行准备的规则样本目录，不要把样本加入源码版本。
+0.2.4 增加[模拟账号往返](Scripts/VerifyMacTracking.swift)与原生栏目表格离屏检查。模拟两套磁盘媒体库共用同一服务，不读取钥匙串。需要导出启动图和浅色、深色并排动图时，使用下面的命令。预览写到本地构建目录，不含使用者的首页或窗口。
+
+~~~sh
+KAZUMI_MARK_PREVIEW=1 bash Scripts/CheckMac.sh
+~~~
+
+0.2.3 的[浏览回归](Scripts/VerifyMacBrowsing.swift)由同一命令行程序运行，覆盖翻页与预取、离线快照、图标在浅色和深色下的实际离屏绘制，以及一键安装的失败、重试与取消。命令行不会写入程序坞图标，也不会操作个人规则库。
+
+干净目录默认跳过三个网络用例与两个本地规则样本用例。可选项分别如下。后者需要另行准备的规则样本目录，不要把样本加入源码版本。
 
 ```sh
 KAZUMI_NETWORK_TESTS=1 xcrun swift test --package-path Core --scratch-path .builds/mac-background/Core --jobs 2
 KAZUMI_RULES_DIR="$PWD/.reference/KazumiRules" xcrun swift test --package-path Core --scratch-path .builds/mac-background/Core --jobs 2
 ```
+
+如需单独验证真实的仓库安装，完成后台构建后执行下面的命令。它读取默认仓库的公开索引和规则文件，验证后删除临时库。仅测试获取与安装，不搜索来源或请求视频。
+
+```sh
+nice -n 15 .builds/mac-background/VerifyMacPlayback --verify-mac-playback --verify-rule-index
+```
+
+[逐条安装回归](Scripts/VerifyMacRulePicks.swift)默认使用隔离的临时目录和自制响应，覆盖四个单条安装、批量补齐、同名冲突、并发、重试、取消、跨域与损坏库。若要复核实际网络，在运行过 `bash Scripts/CheckMac.sh` 后单独执行下列命令。会向随附的四个公开站点提交固定测试词并取回分集目录，不请求正片。
+
+```sh
+work=.builds/mac-background
+nice -n 15 "$work/VerifyMacPlayback" --verify-mac-playback --verify-mac-picks \
+  "$work/DerivedData/Build/Products/Debug/KazumiMac.app"
+```
+
+更新[直连备选](KazumiMac/MacRulePicks.json)时，对照公开仓库的固定提交，复核[许可](KazumiMac/MacRulePicks-MIT.txt)、目标域名与搜索方式，剔除需登录、静态密钥、验证码或 HTTP 明文的条目。同步更新离线样本和使用说明。不要将个人已装规则库、站点响应或真实媒体地址写入源码。
 
 ## 独占桌面的回归
 

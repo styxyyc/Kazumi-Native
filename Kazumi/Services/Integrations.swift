@@ -67,6 +67,8 @@ final class Integrations {
     private let mappingKey: String
     private(set) var profile: BangumiProfile?
     @ObservationIgnored private(set) var account: BangumiAccount?
+    @ObservationIgnored var accountChanged: ((BangumiAccount?, BangumiProfile?) -> Void)?
+    @ObservationIgnored private var identityRevision = 0
     private(set) var artwork: TMDBArtwork?
     private(set) var comments: DandanPlay?
     private(set) var davFolder: URL?
@@ -98,9 +100,12 @@ final class Integrations {
         defer { restoring = false }
         issue = nil
         do {
-            if let saved = try await vault.read(SignedInAccount.self, for: .bangumi) {
+            let revision = identityRevision
+            if let saved = try await vault.read(SignedInAccount.self, for: .bangumi),
+               revision == identityRevision, account == nil {
                 account = BangumiAccount(token: saved.token)
                 profile = saved.profile
+                accountChanged?(account, profile)
             }
         } catch { issue = readableError(error) }
         do {
@@ -131,8 +136,10 @@ final class Integrations {
         let user = try await client.profile()
         try Task.checkCancellation()
         try await vault.save(SignedInAccount(profile: user, token: token), for: .bangumi)
+        identityRevision &+= 1
         account = client
         profile = user
+        accountChanged?(client, user)
     }
 
     func connectArtwork(_ input: String) async throws {
@@ -146,8 +153,10 @@ final class Integrations {
 
     func removeBangumi() async throws {
         try await vault.remove(.bangumi)
+        identityRevision &+= 1
         profile = nil
         account = nil
+        accountChanged?(nil, nil)
     }
 
     func removeArtwork() async throws {

@@ -162,6 +162,7 @@ struct DetailView: View {
             }
         }
         .task(id: revision) { await load() }
+        .task(id: show.id) { app.tracking.refreshEpisodes(show.id) }
         .onChange(of: show.isPersonal ? entry?.show : nil) { _, value in
             if let value { show = value; revision += 1 }
         }

@@ -162,9 +162,16 @@ struct SourcePicker: View {
                     Text("搜索时会将上面的片名发送到你选择的网站。也可以单独选择一个来源。")
                 }
             }
+            if available.isEmpty || app.ruleSetup.busy || (neededSetup && app.ruleSetup.message != nil) {
+                Section {
+                    MacInstallRulesButton(compact: !available.isEmpty)
+                } footer: {
+                    Text("从当前仓库添加缺少的规则。可用项将启用，匹配时会向对应站点发送番名。")
+                }
+            }
             if available.isEmpty {
                 Section {
-                    Button("从规则仓库添加", systemImage: "shippingbox") { catalog = true }
+                    Button("逐条安装规则", systemImage: "checklist") { catalog = true }
                         .accessibilityIdentifier("browseSourceCatalog")
                     NavigationLink {
                         RuleManager()
@@ -190,6 +197,8 @@ struct SourcePicker: View {
             }
             if !available.isEmpty {
                 Section("已启用的视频源") {
+                    Button("逐条安装规则", systemImage: "checklist") { catalog = true }
+                        .accessibilityIdentifier("browseSourceCatalog")
                     ForEach(available) { rule in
                         NavigationLink {
                             RuleSearchPage(rules: [rule], keyword: keyword, request: request, choose: choose)
@@ -216,7 +225,7 @@ struct SourcePicker: View {
                 initialized = true
             }
         }
-        .navigationDestination(isPresented: $catalog) { RuleCatalogPage(returnToSource: true) }
+        .navigationDestination(isPresented: $catalog) { MacRuleBrowser(returnToSource: true) }
         .toolbar {
             if !available.isEmpty {
                 ToolbarItem(placement: .appAction) {

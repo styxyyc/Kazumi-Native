@@ -13,11 +13,23 @@ struct RuleManager: View {
         @Bindable var store = app.ruleStore
         List {
             Section {
+                MacInstallRulesButton()
+                NavigationLink {
+                    MacRuleBrowser()
+                } label: {
+                    Label("逐条安装规则", systemImage: "checklist")
+                }.accessibilityIdentifier("macChooseRules")
+            } footer: {
+                Text("一键安装只补齐当前仓库中的规则。逐条安装可从离线直连备选或当前仓库选择。新规则可用时会启用，已有规则和开关保持不变。")
+            }
+            Section {
                 Toggle("播放时自动匹配视频源", isOn: $store.automaticMatching)
                     .accessibilityIdentifier("automaticSourceMatching")
                 #if os(macOS)
                 if store.automaticMatching {
-                    Toggle("试播比较线路，卡顿时自动换源", isOn: $store.macCompareSources)
+                    Toggle("卡顿时自动换线或换源", isOn: $store.macAutoRecovery)
+                        .accessibilityIdentifier("macAutoRecovery")
+                    Toggle("开播前试播比较线路", isOn: $store.macCompareSources)
                         .accessibilityIdentifier("macCompareSources")
                 }
                 #endif
@@ -27,7 +39,7 @@ struct RuleManager: View {
                     LabeledContent("上次播放成功", value: last.name)
                 }
             } footer: {
-                Text("优先使用本集已选来源。自动匹配最多同时向三个已启用来源发送公开番名。试播会额外消耗流量，按出画速度和带宽选择线路。手动选源、本地文件和已存网址不参与试播。")
+                Text("持续卡顿 4 秒或短时间内多次卡顿时，会从当前位置试播同一集的备用线路和已启用来源。原线路恢复后会停止查找。自动匹配最多同时向三个来源发送番名，试播会额外消耗流量。手动选源、本地文件和已存网址不参与。")
             }
             Section {
                 NavigationLink {

@@ -4,6 +4,26 @@ import Testing
 @testable import KazumiCore
 
 @Suite struct MacLayoutTests {
+    @Test func prefetchTracksActualColumnsWithoutLoadingInvisibleShelves() {
+        for (width, expected) in [(474, 3), (968, 5), (1388, 8), (1600, 10)] {
+            let pane = MacBrowserLayout(.init(width: CGFloat(width), height: 720))
+            let grid = MacPosterGrid(layout: pane, accessibility: false)
+            #expect(grid.columns == expected)
+            #expect(MacPosterGrid(layout: pane, accessibility: true).columns <= expected)
+            #expect(grid.lookahead(visible: [], count: 48) == nil)
+            #expect(grid.lookahead(visible: [-1, 48], count: 48) == nil)
+            let top = grid.lookahead(visible: Set(0..<expected), count: 48)
+            #expect(top?.covers == expected..<(expected + min(expected * 2, 16)))
+            #expect(top?.needsPage == false)
+            let last = 48 - 3 * expected - 1
+            #expect(grid.lookahead(visible: [last - 1], count: 48)?.needsPage == false)
+            #expect(grid.lookahead(visible: [last], count: 48)?.needsPage == true)
+            #expect(grid.lookahead(visible: [46, 148], count: 48)?.covers == 47..<48)
+            #expect(grid.lookahead(visible: [47], count: 48)?.covers.isEmpty == true)
+            #expect(grid.lookahead(visible: [47], count: 96)?.needsPage == false)
+        }
+    }
+
     @Test func onlyMeasuredContentDecidesLayout() {
         for (window, sidebar, wide, two) in [
             (760, 286, false, false), (760, 178, false, false), (760, 0, true, false),

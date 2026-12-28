@@ -48,7 +48,14 @@ else
     echo "Mac 应用与宿主测试目标编译完成，未启动测试宿主和界面自动化。"
 fi
 test "$(plutil -extract DTPlatformName raw "$app/Contents/Info.plist")" = macosx
-for file in Dusk.mp4 Kazumi.icns Assets.car PrivacyInfo.xcprivacy; do
+files=(Dusk.mp4 Kazumi.icns Assets.car PrivacyInfo.xcprivacy)
+if [[ "$(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist")" -ge 5 ]]; then
+    files+=(Mac{Amber,Ocean,Teal,Indigo}{Default,Dark}.png)
+fi
+if [[ "$(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist")" -ge 6 ]]; then
+    files+=(MacRulePicks.json MacRulePicks-MIT.txt)
+fi
+for file in "${files[@]}"; do
     if [[ ! -s "$app/Contents/Resources/$file" ]]; then
         echo "应用缺少资源 $file" >&2
         exit 1

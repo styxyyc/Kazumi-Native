@@ -112,6 +112,9 @@ private struct MacPlayer: View {
         .onChange(of: workspace.app.ruleStore.macPreviewsAllowed) { _, _ in
             session.macPreviewSettingChanged()
         }
+        .onChange(of: workspace.app.ruleStore.macRecoveryAllowed) { _, _ in
+            session.macPreviewSettingChanged()
+        }
         .onChange(of: workspace.app.resumeRequest) { _, _ in
             if !session.showingSheet, !session.locked, !session.renderer.active, !recovery { session.play(true) }
         }

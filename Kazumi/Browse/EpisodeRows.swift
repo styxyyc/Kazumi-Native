@@ -300,7 +300,7 @@ struct EpisodeRows: View {
             }
         }
         Button(mark?.completed == true ? "标为未看" : "标为看过", systemImage: "checkmark.circle") {
-            app.edit(show) { entry in
+            app.edit(show, episode: episode) { entry in
                 if mark?.completed == true {
                     entry.progress[episode.number] = nil
                 } else {

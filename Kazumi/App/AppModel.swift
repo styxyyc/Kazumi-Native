@@ -5,6 +5,7 @@ import SwiftUI
 enum Destination: Hashable {
     #if os(macOS)
     case favorites
+    case chart(MacChart)
     #endif
     case show(Show)
     case artwork(Show, Namespace.ID)
@@ -113,6 +114,7 @@ struct Playlist: Identifiable {
 enum AppSheet: Identifiable {
     #if os(macOS)
     case folder(MovieFolder)
+    case ruleBrowser
     #endif
     case incoming(IncomingBatch)
     case organize(Show)
@@ -127,6 +129,7 @@ enum AppSheet: Identifiable {
         switch self {
         #if os(macOS)
         case .folder(let folder): "folder-" + folder.id.uuidString
+        case .ruleBrowser: "rule-browser"
         #endif
         case .incoming(let batch): "incoming-" + batch.id.uuidString
         case .settings: "settings"
@@ -161,7 +164,9 @@ final class AppModel {
     let discovery: Discovery
     let home = HomePreferences()
     let services = Integrations()
+    let tracking: BangumiSync
     let ruleStore: RuleStore
+    let ruleSetup = MacRuleSetup()
     let ruleTransport: any RuleTransport
     @ObservationIgnored var resolveTrack: @MainActor (PlayTrack) async throws -> URL = { try await $0.resolve() }
     #if os(macOS)
@@ -182,6 +187,7 @@ final class AppModel {
     @ObservationIgnored private var revision = 0
     @ObservationIgnored private let disk: LibraryDisk
     @ObservationIgnored private var storageProblem = false
+    var canSyncLibrary: Bool { !storageProblem }
     @ObservationIgnored private var ticket: (InfuseTicket, Show, Int)?
     #if os(iOS)
     @ObservationIgnored var openExternalURL: (URL) async -> Bool = { await UIApplication.shared.open($0) }
@@ -195,6 +201,7 @@ final class AppModel {
         discovery: Discovery = Discovery()
     ) {
         self.shortcuts = shortcuts
+        tracking = BangumiSync(libraryURL: store)
         self.discovery = discovery
         ruleStore = rules
         ruleTransport = transport
@@ -203,12 +210,20 @@ final class AppModel {
             storageProblem = true
             notice = "媒体库暂时无法读取，已保留原文件。请确认设备已解锁后重新打开应用。"
         }
+        services.accountChanged = { [weak self] account, profile in
+            guard let self else { return }
+            self.tracking.attach(account, profile: profile, to: self)
+        }
         if store == LocalFiles.library { downloads.attach(self) }
     }
 
-    func edit(_ show: Show, _ change: (inout LibraryEntry) -> Void) {
+    func edit(_ show: Show, episode: Episode? = nil, _ change: (inout LibraryEntry) -> Void) {
+        let before = tracking.enabled ? library.entries[show.id] : nil
         library.edit(show, operation: change)
         persist()
+        if !storageProblem, tracking.enabled {
+            tracking.changed(show.id, before: before, after: library.entries[show.id], episode: episode)
+        }
     }
     func persist() {
         #if os(macOS)

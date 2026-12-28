@@ -17,6 +17,11 @@ struct MediaPreview {
         let intro: Int
         let heightLimit: Int
         let speed: Double
+
+        // A cold seek into a redirected MP4 may involve several range requests.
+        // Recovery can keep trying while the original player remains on screen.
+        var recovering: Bool { previousDuration > 0 }
+        var budget: Duration { recovering ? .seconds(12) : .seconds(8) }
     }
 
     @MainActor private final class Seek {
@@ -24,7 +29,8 @@ struct MediaPreview {
     }
 
     static func prepare(
-        url: URL, userAgent: String?, target: Target, began: ContinuousClock.Instant
+        url: URL, userAgent: String?, target: Target, began: ContinuousClock.Instant,
+        onReady: @MainActor () -> Void = {}
     ) async throws -> Self {
         try Task.checkCancellation()
         let item = AppleEngine.mediaItem(url, userAgent: userAgent)
@@ -55,15 +61,22 @@ struct MediaPreview {
         // A ready item can still be minutes away from displaying video.
         // Measure the actual resume point, including page resolution and seek.
         func waitForMedia() async throws {
-            guard ContinuousClock.now - began < .seconds(8) else { throw URLError(.timedOut) }
+            guard ContinuousClock.now - began < target.budget else { throw URLError(.timedOut) }
+            guard item.status != .failed else { throw MediaError.unexpectedData }
             try await Task.sleep(for: .milliseconds(25))
         }
         while item.status == .unknown { try await waitForMedia() }
         guard item.status == .readyToPlay else { throw MediaError.unexpectedData }
+        onReady()
+        // A VOD manifest may acquire its duration just after readyToPlay.
+        // Never seek a live/indefinite timeline as if it were this episode.
+        if target.recovering || target.position > 0 {
+            while item.duration.isIndefinite || !item.duration.isValid { try await waitForMedia() }
+        }
         let duration = item.duration.seconds
         let opening = EpisodeTiming(duration: duration, intro: target.intro, outro: 0).opening
         let point = max(target.position, Double(opening))
-        if point > 0 || target.previousDuration > 0 {
+        if point > 0 || target.recovering {
             guard SourcePerformance.canResume(at: point, duration: duration, previous: target.previousDuration)
             else { throw MediaError.unexpectedData }
         }
@@ -93,7 +106,7 @@ struct MediaPreview {
         }
         let startup = (ContinuousClock.now - began) / .seconds(1)
         player.pause()
-        if target.previousDuration > 0 {
+        if target.recovering {
             let cushion = min(1.5 * target.speed, duration - point - 0.1)
             while bufferedSeconds(item, at: point) < cushion { try await waitForMedia() }
         }
@@ -140,12 +153,18 @@ struct MediaPreview {
         } else {
             log = item.accessLog()
         }
-        let event = log?.events.last
+        // After a seek/variant change the last entry may have no media bytes
+        // yet. Prefer the newest entry with an actual transfer measurement.
+        let event =
+            log?.events.last {
+                ($0.observedBitrate.isFinite && $0.observedBitrate > 0)
+                    || ($0.numberOfBytesTransferred > 0 && $0.transferDuration > 0)
+            } ?? log?.events.last
         var download: Double?
         var media: Double?
         if let event {
             let bits = Double(event.numberOfBytesTransferred) * 8
-            if event.observedBitrate > 0 {
+            if event.observedBitrate.isFinite, event.observedBitrate > 0 {
                 download = event.observedBitrate
             } else if bits > 0, event.transferDuration > 0 {
                 download = bits / event.transferDuration

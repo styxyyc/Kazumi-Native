@@ -20,7 +20,9 @@ with TemporaryDirectory(prefix="mac-recovery-", dir=work) as temp:
     files = {"/" + path.name: path.read_bytes() for path in directory.iterdir()
              if path.name in {"Dusk.m3u8", "init.mp4"} or path.suffix == ".m4s"}
 
-for name in ("stall", "resume"):
+cases = ("stall", "resume", "provider", "pause", "scrub", "unavailable", "wrongCut", "disable")
+files["/short.m3u8"] = files["/Dusk.m3u8"].split(b"\n4.m4s")[0] + b"\n4.m4s\n#EXT-X-ENDLIST\n"
+for name in cases:
     files[f"/{name}.m3u8"] = files["/Dusk.m3u8"].replace(b"\n2.m4s", f"\n{name}.m4s".encode(), 1)
     files[f"/{name}.m4s"] = files["/2.m4s"]
 files["/release"] = b"ok"
@@ -47,10 +49,10 @@ class Stream(BaseHTTPRequestHandler):
         self.end_headers()
         try:
             # Leave the third four-second segment partially delivered.
-            if self.path in ("/stall.m4s", "/resume.m4s"):
+            if self.path in {f"/{case}.m4s" for case in cases}:
                 self.wfile.write(data[:2048])
                 data = data[2048:]
-                gate = done if self.path == "/stall.m4s" else unblock
+                gate = unblock if self.path == "/resume.m4s" else done
                 if not gate.wait(42) or done.is_set():
                     return
             self.wfile.write(data)
@@ -64,7 +66,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Stream) as fixture:
     try:
         subprocess.run(
             ["nice", "-n", "15", str(check), "--verify-mac-playback", "--loopback", str(fixture.server_port)],
-            cwd=root, timeout=90, check=True,
+            cwd=root, timeout=300, check=True,
         )
     finally:
         done.set()

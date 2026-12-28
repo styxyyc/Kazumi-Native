@@ -12,6 +12,9 @@ actor ArtworkCache {
     private var originProbe: Task<Bool, Never>?
     private var probeDate = Date.distantPast
     private var inFlight: [String: Task<CGImage, Error>] = [:]
+    private var queue: [(url: URL, mode: String)] = []
+    private var workers = 0
+    private var queueOwner: UUID?
     private var generation = UUID()
     private final class WillDisplay {
         let image: CGImage
@@ -39,6 +42,8 @@ actor ArtworkCache {
 
     func clear() {
         generation = UUID()
+        queue.removeAll()
+        queueOwner = nil
         for task in inFlight.values { task.cancel() }
         inFlight = [:]
         images.removeAllObjects()
@@ -69,17 +74,61 @@ actor ArtworkCache {
         return [relay]
     }
 
-    func load(_ url: URL, maxPixels: Int, mode: String) async throws -> CGImage {
+    /// A new viewport supersedes queued work. At most three already-started
+    /// decodes can finish, and a visible tile can join any of those requests.
+    func prefetch(_ urls: [URL], mode: String, owner: UUID) {
+        guard !Task.isCancelled else { return }
+        queueOwner = owner
+        var seen = Set<URL>()
+        queue = urls.prefix(16).compactMap { url in
+            guard url.scheme == "https", url.host == "lain.bgm.tv", url.path.hasPrefix("/pic/cover/"),
+                url.user == nil, url.password == nil, url.port == nil, url.query == nil, url.fragment == nil,
+                seen.insert(url).inserted, WebAddress.allowed(url),
+                images.object(forKey: "\(mode):540@\(url.absoluteString)" as NSString) == nil
+            else { return nil }
+            return (url, mode)
+        }
+        drainQueue()
+    }
+
+    func stopPrefetch(owner: UUID) {
+        guard queueOwner == owner else { return }
+        queue.removeAll()
+        queueOwner = nil
+    }
+
+    private func drainQueue() {
+        while workers < 3, !queue.isEmpty {
+            let job = queue.removeFirst()
+            let epoch = generation
+            workers += 1
+            Task(priority: .utility) {
+                if generation == epoch {
+                    _ = try? await load(job.url, maxPixels: 540, mode: job.mode, displayed: false)
+                }
+                workers -= 1
+                drainQueue()
+            }
+        }
+    }
+
+    func load(_ url: URL, maxPixels: Int, mode: String, displayed: Bool = true) async throws -> CGImage {
         let key = "\(mode):\(maxPixels)@\(url.absoluteString)"
         let identity = "\(mode)@\(url.absoluteString)" as NSString
+        func markVisible() {
+            if displayed && !Task.isCancelled {
+                recentlyDisplayed.setObject(key as NSString, forKey: identity)
+            }
+        }
         if let cached = images.object(forKey: key as NSString) {
-            recentlyDisplayed.setObject(key as NSString, forKey: identity)
+            markVisible()
             return cached.image
         }
         let started = generation
         if let active = inFlight[key] {
             let image = try await active.value
             guard started == generation else { throw CancellationError() }
+            markVisible()
             return image
         }
         let task = Task { () throws -> CGImage in
@@ -109,7 +158,7 @@ actor ArtworkCache {
         let image = try await task.value
         guard started == generation, !task.isCancelled else { throw CancellationError() }
         images.setObject(WillDisplay(image), forKey: key as NSString, cost: image.height * image.bytesPerRow)
-        recentlyDisplayed.setObject(key as NSString, forKey: identity)
+        markVisible()
         return image
     }
 }
@@ -121,14 +170,16 @@ struct Artwork: View {
     var symbol = "film.stack"
     @AppStorage("imageMode") private var mode = "automatic"
     @State private var bitmap: CGImage?
+    @State private var displayedKey: String?
     @State private var failed = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var key: String { "\(mode):\(pixels)@" + (url?.absoluteString ?? "") }
 
     var body: some View {
         GeometryReader { proxy in
             ZStack {
                 Color.artworkFill
-                if let bitmap {
+                if displayedKey == key, let bitmap {
                     Image(decorative: bitmap, scale: 1)
                         .resizable()
                         .scaledToFill()
@@ -145,14 +196,19 @@ struct Artwork: View {
             .clipped()
         }
         .accessibilityHidden(true)
-        .task(id: "\(mode):\(pixels)@" + (url?.absoluteString ?? "")) {
+        .task(id: key) {
+            let requested = key
+            guard displayedKey != requested || bitmap == nil else { return }
             failed = false
             bitmap = nil
             guard let url else { return }
             do {
                 let result = try await ArtworkCache.shared.load(url, maxPixels: pixels, mode: mode)
                 try Task.checkCancellation()
-                withAnimation(reduceMotion ? nil : .easeIn(duration: 0.18)) { bitmap = result }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) {
+                    displayedKey = requested
+                    bitmap = result
+                }
             } catch { if !Task.isCancelled { failed = true } }
         }
     }
@@ -175,7 +231,7 @@ struct Poster: View {
         .overlay(alignment: .topTrailing) {
             if badge, let label = show.scoreLabel {
                 Label(label, systemImage: "star.fill")
-                    .font(.caption2.bold().monospacedDigit())
+                    .font(.system(size: 12, weight: .bold).monospacedDigit())
                     .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                     .labelStyle(ScoreStyle())
                     .padding(.horizontal, 7).padding(.vertical, 4)
@@ -229,11 +285,11 @@ struct PosterTile: View {
                         $0.clipShape(.rect(cornerRadius: 13, style: .continuous))
                     }
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(show.title).font(.subheadline.weight(.medium)).foregroundStyle(.primary)
-                        .lineLimit(2, reservesSpace: inShelf)
+                    Text(show.title).font(.system(size: 14, weight: .medium)).foregroundStyle(.primary)
+                        .lineLimit(2, reservesSpace: inShelf || subtitle != nil)
                         .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                     if let subtitle {
-                        Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text(subtitle).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
             }

@@ -1,0 +1,140 @@
+[
+  {
+    "upstream": "violetACER/kazumirules",
+    "revision": "cb9915999b16802cd47e0c8d4a9ed08e42c6cddf",
+    "rule": {
+      "api": "1",
+      "type": "anime",
+      "name": "FQDM",
+      "version": "2.1",
+      "muliSources": true,
+      "useWebview": true,
+      "useNativePlayer": true,
+      "usePost": false,
+      "useLegacyParser": false,
+      "adBlocker": false,
+      "userAgent": "",
+      "baseURL": "https://www.fqdm.cc/",
+      "referer": "",
+      "searchURL": "https://www.fqdm.cc/index.php/vod/search.html?wd=@keyword",
+      "searchList": "//div[@class='module-items module-card-items']/div[@class='module-card-item module-item']",
+      "searchName": "//div[@class='module-card-item-title']/a",
+      "searchResult": "//div[@class='module-card-item-title']/a",
+      "chapterRoads": "//div[@class='module-play-list']",
+      "chapterResult": "//a[@class='module-play-list-link']",
+      "searchMode": "xpath",
+      "chapterMode": "xpath",
+      "antiCrawlerConfig": {
+        "enabled": false
+      }
+    }
+  },
+  {
+    "upstream": "violetACER/kazumirules",
+    "revision": "cb9915999b16802cd47e0c8d4a9ed08e42c6cddf",
+    "rule": {
+      "api": "1",
+      "type": "anime",
+      "name": "blbl",
+      "version": "1.0",
+      "muliSources": true,
+      "useWebview": true,
+      "useNativePlayer": true,
+      "usePost": false,
+      "useLegacyParser": false,
+      "userAgent": "",
+      "baseURL": "https://www.blbl.tv/",
+      "searchURL": "https://www.blbl.tv/index.php/vod/search.html?wd=@keyword",
+      "searchList": "//div[@class='module-card-item module-item']",
+      "searchName": "//div[@class='module-card-item-title']",
+      "searchResult": "//a[@class='module-card-item-poster']",
+      "chapterRoads": "//div[@class='module-play-list']",
+      "chapterResult": "//a[@class='module-play-list-link']",
+      "referer": ""
+    }
+  },
+  {
+    "upstream": "violetACER/kazumirules",
+    "revision": "cb9915999b16802cd47e0c8d4a9ed08e42c6cddf",
+    "rule": {
+      "api": "1",
+      "type": "anime",
+      "name": "yhdmat",
+      "version": "1.0",
+      "muliSources": true,
+      "useWebview": true,
+      "useNativePlayer": true,
+      "usePost": false,
+      "useLegacyParser": false,
+      "adBlocker": false,
+      "userAgent": "",
+      "baseURL": "https://yhdm.at/",
+      "searchURL": "https://yhdm.at/search?q=@keyword",
+      "searchList": "//div[@id='search_list']/ul/li",
+      "searchName": "//h6/a",
+      "searchResult": "//h6/a",
+      "chapterRoads": "//div[@class='ep-panel mb-3']",
+      "chapterResult": "//ul/li/a",
+      "referer": "",
+      "searchMode": "xpath",
+      "chapterMode": "xpath"
+    }
+  },
+  {
+    "upstream": "JHeyzo/KazumiRules",
+    "revision": "90aafd25a187673822a13d911b6b2e0b1c2fd1b9",
+    "rule": {
+      "api": "9",
+      "type": "anime",
+      "name": "guangsu",
+      "version": "1.2",
+      "muliSources": true,
+      "useWebview": false,
+      "useNativePlayer": true,
+      "usePost": false,
+      "useLegacyParser": false,
+      "adBlocker": true,
+      "userAgent": "",
+      "baseURL": "https://api.guangsuapi.com/",
+      "searchURL": "",
+      "searchList": "",
+      "searchName": "",
+      "searchResult": "",
+      "chapterRoads": "",
+      "chapterResult": "",
+      "referer": "",
+      "searchMode": "api",
+      "chapterMode": "api",
+      "searchApiConfig": {
+        "request": {
+          "method": "GET",
+          "url": "https://api.guangsuapi.com/api.php/provide/vod/from/gsm3u8/",
+          "query": {
+            "ac": "list",
+            "wd": "@keyword"
+          }
+        },
+        "listPath": "$.list[*]",
+        "namePath": "$.vod_name",
+        "sourcePath": "$.vod_id",
+        "sourceTemplate": ""
+      },
+      "chapterApiConfig": {
+        "request": {
+          "method": "GET",
+          "url": "https://api.guangsuapi.com/api.php/provide/vod/from/gsm3u8/",
+          "query": {
+            "ac": "detail",
+            "ids": "@source"
+          }
+        },
+        "format": "delimited",
+        "roadNamesPath": "$.list[0].vod_play_from",
+        "roadEpisodesPath": "$.list[0].vod_play_url",
+        "roadSeparator": "$$$",
+        "episodeSeparator": "#",
+        "fieldSeparator": "$"
+      }
+    }
+  }
+]

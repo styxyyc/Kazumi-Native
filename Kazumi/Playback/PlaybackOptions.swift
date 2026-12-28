@@ -20,6 +20,13 @@ struct PlaybackOptions: View {
         Form {
             Section {
                 LabeledContent("当前来源", value: session.track.provider).accessibilityIdentifier("currentSource")
+                #if os(macOS)
+                if app.ruleStore.automaticMatching && session.canAutoSelect {
+                    @Bindable var rules = app.ruleStore
+                    Toggle("卡顿时自动换线或换源", isOn: $rules.macAutoRecovery)
+                        .accessibilityIdentifier("playerAutoRecovery")
+                }
+                #endif
                 if let sample = session.sourcePerformance {
                     let seconds = sample.startup.formatted(.number.precision(.fractionLength(2)))
                     let rate = sample.throughput.map {

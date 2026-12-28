@@ -99,8 +99,8 @@ struct Showcase: View {
                     paused.toggle()
                 } label: {
                     Image(systemName: paused ? "play.fill" : "pause.fill")
-                        .font(.caption2.bold()).foregroundStyle(.white)
-                        .frame(width: 28, height: 28).background(.black.opacity(0.42), in: Circle())
+                        .font(.body.bold()).foregroundStyle(.white)
+                        .frame(width: 32, height: 32).background(.black.opacity(0.48), in: Circle())
                         .frame(width: 44, height: 44).contentShape(Circle())
                 }
                 .buttonStyle(.plain)
@@ -211,7 +211,7 @@ private struct ShowcasePage: View {
                 }
                 .allowsHitTesting(false)
                 if wide, let synopsis = show.summary.nonEmpty, !typeSize.isAccessibilitySize {
-                    Text(synopsis).font(.subheadline).lineSpacing(4).lineLimit(2)
+                    Text(synopsis).font(.body).lineSpacing(4).lineLimit(2)
                         .foregroundStyle(.white.opacity(0.84)).allowsHitTesting(false)
                 }
                 HStack(spacing: 12) {
@@ -220,7 +220,7 @@ private struct ShowcasePage: View {
                         app.play(show)
                     } label: {
                         Label(resume ? "继续观看" : "播放", systemImage: "play.fill")
-                            .font(.headline).foregroundStyle(.black)
+                            .font(.system(size: 15, weight: .semibold)).foregroundStyle(.black)
                             .lineLimit(1).minimumScaleFactor(0.75)
                             .padding(.horizontal, typeSize.isAccessibilitySize ? 18 : 28).padding(.vertical, 8)
                             .frame(minWidth: 120, minHeight: 46)
@@ -264,7 +264,7 @@ struct MetadataLine: View {
                     .foregroundStyle(onDark ? .white.opacity(0.88) : Color.secondary)
             }
         }
-        .font((typeSize.isAccessibilitySize ? Font.caption : .subheadline).weight(.medium))
+        .font(.body.weight(.medium))
         .accessibilityElement(children: .combine)
     }
 }

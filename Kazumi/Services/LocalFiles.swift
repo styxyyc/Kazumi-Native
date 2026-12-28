@@ -196,12 +196,16 @@ final class RuleStore {
         didSet { defaults.set(automaticMatching, forKey: "automaticSourceMatching") }
     }
     #if os(macOS)
-    // Comparing media can use considerably more data than metadata lookup.
-    // Existing libraries keep their original behavior until opted in.
+    // A race before every first frame remains opt-in. Recovery only starts
+    // when buffered playback has actually stopped advancing.
     var macCompareSources: Bool {
         didSet { defaults.set(macCompareSources, forKey: "macCompareSources") }
     }
     var macPreviewsAllowed: Bool { automaticMatching && macCompareSources }
+    var macAutoRecovery: Bool {
+        didSet { defaults.set(macAutoRecovery, forKey: "macAutoRecovery") }
+    }
+    var macRecoveryAllowed: Bool { automaticMatching && macAutoRecovery }
     #endif
     private(set) var lastSuccessfulID: String?
 
@@ -213,6 +217,12 @@ final class RuleStore {
         automaticMatching = defaults.playbackEnabled("automaticSourceMatching")
         #if os(macOS)
         macCompareSources = defaults.bool(forKey: "macCompareSources")
+        // Respect an explicit opt-out made with the old combined toggle.
+        macAutoRecovery = defaults.playbackEnabled(
+            defaults.object(forKey: "macAutoRecovery") == nil ? "macCompareSources" : "macAutoRecovery")
+        if defaults.object(forKey: "macAutoRecovery") == nil {
+            defaults.set(macAutoRecovery, forKey: "macAutoRecovery")
+        }
         #endif
         lastSuccessfulID = defaults.string(forKey: "lastSuccessfulSource")
         guard FileManager.default.fileExists(atPath: file.path) else { return }

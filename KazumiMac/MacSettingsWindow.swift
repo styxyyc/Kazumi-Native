@@ -36,6 +36,7 @@ struct MacSettingsWindow: View {
                 Section("数据与支持") { rows([.backup, .network, .diagnostics, .about]) }
             }
             .listStyle(.sidebar)
+            .environment(\.defaultMinListRowHeight, 32)
             .navigationSplitViewColumnWidth(min: 165, ideal: 192, max: 256)
         } detail: {
             let pane = selected ?? .general
@@ -86,6 +87,7 @@ struct MacSettingsWindow: View {
 
 private struct MacGeneralPreferences: View {
     @Environment(AppModel.self) private var app
+    @Environment(MacWorkspace.self) private var workspace
     @AppStorage("appearance") private var appearance = "system"
     @AppStorage("accent") private var accent: Accent = .ocean
     @AppStorage("pauseShowcase") private var pauseShowcase = false
@@ -107,7 +109,7 @@ private struct MacGeneralPreferences: View {
                                 accent = item
                             } label: {
                                 Circle().fill(item.color.gradient)
-                                    .frame(width: 22, height: 22)
+                                    .frame(width: 24, height: 24)
                                     .overlay {
                                         if item == accent {
                                             Image(systemName: "checkmark").font(.caption.bold())
@@ -122,6 +124,7 @@ private struct MacGeneralPreferences: View {
                     }.buttonStyle(.plain).padding(.vertical, 4)
                 }
             }
+            MacIconPicker(selection: workspace.icon)
             Section("首页") {
                 NavigationLink {
                     HomeCustomization()
@@ -160,7 +163,7 @@ private struct MacGeneralPreferences: View {
                         RoundedRectangle(cornerRadius: 10).strokeBorder(accent.color, lineWidth: 2)
                     }
                 }
-                Text(title).font(.caption)
+                Text(title).font(.system(size: 12))
             }
         }
         .buttonStyle(.plain)

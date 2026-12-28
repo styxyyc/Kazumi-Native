@@ -13,10 +13,14 @@ struct AccountSettings: View {
                 Section {
                     LabeledContent("昵称", value: profile.nickname)
                     LabeledContent("用户名", value: profile.username)
-                    Button("导入动画收藏", systemImage: "square.and.arrow.down") { importing = true }
+                    if !app.tracking.enabled {
+                        Button("导入动画收藏", systemImage: "square.and.arrow.down") { importing = true }
+                    }
                 } footer: {
-                    Text("导入前可逐项处理追番状态冲突。更新线上收藏与评分请在番剧详情右上角的“更多”中操作。")
+                    Text("在番剧详情的“更多”里可修改 Bangumi 收藏、评分和可见范围。")
                 }
+                BangumiSyncSettings(profile: profile)
+                    .id(profile.id)
                 Section {
                     Button("断开 Bangumi", role: .destructive) { confirmLeave = true }
                 } footer: {
@@ -28,8 +32,8 @@ struct AccountSettings: View {
                 }
                 Section {
                     Label("首次验证只会读取你的个人资料。", systemImage: "person.crop.circle")
-                    Label("追番、播放历史和片单默认仅保存在本机。", systemImage: "iphone")
-                    Label("在线写入前会再次确认作品和可见范围。", systemImage: "checkmark.shield")
+                    Label("连接后可选择开启双向追番同步。", systemImage: "arrow.triangle.2.circlepath")
+                    Label("具体播放位置、片单和私人视频保留在本机。", systemImage: "checkmark.shield")
                 }.font(.subheadline)
             }
             Section {
@@ -40,6 +44,7 @@ struct AccountSettings: View {
         .sheet(isPresented: $importing) { CollectionImport() }
         .confirmationDialog("断开 Bangumi 并删除本机令牌？", isPresented: $confirmLeave, titleVisibility: .visible) {
             Button("断开连接", role: .destructive) {
+                app.tracking.pause()
                 Task {
                     do { try await app.services.removeBangumi() } catch { notice = readableError(error) }
                 }
@@ -196,6 +201,7 @@ struct RatingEditor: View {
     @State private var previous: BangumiRating?
     @State private var rating = BangumiRating(shelf: .wish)
     @State private var updateLocal = false
+    @State private var loadedAccount: Int?
     @State private var attempt = 0
     @State private var loaded = false
     @State private var working = false
@@ -223,7 +229,12 @@ struct RatingEditor: View {
                         } footer: {
                             Text("0 分表示移除评分。其他评论、标签和剧集进度不会改动。")
                         }
-                        Toggle("同时更新本机追番状态", isOn: $updateLocal)
+                        if app.tracking.enabled {
+                            Label("双向同步已开启，追番状态会同步到本机。", systemImage: "arrow.triangle.2.circlepath")
+                                .font(.callout).foregroundStyle(.secondary)
+                        } else {
+                            Toggle("同时更新本机追番状态", isOn: $updateLocal)
+                        }
                         Button("更新 Bangumi 收藏") { confirm = true }
                             .disabled(previous == rating)
                     }
@@ -257,6 +268,8 @@ struct RatingEditor: View {
             guard current.id == profile.id else { throw MediaError.message("账号已变更，请先重新连接。") }
             let existing = try await account.rating(show.id, profile: current)
             try Task.checkCancellation()
+            guard app.services.profile?.id == current.id else { throw MediaError.message("已切换账号，请重新打开。") }
+            loadedAccount = current.id
             previous = existing
             rating = existing ?? BangumiRating(shelf: app.library.entries[show.id]?.shelf ?? .wish)
             loaded = true
@@ -268,8 +281,12 @@ struct RatingEditor: View {
         working = true
         defer { working = false }
         do {
+            guard loadedAccount == profile.id else { throw MediaError.message("已切换账号，请重新打开。") }
             try await account.update(show.id, profile: profile, from: previous, to: rating)
-            if updateLocal { app.setShelf(show, rating.shelf) }
+            guard app.services.profile?.id == profile.id else { return }
+            if app.tracking.enabled {
+                app.tracking.confirmRating(show, shelf: rating.shelf, accountID: profile.id)
+            } else if updateLocal { app.setShelf(show, rating.shelf) }
             dismiss()
         } catch { notice = readableError(error) }
     }

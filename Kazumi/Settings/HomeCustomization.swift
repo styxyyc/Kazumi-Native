@@ -2,6 +2,7 @@ import SwiftUI
 
 enum HomeShelf: String, CaseIterable, Identifiable, Sendable {
     case resume, showcase, recent, today, following, season, suggestions, local, popular, favorites, ranking
+    case latest
 
     var id: String { rawValue }
     var title: String {
@@ -17,6 +18,7 @@ enum HomeShelf: String, CaseIterable, Identifiable, Sendable {
         case .popular: "热门动画"
         case .favorites: "我的喜爱"
         case .ranking: "高分佳作"
+        case .latest: "最新动画"
         }
     }
     var usesCatalog: Bool { !catalogParts.isEmpty }
@@ -27,6 +29,7 @@ enum HomeShelf: String, CaseIterable, Identifiable, Sendable {
         case .season: [.season]
         case .popular: [.trends]
         case .ranking: [.ranking]
+        case .latest: [.latest]
         default: []
         }
     }
@@ -64,6 +67,11 @@ final class HomePreferences {
         order = (saved.order.compactMap(HomeShelf.init(rawValue:)) + HomeShelf.allCases)
             .filter { inserted.insert($0).inserted }
         hidden = Set(saved.hidden.compactMap(HomeShelf.init(rawValue:)))
+        // Preserve a local-only home when upgrading a layout saved before the feed existed.
+        if !saved.order.contains(HomeShelf.latest.rawValue),
+            !visible.contains(where: { $0 != .latest && $0.usesCatalog && $0 != .suggestions }) {
+            hidden.insert(.latest)
+        }
     }
 
     /// A new process starts with the next batch. Short trips into a detail
@@ -90,6 +98,15 @@ final class HomePreferences {
         order.move(fromOffsets: indices, toOffset: target)
         save()
     }
+
+    /// AppKit reports an insertion gap in the original table, including the gap after its final row.
+    @discardableResult
+    func move(_ item: HomeShelf, toGap gap: Int) -> Bool {
+        guard let index = order.firstIndex(of: item), (0...order.count).contains(gap),
+              gap != index, gap != index + 1 else { return false }
+        move(from: IndexSet(integer: index), to: gap)
+        return true
+    }
     func reset() {
         hidden.removeAll()
         order = HomeShelf.allCases
@@ -107,6 +124,30 @@ struct HomeCustomization: View {
 
     var body: some View {
         let preferences = app.home
+        #if os(macOS)
+        VStack(alignment: .leading, spacing: 12) {
+            Label("拖动左侧手柄或栏目名称排序，勾选要显示的栏目。", systemImage: "arrow.up.arrow.down")
+                .foregroundStyle(.secondary)
+            MacHomeOrderTable(preferences: preferences, rows: preferences.order, hidden: preferences.hidden)
+                .frame(maxWidth: .infinity, minHeight: 180, maxHeight: .infinity)
+                .clipShape(.rect(cornerRadius: 10))
+            Text("空栏目会自动隐藏。“最新动画”放在最后时会自动向下加载，移到前面时可点标题继续浏览。")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Text("显示 \(preferences.visible.count) 个栏目").foregroundStyle(.secondary)
+                Spacer()
+                Button("恢复默认布局") { confirm = true }
+                    .disabled(!preferences.customized)
+                    .accessibilityIdentifier("resetHome")
+                    .confirmationDialog("恢复全部栏目和默认顺序？", isPresented: $confirm, titleVisibility: .visible) {
+                        Button("恢复全部栏目") { preferences.reset() }
+                        Button("取消", role: .cancel) {}
+                    }
+            }
+        }
+        .padding(20)
+        .navigationTitle("自定义首页")
+        #else
         List {
             Section {
                 ForEach(preferences.order) { item in
@@ -135,11 +176,7 @@ struct HomeCustomization: View {
                 }
                 .onMove(perform: preferences.move)
             } header: {
-                #if os(macOS)
-                Text("点按显示或隐藏，拖动栏目调整顺序")
-                #else
                 Text("轻点显示或隐藏，拖动右侧调整顺序")
-                #endif
             } footer: {
                 Text("点首页的“换一批”可更换精选和公开片单，点栏目标题可查看完整排序。空栏目会自动隐藏。追番新集只显示已缓存的近 14 天放送信息。喜爱推荐在本机计算。")
             }
@@ -158,5 +195,6 @@ struct HomeCustomization: View {
         #endif
         .navigationTitle("自定义首页")
         .inlineTitle()
+        #endif
     }
 }

@@ -37,6 +37,37 @@ public struct MacPlayerLayout: Equatable, Sendable {
     }
 }
 
+/// The same dimensions lay out the grid and determine when to request the
+/// next page. The sidebar is already excluded from the measured width.
+public struct MacPosterGrid: Equatable, Sendable {
+    public let inset: CGFloat
+    public let minimum: CGFloat
+    public let spacing: CGFloat = 13
+    public let columns: Int
+
+    public init(layout: MacBrowserLayout, accessibility: Bool) {
+        inset = layout.wide ? 28 : 20
+        minimum = accessibility ? 190 : layout.wide ? 142 : 126
+        let width = max(0, layout.size.width - 2 * inset)
+        columns = max(1, Int(exactly: ((width + spacing) / (minimum + spacing)).rounded(.down)) ?? 1)
+    }
+
+    public struct Lookahead: Equatable, Sendable {
+        public let covers: Range<Int>
+        public let needsPage: Bool
+    }
+
+    public func lookahead(visible: Set<Int>, count: Int) -> Lookahead? {
+        guard count > 0, let last = visible.filter({ $0 >= 0 && $0 < count }).max() else { return nil }
+        let start = last + 1
+        let cappedColumns = min(16, columns)
+        let ahead = min(16, max(cappedColumns * 2, visible.count))
+        let remaining = count - start
+        return Lookahead(covers: start..<(start + min(remaining, ahead)),
+                         needsPage: remaining <= max(ahead, cappedColumns * 3))
+    }
+}
+
 /// Destinations in logical content coordinates. A short final page stays at
 /// the trailing edge. Its predecessor is a page boundary, not end - stride.
 public struct MacShelfPage: Equatable, Sendable {

@@ -30,7 +30,7 @@ checkInfo DTPlatformName macosx
 checkInfo CFBundleName Kazumi
 version="$(readInfo CFBundleShortVersionString)"
 exe="Contents/MacOS/$(readInfo CFBundleExecutable)"
-for resource in Dusk.mp4 Kazumi.icns Assets.car PrivacyInfo.xcprivacy LICENSE NOTICE.md KazumiRules-MIT.txt THIRD_PARTY_LICENSES.md; do
+for resource in Dusk.mp4 Kazumi.icns Assets.car PrivacyInfo.xcprivacy LICENSE NOTICE.md KazumiRules-MIT.txt THIRD_PARTY_LICENSES.md Mac{Amber,Ocean,Teal,Indigo}{Default,Dark}.png MacRulePicks.json MacRulePicks-MIT.txt; do
     test -s "$sourceApp/Contents/Resources/$resource"
 done
 codesign --verify --deep --strict --verbose=2 "$sourceApp"

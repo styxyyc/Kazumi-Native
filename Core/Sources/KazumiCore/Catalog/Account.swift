@@ -124,27 +124,93 @@ public struct BangumiAccount: Sendable {
     }
 
     public func collections(_ profile: BangumiProfile) async throws -> [CollectedShow] {
-        var rows: [CollectedShow] = []
+        let rows: [CollectedShow] = try await pages(try path(profile), filters: ["subject_type": "2"],
+                                                   limit: 50, strict: false, decode: CollectedShow.init)
+        return rows.unique()
+    }
+
+    /// A preview may omit unreadable titles. Synchronization needs a complete
+    /// snapshot, including IDs whose public metadata is currently unavailable.
+    public func trackedSubjects(_ profile: BangumiProfile) async throws -> [TrackedSubject] {
+        try await pages(try path(profile), filters: ["subject_type": "2"], limit: 50, strict: true) {
+            try TrackedSubject($0)
+        }
+    }
+
+    private func pages<Row: Identifiable & Sendable>(
+        _ endpoint: String, filters: [String: String], limit: Int, strict: Bool,
+        decode: (JSONValue) throws -> Row?
+    ) async throws -> [Row] where Row.ID == Int {
+        var rows: [Row] = []
+        var seen = Set<Int>()
+        var total: Int?
         var offset = 0
-        let endpoint = try path(profile)
         while offset < 50_000 {
             try Task.checkCancellation()
-            let request = try api.request(
-                endpoint,
-                parameters: [
-                    "subject_type": "2", "limit": "50", "offset": String(offset),
-                ], token: token)
+            var parameters = filters
+            parameters["limit"] = String(limit)
+            parameters["offset"] = String(offset)
+            let request = try api.request(endpoint, parameters: parameters, token: token)
             let response = try JSONValue(data: await fetch(request))
-            guard case .array(let list) = response["data"], let count = response["total"].int, count >= 0 else {
+            try Task.checkCancellation()
+            guard case .array(let list) = response["data"], let count = response["total"].int,
+                  (0...50_000).contains(count) else {
                 throw MediaError.unexpectedData
             }
-            rows.append(contentsOf: list.compactMap(CollectedShow.init))
+            if strict, (total != nil && total != count) || offset + list.count > count
+                || (response["offset"].int ?? offset) != offset || list.count > limit {
+                throw MediaError.message("读取期间线上收藏发生变化，请重新同步。")
+            }
+            total = count
+            for node in list {
+                guard let item = try decode(node) else { continue }
+                if strict, !seen.insert(item.id).inserted {
+                    throw MediaError.message("收到重复收藏，已停止本次同步。")
+                }
+                rows.append(item)
+            }
             offset += list.count
-            if offset >= count { return rows.unique() }
+            if offset >= count { return rows }
             guard !list.isEmpty else { throw MediaError.message("收藏未完全读取，请重试。") }
             try await Task.sleep(for: .milliseconds(250))
         }
         throw MediaError.tooLarge
+    }
+
+    public func trackedEpisodes(_ id: Int) async throws -> [TrackedEpisode] {
+        guard id > 0 else { throw MediaError.unexpectedData }
+        let rows: [TrackedEpisode] = try await pages(
+            "/v0/users/-/collections/\(id)/episodes", filters: ["episode_type": "0"], limit: 500, strict: true
+        ) { try TrackedEpisode($0, subject: id) }
+        // Use the same ordinal projection as Bangumi.mainEpisodes. Season
+        // two may start at 13, and a special must never shift the numbering.
+        let ordered = rows.sorted { $0.sort < $1.sort }
+        guard Set(ordered.map(\.sort)).count == ordered.count else {
+            throw MediaError.message("普通集排序有重复，已保留本机进度。")
+        }
+        return ordered
+    }
+
+    public func updateEpisodes(
+        _ id: Int, profile expected: BangumiProfile, from previous: [TrackedEpisode], watched: Bool
+    ) async throws {
+        guard id > 0, !previous.isEmpty, previous.count <= 50, Set(previous.map(\.id)).count == previous.count,
+              previous.allSatisfy({ $0.id > 0 && $0.state == (watched ? 0 : 2) })
+        else { throw MediaError.unexpectedData }
+        let current = try await profile()
+        guard current.id == expected.id, try await rating(id, profile: current) != nil else {
+            throw MediaError.message("账号或线上追番已改变，未提交分集。")
+        }
+        let online = try await trackedEpisodes(id)
+        guard Set(previous).isSubset(of: Set(online)) else {
+            throw MediaError.message("其他设备刚刚修改了分集，请重新同步。")
+        }
+        try Task.checkCancellation()
+        var request = try api.request("/v0/users/-/collections/\(id)/episodes",
+                                      body: .object(["episode_id": .array(previous.map { .int($0.id) }),
+                                                     "type": .int(watched ? 2 : 0)]), token: token)
+        request.httpMethod = "PATCH"
+        _ = try await fetch(request)
     }
 
     public func rating(_ id: Int, profile: BangumiProfile) async throws -> BangumiRating? {

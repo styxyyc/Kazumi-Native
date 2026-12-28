@@ -79,6 +79,7 @@ struct MacLibraryWindow: View {
             guard phase == .active else { return }
             await app.services.restore()
             await app.reminders.refresh()
+            await app.tracking.whileActive()
         }
         #if DEBUG
         .task {
@@ -144,8 +145,25 @@ struct MacLibraryWindow: View {
             }
         }
         .listStyle(.sidebar)
+        .font(.system(size: 14, weight: .medium))
+        .environment(\.defaultMinListRowHeight, 34)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 10) {
+                if app.ruleStore.loadError == nil,
+                    app.ruleStore.rules.isEmpty || app.ruleSetup.busy || app.ruleSetup.message != nil {
+                    MacInstallRulesButton(compact: true)
+                }
+                Button {
+                    app.sheet = .ruleBrowser
+                } label: {
+                    Label("逐条安装规则", systemImage: "checklist")
+                        .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .font(.system(size: 13, weight: .medium)).buttonStyle(.plain)
+                .disabled(!workspace.canOpen)
+                .help("从直连备选或当前仓库选择要安装的规则")
+                .accessibilityIdentifier("macBrowseRules")
                 if let session = workspace.player {
                     Button { openWindow(id: "player") } label: {
                         Label {
@@ -163,14 +181,21 @@ struct MacLibraryWindow: View {
                 }
                 Divider()
                 HStack {
-                    SettingsLink { Label("设置", systemImage: "gearshape") }
+                    SettingsLink {
+                        Label("设置", systemImage: "gearshape")
+                            .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
                         .accessibilityIdentifier("macSettings")
-                    Spacer()
-                    Button("导入文件夹", systemImage: "folder.badge.plus") { workspace.choosingFolder = true }
+                    Button { workspace.choosingFolder = true } label: {
+                        Label("导入文件夹", systemImage: "folder.badge.plus")
+                            .frame(width: 32, height: 32).contentShape(Rectangle())
+                    }
                         .labelStyle(.iconOnly).accessibilityIdentifier("macImportFolder")
                         .help("导入文件夹  ⇧⌘O").disabled(!workspace.canOpen)
                 }
                 .buttonStyle(.borderless)
+                .font(.system(size: 14, weight: .medium))
             }
             .padding(.horizontal, 14).padding(.bottom, 14)
         }
@@ -218,6 +243,7 @@ struct MacLibraryWindow: View {
         case .history: MacCollectionView(collection: .history)
         case .storage: MediaStorageView()
         case .favorites: MacCollectionView(collection: .favorites)
+        case .chart(let chart): MacChartPage(chart: chart)
         case .group(let title): MacCollectionView(collection: .group(title))
         case .collection(let title, let shows, let captions):
             ScrollView { PosterWall(shows: shows, subtitle: { captions[$0.id] }).padding(.vertical, 16) }
@@ -236,6 +262,7 @@ struct MacLibraryWindow: View {
         case .sources(let request): SourcePicker(request: request, choose: app.start)
         case .downloads(let queue): DownloadSelection(queue: queue)
         case .rules: RuleManager()
+        case .ruleBrowser: MacRuleBrowser()
         case .backup: BackupView()
         }
     }

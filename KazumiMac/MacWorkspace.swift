@@ -8,6 +8,8 @@ import UserNotifications
 @MainActor @Observable
 final class MacWorkspace {
     let app: AppModel
+    let icon = MacIconSelection()
+    var didLaunch = false
     private(set) var player: PlaybackSession?
     var choosingFiles = false
     var choosingFolder = false

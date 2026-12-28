@@ -35,6 +35,8 @@ final class PlaybackSession {
     @ObservationIgnored private var bufferingWindow = BufferingWindow()
     @ObservationIgnored private var lastPosition: Double?
     @ObservationIgnored private var retryAfter = ContinuousClock.now
+    @ObservationIgnored private var failedAt: Double?
+    @ObservationIgnored private var failuresAtPosition = 0
     @ObservationIgnored private var blockedURLs = Set<URL>()
     @ObservationIgnored private var blockedRoutes = Set<SourceSelection.Route>()
     private(set) var problem: String?
@@ -306,6 +308,7 @@ final class PlaybackSession {
         cancelRecovery()
         blockedURLs.removeAll()
         blockedRoutes.removeAll()
+        clearFailures()
         retryAfter = .now
         sourcePerformance = nil
         let generation = UUID()
@@ -616,6 +619,7 @@ final class PlaybackSession {
         if renderer.active { renderer.seek(to: time); return }
         guard engine.ready, renderer.stage != .loading else { return }
         cancelRecovery()
+        clearFailures()
         if finished { finished = false; showNext = false }
         engine.seek(time)
         together.localChange(seek: true)
@@ -842,10 +846,7 @@ extension PlaybackSession {
         let race: SourceSelection
     }
 
-    private var allowsComparison: Bool {
-        #if os(macOS)
-        guard model?.ruleStore.macPreviewsAllowed == true else { return false }
-        #endif
+    var canAutoSelect: Bool {
         #if os(iOS) || os(macOS)
         guard automaticSource, !queue.isTest, show.id > 0, !queue.request.download,
             let model, model.ruleStore.automaticMatching, let rule = track.rule,
@@ -857,8 +858,16 @@ extension PlaybackSession {
         #endif
     }
 
+    private func allowsSelection(recovering: Bool) -> Bool {
+        #if os(macOS)
+        guard let rules = model?.ruleStore,
+              recovering ? rules.macRecoveryAllowed : rules.macPreviewsAllowed else { return false }
+        #endif
+        return canAutoSelect
+    }
+
     private func selectionPlan(recovering: Bool) -> SelectionPlan? {
-        guard allowsComparison, !picture.active, let model else { return nil }
+        guard allowsSelection(recovering: recovering), !picture.active, let model else { return nil }
         // The original lookup belongs to the episode that opened the player.
         // Rebuild the request after a manual or automatic episode change.
         let request =
@@ -888,9 +897,7 @@ extension PlaybackSession {
         let fresh = candidate.queue
         let next = fresh.tracks[fresh.initial]
         let preview = candidate.preview
-        #if os(macOS)
-        guard allowsComparison else { return false }
-        #endif
+        guard allowsSelection(recovering: recovering) else { return false }
         guard !closed, !picture.active, fresh.show.id == show.id, next.number == track.number,
             let rule = next.rule, plan.lookup.permits(rule)
         else { return false }
@@ -911,6 +918,7 @@ extension PlaybackSession {
             waitToken = trackGeneration
             watchdog?.cancel()
             controls = true
+            clearFailures()
             retryAfter = .now + .seconds(15)
         }
         pendingResume = position
@@ -937,7 +945,7 @@ extension PlaybackSession {
         #if os(iOS)
         guard UIApplication.shared.applicationState == .active else { return false }
         #endif
-        return allowsComparison
+        return allowsSelection(recovering: true)
     }
 
     // Periodic observers may stop before the last rendered frame. Use the
@@ -956,15 +964,16 @@ extension PlaybackSession {
     #if os(macOS)
     func macPreviewSettingChanged() {
         guard !closed else { return }
-        if allowsComparison {
-            if engine.ready { monitorSource() }
-            return
+        if allowsSelection(recovering: true) {
+            if engine.ready, !recoveringSource { monitorSource() }
+        } else {
+            watchdog?.cancel()
+            cancelRecovery()
+            clearFailures()
         }
-        watchdog?.cancel()
-        cancelRecovery()
         // During startup the comparison is the resolver. Cancel its task
         // group and continue this episode via the normal one-source path.
-        if comparingSources, resolving {
+        if comparingSources, resolving, !allowsSelection(recovering: false) {
             open(index, resume: openingPending ? nil : pendingResume, startPlaying: playWhenReady, keepChoice: true)
         }
     }
@@ -972,7 +981,7 @@ extension PlaybackSession {
 
     private func monitorSource() {
         watchdog?.cancel()
-        guard allowsComparison, resolvedURL?.isFileURL == false else { return }
+        guard allowsSelection(recovering: true), resolvedURL?.isFileURL == false else { return }
         let generation = trackGeneration
         watchdog = Task { [weak self] in
             while !Task.isCancelled {
@@ -991,6 +1000,11 @@ extension PlaybackSession {
         bufferingWindow = BufferingWindow()
     }
 
+    private func clearFailures() {
+        failedAt = nil
+        failuresAtPosition = 0
+    }
+
     private func checkProgress() {
         let now = ContinuousClock.now
         guard mayRecover, now >= retryAfter else {
@@ -998,6 +1012,10 @@ extension PlaybackSession {
             return
         }
         let point = mediaPosition
+        if let failedAt, abs(point - failedAt) > 0.75 { clearFailures() }
+        // Bound repeated provider searches when every candidate has failed
+        // and the same picture is still frozen. A fresh open or seek resets it.
+        guard failuresAtPosition < 2 else { return }
         let frozen = point.isFinite && lastPosition.map { abs(point - $0) < 0.05 } == true
         lastPosition = point
         let waiting = frozen && stalled
@@ -1020,6 +1038,9 @@ extension PlaybackSession {
             if let alternative, self.usePreview(alternative, plan: plan, recovering: true) { return }
             // Leave a recovering stream alone and avoid a hot loop when all
             // providers are unavailable. Manual retry remains available.
+            self.failedAt = point
+            self.failuresAtPosition += 1
+            if self.failuresAtPosition == 2 { self.flash("暂时没有更流畅的线路，可手动切换视频源") }
             self.retryAfter = .now + .seconds(12)
         }
     }

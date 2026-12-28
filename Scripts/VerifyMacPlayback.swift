@@ -1,20 +1,20 @@
 // Link only the Debug library. No NSApplication, test host, windows,
-// remote commands, audio output or on-disk user library. Only the optional
-// recovery check uses HTTP, exclusively with the loopback fixture.
+// remote commands, audio output or on-disk user library. Only explicit
+// --loopback, --verify-rule-index and --verify-mac-picks checks use the network.
 import AVFoundation
 import Foundation
 import KazumiCore
 import QuartzCore
 @testable import Kazumi
 
-private struct Failure: Error, CustomStringConvertible {
+struct Failure: Error, CustomStringConvertible {
     let description: String
     init(_ message: String) { description = message }
 }
 
 @main @MainActor
 struct VerifyMacPlayback {
-    private static func check(_ condition: Bool, _ message: String) throws {
+    static func check(_ condition: Bool, _ message: String) throws {
         if !condition { throw Failure(message) }
     }
 
@@ -33,14 +33,20 @@ struct VerifyMacPlayback {
         let file = URL.temporaryDirectory.appending(path: suite + ".json")
         let store = RuleStore(file: file, defaults: defaults)
         try check(!store.macPreviewsAllowed, "试播应默认关闭")
+        try check(store.macRecoveryAllowed, "卡顿恢复应独立启用")
         store.automaticMatching = true
         store.macCompareSources = true
         try check(RuleStore(file: file, defaults: defaults).macPreviewsAllowed, "未保存试播偏好")
         store.automaticMatching = false
-        try check(!store.macPreviewsAllowed, "停用自动匹配后仍允许试播")
+        try check(!store.macPreviewsAllowed && !store.macRecoveryAllowed, "停用自动匹配后仍允许试播")
         store.macCompareSources = false
         store.automaticMatching = true
         try check(!store.macPreviewsAllowed, "关闭试播后仍允许试播")
+        try check(RuleStore(file: file, defaults: defaults).macRecoveryAllowed, "关闭起播比较影响了卡顿恢复")
+        store.macAutoRecovery = false
+        try check(!RuleStore(file: file, defaults: defaults).macRecoveryAllowed, "没有保存卡顿恢复偏好")
+        defaults.removeObject(forKey: "macAutoRecovery")
+        try check(!RuleStore(file: file, defaults: defaults).macRecoveryAllowed, "忽略了旧版本明确关闭的选择")
     }
 
     // Reading the player's own decode output needs no screen recording.
@@ -81,9 +87,10 @@ struct VerifyMacPlayback {
         throw Failure("换线后无法读取与播放器时钟对应的解码画面")
     }
 
-    private static func isolatedApp(_ file: URL, rules: RuleStore? = nil) -> AppModel {
+    static func isolatedApp(_ file: URL, rules: RuleStore? = nil,
+                                    transport: any RuleTransport = PlaybackFixture()) -> AppModel {
         let offline = Discovery(cache: nil, observePath: false) { _ in throw URLError(.notConnectedToInternet) }
-        return AppModel(store: file, rules: rules ?? RuleStore(), transport: PlaybackFixture(), discovery: offline)
+        return AppModel(store: file, rules: rules ?? RuleStore(), transport: transport, discovery: offline)
     }
 
     private static func exerciseNavigation() throws {
@@ -284,21 +291,48 @@ struct VerifyMacPlayback {
         print("离线选源通过。反序线路仍选第 2 集，续播 9 秒，覆盖关闭试播、手选、关闭窗口和取消后的迟到结果。")
     }
 
-    private static func exerciseRecovery(port: UInt16, originalResumes: Bool) async throws {
+    private struct RecoveryTransport: RuleTransport {
+        static let backup = "回归 · 第二来源"
+        func load(_ request: URLRequest, for rule: SourceRule) async throws -> Data {
+            guard rule.name == Self.backup else { throw MediaError.unexpectedData }
+            if request.url?.path == "/show/42" {
+                return Data("""
+                    <html><body><ul>
+                    <li><a href="/other/wrong.mp4">预告</a></li>
+                    <li><a href="/other/2.mp4">第 2 集</a></li>
+                    <li><a href="/other/1.mp4">第 1 集</a></li>
+                    </ul></body></html>
+                    """.utf8)
+            }
+            return try await PlaybackFixture().load(request, for: PlaybackFixture.makeRule())
+        }
+    }
+
+    private enum Scenario: String { case stall, resume, provider, pause, scrub, unavailable, wrongCut, disable }
+
+    private static func exerciseRecovery(port: UInt16, scenario: Scenario) async throws {
         guard let base = URL(string: "http://127.0.0.1:\(port)/") else { throw Failure("回环地址无效") }
-        let name = originalResumes ? "resume" : "stall"
+        let name = scenario.rawValue
+        let originalResumes = scenario == .resume
+        let crossSource = scenario == .provider
+        let expected = crossSource ? "/other/2.mp4" : "/b/2.m3u8"
         let rules = RuleStore(file: LocalFiles.root.appending(path: name + "-rules.json"))
         try rules.install([PlaybackFixture.makeRule()])
         rules.automaticMatching = true
-        rules.macCompareSources = true
+        rules.macCompareSources = false
+        try check(rules.macRecoveryAllowed && !rules.macPreviewsAllowed, "两种试播放在了一起")
         let show = Show(id: 42, title: PlaybackFixture.title, episodeCount: 2)
         let file = LocalFiles.root.appending(path: name + "-history.json")
-        let app = isolatedApp(file, rules: rules)
+        let app = isolatedApp(file, rules: rules, transport: RecoveryTransport())
         let workspace = MacWorkspace(app: app)
         let search = PlaybackLookup(
             request: PlayRequest(show, number: 2), binding: nil, store: rules, transport: PlaybackFixture(),
             lastSuccessful: nil)
-        guard let queue = try await search.next() else { throw Failure("无法构建断流测试队列") }
+        guard var queue = try await search.next() else { throw Failure("无法构建断流测试队列") }
+        if crossSource {
+            queue.roads = Array(queue.roads.prefix(1))
+            try rules.install([PlaybackFixture.makeRule(RecoveryTransport.backup)])
+        }
         @MainActor final class RecoveryProbe {
             var started = false
             var attempts = 0
@@ -308,10 +342,15 @@ struct VerifyMacPlayback {
         app.resolveTrack = { track in
             guard track.number == 2 else { throw Failure("备用线路越过目标集号") }
             if track.url.path == "/a/2.mp4" { return base.appending(path: name + ".m3u8") }
-            guard probe.started, track.url.path == "/b/2.m3u8" else { throw MediaError.status(503) }
+            guard probe.started, track.url.path == expected else { throw MediaError.status(503) }
             probe.attempts += 1
-            if originalResumes {
+            if originalResumes || scenario == .disable || scenario == .pause || scenario == .scrub {
                 do { try await Task.sleep(for: .seconds(7)) } catch { probe.cancelled = true; throw error }
+            }
+            if scenario == .unavailable || scenario == .wrongCut {
+                try await Task.sleep(for: .milliseconds(250))
+                if scenario == .unavailable { throw MediaError.status(503) }
+                return base.appending(path: "short.m3u8")
             }
             return base.appending(path: "Dusk.m3u8")
         }
@@ -322,11 +361,19 @@ struct VerifyMacPlayback {
         let container = CALayer()
         container.bounds = CGRect(x: 0, y: 0, width: 960, height: 540)
         defer { workspace.closePlayer(); host.detach() }
-        try await eventually("断流前的媒体未起播", seconds: 12) { session.engine.playing }
         let engine = session.engine
         let original = engine.player
         let old = engine.surface
         host.display(old, player: original, in: container, fill: false)
+        do {
+            try await eventually("断流前的媒体未起播", seconds: 12) { session.engine.playing }
+        } catch {
+            print(name, "ready", engine.ready, "clock", engine.position, "duration", engine.duration,
+                  "status", original.timeControlStatus.rawValue, "range", original.currentItem?.loadedTimeRanges ?? [],
+                  "issue", session.issue ?? "none", "track", session.track.url.path)
+            throw error
+        }
+        try check(session.sourcePerformance == nil && probe.attempts == 0, "未卡顿就抢先试播")
         probe.started = true
         let before = try await decodedFrame(engine, after: 1)
         try await eventually("未在第 3 个分片遇到预期断流", seconds: 16) {
@@ -342,7 +389,28 @@ struct VerifyMacPlayback {
         try check(checkpoint.isFinite && checkpoint > 6 && abs(engine.position - checkpoint) < 0.3 &&
             original.timeControlStatus == .waitingToPlayAtSpecifiedRate && session.recoveringSource,
             "试播没有保留卡顿现场")
-        if originalResumes {
+        if scenario == .unavailable || scenario == .wrongCut {
+            try await eventually("失败的备用线路没有结束", seconds: 15) { !session.recoveringSource }
+            try await Task.sleep(for: .seconds(1))
+            try check(engine.player === original && engine.surface === old && probe.attempts == 1,
+                      "不可用或剪辑不符的源接管了原视频")
+            print(scenario == .wrongCut ? "已拒绝时长相差 20 秒的不同剪辑。" : "备用源失败，保留原播放器并避免立即重试。")
+            return
+        } else if scenario == .pause || scenario == .scrub {
+            if scenario == .pause { session.play(false) } else { session.scrubbing(true) }
+            try await eventually("手动操作后仍在试播") { probe.cancelled }
+            try check(engine.player === original && !session.recoveringSource && original.rate == 0,
+                      "暂停或拖动后自动切换或恢复了播放")
+            print(scenario == .pause ? "手动暂停已取消试播，播放器保持暂停。" : "开始拖动后已取消试播，保持原进度。")
+            return
+        } else if scenario == .disable {
+            rules.macAutoRecovery = false
+            session.macPreviewSettingChanged()
+            try await eventually("关闭自动恢复后仍在试播") { probe.cancelled }
+            try check(engine.player === original && !session.recoveringSource, "关闭设置后切换了线路")
+            print("试播中关闭卡顿恢复，已停止查找并保留原播放器。")
+            return
+        } else if originalResumes {
             let config = URLSessionConfiguration.ephemeral
             config.urlCredentialStorage = nil
             config.httpCookieStorage = nil
@@ -364,7 +432,11 @@ struct VerifyMacPlayback {
             try check(abs((app.library.entries[show.id]?.progress[2]?.elapsed ?? 0) - checkpoint) < 1,
                       "换线时没有保存冻结点")
             host.display(engine.surface, player: engine.player, in: container, fill: false)
-            try check(session.track.url.path == "/b/2.m3u8" && old.superlayer == nil, "没有切换到正确的备用视频层")
+            try check(session.track.url.path == expected && old.superlayer == nil, "没有切换到正确的备用视频层")
+            if crossSource {
+                try check(session.track.rule?.name == RecoveryTransport.backup, "没有切换到第二来源")
+                print("原站仅一条线路，已从第二来源按集号找到第 2 集。")
+            }
         }
         let after = try await decodedFrame(engine, after: checkpoint + 0.25)
         try check(before != after && engine.position < checkpoint + 4 && session.track.number == 2 && probe.attempts == 1,
@@ -450,9 +522,16 @@ struct VerifyMacPlayback {
                 UserDefaults.kazumi.removePersistentDomain(forName: domain)
             }
             if arguments.count == 4, arguments[2] == "--loopback", let port = UInt16(arguments[3]), port > 1023 {
-                try await exerciseRecovery(port: port, originalResumes: false)
-                try await exerciseRecovery(port: port, originalResumes: true)
-            } else if arguments.count == 3 {
+                for scenario in [Scenario.stall, .provider, .resume, .pause, .scrub, .unavailable, .wrongCut, .disable] {
+                    try await exerciseRecovery(port: port, scenario: scenario)
+                }
+            } else if arguments.count == 3, arguments[2] == "--verify-rule-index" {
+                try await verifyRuleIndex()
+            } else if arguments.count == 4, arguments[2] == "--verify-mac-picks", let bundle = Bundle(path: arguments[3]) {
+                try await liveRulePicks(bundle: bundle)
+            } else if arguments.count == 4, let bundle = Bundle(path: arguments[3]) {
+                try await verifyTracking()
+                try await verifyBrowsing(bundle: bundle)
                 try await verify(URL(fileURLWithPath: arguments[2]))
             } else {
                 throw Failure("检查参数错误")

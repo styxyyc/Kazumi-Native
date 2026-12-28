@@ -69,6 +69,9 @@ struct HomeContent {
             case .popular: titles = feed.trends
             case .favorites: titles = collected.filter(\.favorite).map(\.show)
             case .ranking: titles = feed.ranking
+            case .latest:
+                guard visible.last != .latest else { continue }
+                titles = feed.latest ?? []
             }
             if !titles.isEmpty {
                 rows.append(row)
@@ -139,13 +142,14 @@ struct HomeView: View {
                     default:
                         PosterShelf(
                             title: row.title, shows: content.catalog[row] ?? [], width: width, inset: inset,
-                            captions: content.captions[row] ?? [:], preview: content.previews[row]
+                            captions: content.captions[row] ?? [:], preview: content.previews[row],
+                            shelf: row
                         )
                         .id(HomeRowID(row: row, batch: content.previews[row] == nil ? 0 : batch))
                     }
                 }
                 #if os(macOS)
-                if content.rows.isEmpty && !loading {
+                if content.rows.isEmpty && !loading && !(visible.contains(.latest) && feed.hasContent(.latest)) {
                     MacLocalWelcome(issue: issue) { Task { await app.discovery.retry(parts) } }
                         .padding(.horizontal, inset)
                 } else if issue != nil && !app.discovery.offline && !loading {
@@ -171,7 +175,6 @@ struct HomeView: View {
                         Task { await app.discovery.retry(parts) }
                     }.font(.subheadline).padding(.horizontal, inset)
                 }
-                #endif
                 NavigationLink(value: Destination.homeLayout) {
                     Label("自定义首页", systemImage: "slider.horizontal.3")
                         .font(.subheadline.weight(.medium))
@@ -179,9 +182,19 @@ struct HomeView: View {
                 .buttonStyle(.glass)
                 .frame(maxWidth: .infinity)
                 .accessibilityIdentifier("customizeHome")
+                #endif
+                #if os(macOS)
+                if visible.last == .latest, feed.hasContent(.latest) {
+                    SectionHeading(title: HomeShelf.latest.title, destination: .chart(.latest))
+                        .padding(.horizontal, inset)
+                }
+                #endif
             }
             .padding(.top, 6)
-            .padding(.bottom, 32)
+            .padding(.bottom, visible.last == .latest && feed.hasContent(.latest) ? 14 : 32)
+            if visible.last == .latest, feed.hasContent(.latest) {
+                MacCatalogGrid(chart: .latest, stream: app.discovery.stream(.latest))
+            }
         }
         .navigationTitle("Kazumi")
         .toolbar {
@@ -193,6 +206,12 @@ struct HomeView: View {
                 }
             }
             #if os(macOS)
+            ToolbarItem(placement: .appAction) {
+                NavigationLink(value: Destination.homeLayout) {
+                    Label("自定义首页", systemImage: "slider.horizontal.3")
+                }
+                .help("自定义首页").accessibilityIdentifier("customizeHome")
+            }
             ToolbarItem(placement: .primaryAction) {
                 Button("刷新", systemImage: "arrow.clockwise") {
                     Task {
@@ -253,11 +272,21 @@ struct PosterShelf: View {
     var inset: CGFloat = 20
     var captions: [Int: String] = [:]
     var preview: [Show]?
+    var shelf: HomeShelf?
+
+    private var destination: Destination {
+        #if os(macOS)
+        if shelf == .popular { return .chart(.popular) }
+        if shelf == .ranking { return .chart(.ranking) }
+        if shelf == .latest { return .chart(.latest) }
+        #endif
+        return .collection(title, shows, captions)
+    }
+
     var body: some View {
         if !shows.isEmpty {
             VStack(alignment: .leading, spacing: 14) {
-                SectionHeading(title: title, destination: .collection(title, shows, captions)).padding(
-                    .horizontal, inset)
+                SectionHeading(title: title, destination: destination).padding(.horizontal, inset)
                 ScrollView(.horizontal) {
                     LazyHStack(alignment: .top, spacing: 13) {
                         ForEach((preview ?? shows).prefix(20)) { show in

@@ -92,6 +92,7 @@ struct KazumiMacApp: App {
     private var library: some View {
         MacLibraryWindow(workspace: workspace)
             .frame(minWidth: 760, minHeight: 520)
+            .modifier(MacLaunchTransition(workspace: workspace))
             .macEnvironment(workspace)
             .onAppear { delegate.workspace = workspace }
             .onOpenURL { workspace.open($0) }

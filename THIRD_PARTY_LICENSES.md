@@ -4,6 +4,7 @@
 
 - [Kazumi](https://github.com/Predidit/Kazumi/tree/2.5.1)，Predidit 及贡献者，GNU GPL v3。参考实现与协议，未打包原 Flutter 客户端、品牌形象或私有凭证。许可原文见 [LICENSE](LICENSE)。
 - [KazumiRules](https://github.com/Predidit/KazumiRules)，© 2024 Predidit，MIT，许可见 [KazumiRules-MIT.txt](Licenses/KazumiRules-MIT.txt)。规则来自用户导入或远端仓库。
+- [violetACER/kazumirules](https://github.com/violetACER/kazumirules/tree/cb9915999b16802cd47e0c8d4a9ed08e42c6cddf) 的 FQDM、blbl、yhdmat 和 [JHeyzo/KazumiRules](https://github.com/JHeyzo/KazumiRules/tree/90aafd25a187673822a13d911b6b2e0b1c2fd1b9) 的 guangsu 作为可选静态规则随 Mac 版提供。保留原字段并补充上游路径与版本，许可原文见 [MacRulePicks-MIT.txt](KazumiMac/MacRulePicks-MIT.txt)。
 - [Bangumi API](https://github.com/bangumi/api) 和 Bangumi 用户贡献的条目资料由公共网络接口运行时提供，图片与作品归各自权利人。界面截图仅用于功能说明和开发验收。
 - 使用 Apple SDK 和随系统提供的 libxml2。未集成 Flutter、mpv、第三方跟踪或广告 SDK。
 - [The Movie Database](https://www.themoviedb.org/about/logos-attribution) 剧照服务为可选项。设置和关于使用 TMDB 官方提供的 [Blue Short 标识原件](https://www.themoviedb.org/assets/v4/logos/v2/blue_short-8e7b30f73a4020692ccca9c88bafe5dcb6f8a62a4c6bc55cd9ba82bb2cd95f6c.svg)，标识及在线图片权利归原权利人。使用时需遵守 [TMDB 条款](https://www.themoviedb.org/api-terms-of-use)。This product uses the TMDB API but is not endorsed or certified by TMDB.

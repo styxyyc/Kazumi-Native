@@ -80,8 +80,8 @@ struct MacPageButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: back ? "chevron.left" : "chevron.right")
-                .font(.body.bold()).foregroundStyle(.white)
-                .frame(width: 30, height: 30)
+                .font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
+                .frame(width: 34, height: 34)
                 .background(.black.opacity(0.52), in: Circle())
                 .frame(width: 44, height: 44).contentShape(Circle())
         }
@@ -95,6 +95,7 @@ struct MacPosterPlay: ViewModifier {
     let show: Show
     @Environment(AppModel.self) private var app
     @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         content
@@ -103,16 +104,20 @@ struct MacPosterPlay: ViewModifier {
                     Button {
                         app.play(show)
                     } label: {
-                        Image(systemName: "play.fill").font(.body.bold())
-                            .foregroundStyle(.black).frame(width: 29, height: 29)
+                        Image(systemName: "play.fill").font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(.black).frame(width: 34, height: 34)
                             .background(.white, in: .circle).shadow(color: .black.opacity(0.25), radius: 4)
+                            .frame(width: 44, height: 44).contentShape(Circle())
                     }
-                    .buttonStyle(.plain).padding(8)
+                    .buttonStyle(.plain).padding(4)
+                    .transition(.opacity)
                     .help(app.library.entries[show.id]?.hasContinuation == true ? "继续观看" : "播放")
                     .accessibilityLabel("播放" + show.title)
                 }
             }
-            .onHover { hovering = $0 }
+            .onHover { inside in
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.12)) { hovering = inside }
+            }
             .help(show.title)
     }
 }

@@ -1,6 +1,6 @@
 # 非官方版本声明与许可
 
-**Kazumi Native 0.2.2 · 2026-12-27 · macOS**
+**Kazumi Native 0.2.4 · 2026-12-28 · macOS**
 
 这是由 Kazumi Native 贡献者独立维护的 Swift 原生实现。项目参考 [Predidit 及贡献者维护的 Kazumi](https://github.com/Predidit/Kazumi) 的功能设计、规则格式和交互流程。与 Kazumi 官方团队没有隶属关系，未获其背书。需要原版客户端请访问 [kazumi.app](https://kazumi.app/)。本项目的问题请在本仓库反馈，避免把本版本的行为归因于上游。
 
@@ -10,11 +10,12 @@
 | --- | --- |
 | Kazumi | 参考 [2.5.1 的固定版本](https://github.com/Predidit/Kazumi/tree/3f28ae8b90579a71b5d28e3c7e588fb578c78566) 和 [GPL 第 3 版许可](https://github.com/Predidit/Kazumi/blob/3f28ae8b90579a71b5d28e3c7e588fb578c78566/LICENSE)。原项目权利归各贡献者所有。 |
 | Kazumi Native | © 2026 Kazumi Native 贡献者。2026-12-27 的 Mac 版使用 SwiftUI 重建导航与界面，采用 AVFoundation、AVKit 和 VideoToolbox 处理播放与画面，重新实现媒体库、分集、数据同步和规则解析。Mac 专版加入 AppKit 侧栏、主窗口、系统菜单、独立播放器、访达文件和键盘支持。0.2.0 增加首页轮换和按启用顺序自动匹配来源。0.2.1 改进剧照匹配、自动选源、续播入口与日期切换。具体差异见[功能对照](FEATURE_PARITY.md)和[变更记录](CHANGELOG.md)。 |
-| KazumiRules | [独立规则仓库](https://github.com/Predidit/KazumiRules/tree/c825b5b49d1628c4d56687f619da5ce740a17cae)采用 [MIT 许可](Licenses/KazumiRules-MIT.txt)，© 2024 Predidit。本仓库未附带可用站点规则合集、用户安装的规则或站点会话。 |
+| KazumiRules | [独立规则仓库](https://github.com/Predidit/KazumiRules/tree/c825b5b49d1628c4d56687f619da5ce740a17cae)采用 [MIT 许可](Licenses/KazumiRules-MIT.txt)，© 2024 Predidit。用户规则库和站点会话均不随应用分发。 |
+| 0.2.3 直连备选 | 四条可选规则来自 violetACER 和 JHeyzo 的 GitHub 仓库，分别保留 © 2026 violet 与 © 2024 Predidit 的 [MIT 许可和来源](KazumiMac/MacRulePicks-MIT.txt)。仅调整打包格式，未自动安装。 |
 | 图标与字体 | [上游美术说明](https://github.com/Predidit/Kazumi#美术资源)列明官方图标归 Yuquanaaa 所有，需单独获得授权。本项目使用自行设计的[分层图标](Kazumi/Kazumi.icon)及系统字体，不打包官方角色插画、图标或 Mi Sans 字体。 |
 | 演示及界面截图 | 《暮色湖畔》为本项目制作的静音演示片。播放截图使用同一原创样片，详见[素材归属和许可](THIRD_PARTY_LICENSES.md)。画面中出现的番剧海报、剧照、标志与条目资料等第三方内容，权利归各自权利人所有。 |
 
-Mac 版 0.2.2 的完整对应源码和构建脚本与应用一同提供。它改进了桌面片架翻页、快捷键和进度保存，加入可选的静音试播与断流换源。本版源码见 [macos-v0.2.2](https://github.com/styxyyc/Kazumi-Native/tree/macos-v0.2.2)。
+Mac 版 0.2.4 支持连续浏览、按需安装规则、独立调整首页栏目顺序、切换启动图标，以及在卡顿时切换同集线路。用户可按账号开启 Bangumi 双向追番。完整对应源码、许可和构建脚本见 [macos-v0.2.4](https://github.com/styxyyc/Kazumi-Native/tree/macos-v0.2.4)，也可从[统一发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.3)下载 `Kazumi-macOS-0.2.4-Source.zip`。
 
 ## 软件许可和再分发
 
