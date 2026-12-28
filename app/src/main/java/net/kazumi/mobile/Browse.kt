@@ -105,16 +105,14 @@ fun Artwork(show: Show, modifier: Modifier,wide:Boolean=false) {
         if(show.image.isBlank() && show.id<0)PrivatePreview(show)
         if(show.image.isNotBlank())key(show.image,wide,LocalArtworkRetry.current) {
             val context=LocalContext.current
-            val large=remember {
-                val preferred=show.image.replace("/pic/cover/c/","/pic/cover/l/")
-                if(wide)preferred.replace(Regex("/r/[0-9]+/pic/cover/[cmsl]/"),"/pic/cover/l/") else preferred
-            }
-            var fallback by remember {mutableStateOf(false)}
-            val request=remember(fallback) {
-                ImageRequest.Builder(context).data(if(fallback)show.image else large).crossfade(180).build()
+            val choices=remember { posters(show.image,wide) }
+            var index by remember { mutableIntStateOf(0) }
+            val attempt=index
+            val request=remember(attempt) {
+                ImageRequest.Builder(context).data(choices[attempt]).crossfade(180).build()
             }
             AsyncImage(request,null,Modifier.matchParentSize(),contentScale=ContentScale.Crop,
-                onError={ if(large!=show.image)fallback=true })
+                onError={ if(index==attempt && attempt<choices.lastIndex)index++ })
         }
     }
 }

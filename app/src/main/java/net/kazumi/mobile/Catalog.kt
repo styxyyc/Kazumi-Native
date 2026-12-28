@@ -34,8 +34,8 @@ class Catalog(context: Context) {
         proxy=value
         preferences.edit().putString("api",value).apply()
     }
-    private val direct = OkHttpClient.Builder().cache(Cache(context.cacheDir.resolve("catalog"), 16L*1024*1024))
-        .connectTimeout(5,TimeUnit.SECONDS).callTimeout(10,TimeUnit.SECONDS).build()
+    private val direct = OkHttpClient.Builder().dns(CatalogDns()).cache(Cache(context.cacheDir.resolve("catalog"), 16L*1024*1024))
+        .connectTimeout(4,TimeUnit.SECONDS).callTimeout(16,TimeUnit.SECONDS).build()
     @Volatile private var http=direct
     init { runCatching {updateProxy(proxy)} }
     private val base = "https://api.bgm.tv/"
@@ -100,9 +100,33 @@ class Catalog(context: Context) {
         JSONArray(fetch(base+"v0/subjects/$id/subjects")).shows(publicApi=true).filterNot {it.id==id}
     }
 
-    suspend fun info(id: Int) = withContext(Dispatchers.IO) {
-        Show.read(JSONObject(fetch(base+"v0/subjects/$id"))).forDisplay().also { require(it.id == id) }
+    private val details=context.cacheDir.resolve("details")
+    internal suspend fun cachedInfo(id:Int)=withContext(Dispatchers.IO) {
+        runCatching {
+            val file=details.resolve("$id.json")
+            if(System.currentTimeMillis()-file.lastModified() !in 0L..604800000L)return@runCatching null
+            Show.read(JSONObject(file.readText())).takeIf { it.id==id && it.title.isNotBlank() }
+        }.getOrNull()
     }
+
+    suspend fun info(id: Int) = withContext(Dispatchers.IO) {
+        val data=fetch(base+"v0/subjects/$id")
+        val result=readDetail(id,data)
+        runCatching {
+            details.mkdirs()
+            val temp=java.io.File.createTempFile("detail",".tmp",details)
+            try {
+                temp.writeText(result.json().toString())
+                temp.renameTo(details.resolve("$id.json"))
+            } finally { temp.delete() }
+            details.listFiles()?.filter {it.extension=="json"}?.sortedByDescending {it.lastModified()}
+                ?.drop(100)?.forEach {it.delete()}
+        }
+        result
+    }
+
+    private fun readDetail(id:Int,data:String)=Show.read(JSONObject(data)).forDisplay()
+        .also { require(it.id==id && it.title.isNotBlank()) }
 
     suspend fun episodes(id: Int) = withContext(Dispatchers.IO) {
         val all = mutableListOf<JSONObject>()

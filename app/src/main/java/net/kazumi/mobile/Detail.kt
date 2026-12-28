@@ -33,6 +33,9 @@ fun DetailPage(s: Session, show: Show) {
     LaunchedEffect(id, refresh) {
         if(id<0)return@LaunchedEffect
         try {
+            if(refresh==0 && show.summary.isBlank())s.catalog.cachedInfo(id)?.let {
+                if(s.detail?.id==id)s.detail=it
+            }
             val updated=s.catalog.info(id)
             if(s.detail?.id==id){
                 s.detail=updated
