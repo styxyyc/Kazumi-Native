@@ -53,20 +53,20 @@ public static partial class WebMediaResolver
         private readonly TaskCompletionSource<ResolvedMedia> result = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly HashSet<string> embeds = new(StringComparer.OrdinalIgnoreCase);
         private int count, frames, posts, total, pending, activity;
-        private System.Net.HttpStatusCode? rejected;
+        private Exception? rejected;
         private bool opened;
         internal Task<ResolvedMedia> Media => result.Task;
         internal void Failed() => result.TrySetException(new InvalidDataException("网页播放器加载失败。"));
 
         // A failed media request may trigger another URL in the site's own player.
         // Give it a short grace period, and never abandon another in-flight request.
-        private async Task FinishIfIdle(int version, System.Net.HttpStatusCode status)
+        private async Task FinishIfIdle(int version, Exception failure)
         {
             try
             {
                 await Task.Delay(2500, token);
                 if (version == activity && pending == 0 && !token.IsCancellationRequested)
-                    result.TrySetException(new HttpRequestException("网页播放器的媒体请求未成功。", null, status));
+                    result.TrySetException(failure);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         }
@@ -86,6 +86,7 @@ public static partial class WebMediaResolver
         public async void Handle(object? sender, CoreWebView2WebResourceRequestedEventArgs e)
         {
             CoreWebView2Deferral? deferral = null;
+            bool mediaRequest = false;
             try
             {
                 // Keep a deny response even if a network operation fails or the window is closed.
@@ -157,7 +158,10 @@ public static partial class WebMediaResolver
                     get.Headers.TryAddWithoutValidation("User-Agent", request.Headers.Contains("User-Agent")
                         ? request.Headers.GetHeader("User-Agent") : BuildInfo.UserAgent);
                 }
-                using var response = await SendForHeaders(http, get, kind is Kind.Media or Kind.Document, token);
+                bool mediaRead = kind == Kind.Media || kind is Kind.XmlHttpRequest or Kind.Fetch &&
+                    Path.GetExtension(url.AbsolutePath).ToLowerInvariant() is ".m3u8" or ".mpd" or ".mp4" or ".webm" or ".mkv";
+                mediaRequest = mediaRead || get.Method == HttpMethod.Post && embeds.Contains(url.Authority);
+                using var response = await SendForHeaders(http, get, mediaRead || kind == Kind.Document, token);
                 token.ThrowIfCancellationRequested();
                 if ((int)response.StatusCode is 301 or 302 or 303 or 307 or 308 &&
                     response.Headers.Location is { } location && Uri.TryCreate(url, location, out var next) &&
@@ -181,8 +185,8 @@ public static partial class WebMediaResolver
                     int code = (int)response.StatusCode;
                     if (code >= 400)
                     {
-                        if (kind == Kind.Media || get.Method == HttpMethod.Post && embeds.Contains(url.Authority))
-                            rejected = response.StatusCode;
+                        if (mediaRequest)
+                            rejected = new HttpRequestException("网页播放器的媒体请求未成功。", null, response.StatusCode);
                         // Relay the real status so a player can choose its own fallback.
                         // Do not render an error document or replay a failed POST.
                         e.Response = Reply(extra: PolicyHeaders(response), status: code);
@@ -232,6 +236,10 @@ public static partial class WebMediaResolver
                 if (kind == Kind.Document && type is "text/html" or "application/xhtml+xml")
                     embeds.Add(url.Authority);
                 e.Response = Reply(body, type, PolicyHeaders(response));
+            }
+            catch (Exception ex) when (mediaRequest && !token.IsCancellationRequested && TransportInterrupted(ex))
+            {
+                rejected = new HttpRequestException("网页播放器连接中断，请换源或重试。", ex);
             }
             catch (Exception ex) when (SourceDiscovery.Recoverable(ex) || ex is COMException or InvalidOperationException or NotSupportedException or FormatException) { }
             finally

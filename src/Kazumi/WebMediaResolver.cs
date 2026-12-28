@@ -22,16 +22,26 @@ public static partial class WebMediaResolver
     internal static Task<ResolvedMedia> ResolveAsync(string pageUrl, string root, PlaybackHeaders headers, int height,
         CancellationToken ct) => ResolveCoreAsync(pageUrl, root, PublicClient.Value, headers, height, ct);
 
+    private static bool TransportInterrupted(Exception ex) =>
+        ex is TaskCanceledException or TimeoutException or
+            HttpRequestException { HttpRequestError: HttpRequestError.ConnectionError, StatusCode: null };
+
     // Retry only a transient public GET. Never repeat a form submission, a
     // challenge, a rate limit, or a response with a server-specified wait.
     private static async Task<HttpResponseMessage> SendForHeaders(HttpClient http, HttpRequestMessage request, bool retry,
         CancellationToken ct)
     {
-        var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
-        if (!retry || request.Method != HttpMethod.Get || request.Content != null ||
-            (int)response.StatusCode is not (502 or 503 or 504) || response.Headers.Contains("Retry-After") ||
-            response.Headers.Contains("cf-mitigated")) return response;
-        response.Dispose();
+        bool mayRetry = retry && request.Method == HttpMethod.Get && request.Content == null;
+        try
+        {
+            var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (!mayRetry || (int)response.StatusCode is not (502 or 503 or 504) ||
+                response.Headers.Contains("Retry-After") || response.Headers.Contains("cf-mitigated")) return response;
+            response.Dispose();
+        }
+        // The transport's connect timer can expire before the page budget.
+        // The original cancellation token remains in charge of both attempts.
+        catch (Exception ex) when (mayRetry && !ct.IsCancellationRequested && TransportInterrupted(ex)) { }
         await Task.Delay(240, ct);
         using var again = new HttpRequestMessage(HttpMethod.Get, request.RequestUri);
         foreach (var header in request.Headers) again.Headers.TryAddWithoutValidation(header.Key, header.Value);
@@ -129,7 +139,8 @@ public static partial class WebMediaResolver
             foreach (var link in links)
             {
                 try { return new(await DirectAsync(link, token, http, headers), MultipleFiles: links.Length > 1); }
-                catch (Exception ex) when (ex is HttpRequestException or InvalidDataException) { }
+                catch (Exception ex) when (!token.IsCancellationRequested &&
+                    (ex is HttpRequestException or InvalidDataException || TransportInterrupted(ex))) { }
             }
             // A dynamic player may create an iframe or use MSE without any video[src].
             return await InspectAsync(page, html, pagePolicy, root, http, headers, token).WaitAsync(token);

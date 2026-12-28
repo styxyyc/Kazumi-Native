@@ -33,6 +33,17 @@ internal static class WebFixtures
         }
         if (await WebMediaResolver.DirectAsync(Site + "/transient", ct, client, Headers) != Site + "/transient" ||
             server.Attempts != 2) throw new Exception("Transient media failure was not retried once");
+        if (await Resolve("/cold") != Site + "/cold.mp4" || server.ColdAttempts != 2)
+            throw new Exception("The embedded media connection did not recover after a single connect timeout.");
+        var failureTimer = System.Diagnostics.Stopwatch.StartNew();
+        try { await Resolve("/lost"); throw new Exception("Failed media must not start playback."); }
+        catch (HttpRequestException ex) when (ex.InnerException is TaskCanceledException) { }
+        if (server.LostAttempts != 2 || failureTimer.Elapsed > TimeSpan.FromSeconds(9))
+            throw new Exception("Repeated connect timeouts ignored the attempt or idle limit.");
+        try { await WebMediaResolver.DirectAsync(Site + "/busy", ct, client, Headers); throw new Exception("Expected a service error."); }
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.ServiceUnavailable) { }
+        if (server.BusyAttempts != 1) throw new Exception("Retried despite Retry-After.");
+        Console.WriteLine("Media connection retry, idle failure and Retry-After passed.");
         if (await WebMediaResolver.DirectAsync(Site + "/signed", ct, client, Headers) != Site + "/signed")
             throw new Exception("Opaque playlist was not detected.");
         if (await Resolve("/desktop") != Site + "/show/hd.mp4")
@@ -74,6 +85,7 @@ internal static class WebFixtures
         try { await pending; throw new Exception("In-flight WebView2 requests survived closure."); }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
         await server.Closed.Task.WaitAsync(TimeSpan.FromSeconds(3), ct);
+        if (server.WaitAttempts != 1) throw new Exception("Retried after closing the web player.");
         if (server.Unexpected.Count > 0) throw new Exception("A prohibited request escaped the sandbox");
         Console.WriteLine("Static quality, opaque HLS, false playlists, isolated iframe POST, redirect, credentials and pending cancellation passed.");
     }
@@ -174,7 +186,7 @@ internal static class WebFixtures
     private sealed class TestServer : HttpMessageHandler
     {
         internal bool Posted;
-        internal int Attempts, Failures;
+        internal int Attempts, Failures, ColdAttempts, LostAttempts, BusyAttempts, WaitAttempts;
         internal readonly List<string> Unexpected = [];
         internal readonly TaskCompletionSource Opened = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal readonly TaskCompletionSource Closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -192,6 +204,20 @@ internal static class WebFixtures
             switch (uri.AbsoluteUri)
             {
                 case Site + "/transient": return ++Attempts == 1 ? new(HttpStatusCode.BadGateway) : Body("", "video/mp4");
+                case Site + "/cold": return Body("""<script>fetch('/cold.mp4')</script>""");
+                case Site + "/cold.mp4":
+                    if (++ColdAttempts == 1) throw new TaskCanceledException("connect", new TimeoutException());
+                    return Body("", "video/mp4");
+                case Site + "/lost": return Body("""<script>fetch('/lost.mp4')</script>""");
+                case Site + "/lost.mp4":
+                    LostAttempts++;
+                    throw new TaskCanceledException("connect", new TimeoutException());
+                case Site + "/busy":
+                    BusyAttempts++;
+                    return new(HttpStatusCode.ServiceUnavailable)
+                    {
+                        Headers = { RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromSeconds(10)) }
+                    };
                 case Site + "/desktop": return Body("""
                     <!doctype html><script>
                         fetch(innerWidth >= 1280 && innerHeight >= 720 ? '/show/hd.mp4' : '/show/sd.mp4');
@@ -249,8 +275,9 @@ internal static class WebFixtures
                 case Site + "/legacy": return Body("""<iframe src="https://embed.example.test:8443/legacy"></iframe>""");
                 case Embed + "/legacy": return Body("""<script>fetch('/source')</script>""");
                 case Embed + "/source": return Body("""{"url":"http://video.example.test/adaptive.m3u8"}""", "application/json");
-                case Site + "/pending": return Body("""<script>fetch('/wait')</script>""");
-                case Site + "/wait":
+                case Site + "/pending": return Body("""<script>fetch('/wait.mp4')</script>""");
+                case Site + "/wait.mp4":
+                    WaitAttempts++;
                     Opened.TrySetResult();
                     try { await Task.Delay(Timeout.Infinite, ct); }
                     finally { Closed.TrySetResult(); }
