@@ -21,6 +21,9 @@ import java.time.LocalDate
 
 @Composable
 internal fun Discovery(s:Session){
+    LaunchedEffect(s.date,s.season==null){
+        if(s.season==null)s.recentIndex=withContext(Dispatchers.Default){s.catalog.titles.recent(s.date)}
+    }
     androidx.lifecycle.compose.LifecycleResumeEffect(s) {
         val today=LocalDate.now()
         if(today!=s.date)s.date=today

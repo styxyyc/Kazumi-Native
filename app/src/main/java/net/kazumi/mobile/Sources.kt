@@ -179,6 +179,26 @@ fun Sources(s: Session, show: Show) {
                     }
                     if(show.id>0) {
                         val count=s.library.rules.count{it.enabled}
+                        if(s.library.hasNewDirect() && s.library.auto && current==null){
+                            ActionLine(Icons.Default.PlayArrow,"一键安装并搜源播放",
+                                "添加缺少的 mdzy、guangsu 直连规则，向已启用的站点搜索本片。仅使用有权访问的来源。",!busy){
+                                scope.launch {
+                                    busy=true
+                                    error=""
+                                    try {
+                                        val rules=s.library.directRules
+                                        if(rules.isEmpty())error="未获取到规则，请重试或打开规则仓库"
+                                        else if(s.detail?.id==show.id && s.selected==n){
+                                            s.library.installNew(rules)
+                                            s.sourceDialog=false
+                                            s.play(n)
+                                        }
+                                    }catch(e:kotlinx.coroutines.CancellationException){throw e}
+                                    catch(_:Exception){error="规则下载失败，请重试或打开规则仓库"}
+                                    finally{busy=false}
+                                }
+                            }
+                        }
                         ActionLine(Icons.Default.Search,if(count>0)"规则搜源" else "规则仓库 · 一键安装全部",
                             if(count>0)"从 $count 个已启用的来源查找本作" else "从仓库添加视频源，或在下方选择本地视频",!busy){
                             s.rulePage=if(count>0)"search" else "catalog"

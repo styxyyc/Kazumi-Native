@@ -48,7 +48,7 @@ class MirrorTest {
     }
     @Test fun imageAlternatives(){
         val urls=artworkChoices("https://lain.agm.lat/pic/cover/l/aa/bb/123.jpg",false,true)
-        assertEquals(3,urls.size)
+        assertEquals(4,urls.size)
         assertTrue(urls[1].startsWith("https://lain.agm.lat/"))
         assertTrue(urls[2].startsWith("https://lain.chii.sarl/"))
     }

@@ -1,0 +1,53 @@
+{
+  "api": "9",
+  "type": "anime",
+  "name": "mdzy",
+  "version": "1.1",
+  "muliSources": true,
+  "useWebview": false,
+  "useNativePlayer": true,
+  "usePost": false,
+  "useLegacyParser": false,
+  "adBlocker": true,
+  "userAgent": "",
+  "baseURL": "https://www.mdzyapi.com/",
+  "searchURL": "",
+  "searchList": "",
+  "searchName": "",
+  "searchResult": "",
+  "chapterRoads": "",
+  "chapterResult": "",
+  "referer": "",
+  "searchMode": "api",
+  "chapterMode": "api",
+  "searchApiConfig": {
+    "listPath": "$.list[*]",
+    "namePath": "$.vod_name",
+    "request": {
+      "method": "GET",
+      "query": {
+        "ac": "list",
+        "wd": "@keyword"
+      },
+      "url": "https://www.mdzyapi.com/api.php/provide/vod/"
+    },
+    "sourcePath": "$.vod_id",
+    "sourceTemplate": ""
+  },
+  "chapterApiConfig": {
+    "episodeSeparator": "#",
+    "fieldSeparator": "$",
+    "format": "delimited",
+    "request": {
+      "method": "GET",
+      "query": {
+        "ac": "detail",
+        "ids": "@source"
+      },
+      "url": "https://www.mdzyapi.com/api.php/provide/vod/"
+    },
+    "roadEpisodesPath": "$.list[0].vod_play_url",
+    "roadNamesPath": "$.list[0].vod_play_from",
+    "roadSeparator": "$$$"
+  }
+}

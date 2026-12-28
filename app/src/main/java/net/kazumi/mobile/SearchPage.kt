@@ -112,11 +112,14 @@ internal fun SearchPage(s:Session){
         model.submit(word)
         if(!local && word.isNotBlank())update(newSearches(history,word))
     }
+    var instant by remember(spec){mutableStateOf(emptyList<Show>())}
     val browsing=spec.word.isBlank() && !model.filtering
     LaunchedEffect(local,model.refresh,spec,retry){
         if(local || browsing || model.found!=null && !loadingPage)return@LaunchedEffect
         val offset=if(loadingPage)model.next ?:0 else 0
         try{
+            if(offset==0 && !model.filtering && spec.word.length>=2)
+                instant=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default){s.catalog.titles.search(spec.word)}
             val result=s.catalog.page(spec,offset)
             ensureActive()
             if(spec!=model.spec)return@LaunchedEffect
@@ -184,15 +187,18 @@ internal fun SearchPage(s:Session){
         val current=when {
             local->localRows
             browsing->s.recommendations.take(24)
-            model.found!=null -> model.found.orEmpty()
-            model.failed->localRows
-            else->emptyList()
+            model.found!=null -> model.found.orEmpty().ifEmpty {instant}
+            model.failed->(instant+localRows).distinctBy {it.id}
+            else->instant
         }
         val gridState=key(local){rememberLazyGridState()}
         LaunchedEffect(local,model.refresh,if(local)model.input else ""){if(gridState.firstVisibleItemIndex>0)gridState.scrollToItem(0)}
         LazyVerticalGrid(GridCells.Fixed(LocalPosterColumns.current),state=gridState,contentPadding=PaddingValues(16.dp,2.dp,16.dp,100.dp),
             horizontalArrangement=Arrangement.spacedBy(12.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){
             if(!local && browsing){
+                if(s.catalog.shareSearch)item(span={GridItemSpan(maxLineSpan)}){
+                    Text(if(s.catalog.mirrorOnly)"在线搜索使用社区镜像" else "直连失败时自动通过社区镜像搜索",color=Muted,fontSize=12.sp)
+                }
                 if(history.isNotEmpty())item(span={GridItemSpan(maxLineSpan)}){
                     Column {
                         Row(verticalAlignment=Alignment.CenterVertically){
@@ -212,9 +218,12 @@ internal fun SearchPage(s:Session){
                 }
                 if(current.isNotEmpty())item(span={GridItemSpan(maxLineSpan)}){Text("动画精选",fontWeight=FontWeight.Bold,fontSize=19.sp)}
             }
-            if(!local && !browsing && model.found==null && !model.failed)item(span={GridItemSpan(maxLineSpan)}){LinearProgressIndicator(Modifier.fillMaxWidth())}
-            if(!local && model.failed && model.found==null)item(span={GridItemSpan(maxLineSpan)}){
-                if(s.catalog.mirrorOnly && !s.catalog.shareSearch)Text("镜像搜索未开启，显示本机匹配。")
+            if(!local && !browsing && current.isEmpty() && model.found==null && !model.failed)item(span={GridItemSpan(maxLineSpan)}){LinearProgressIndicator(Modifier.fillMaxWidth())}
+            if(!local && instant.isEmpty() && model.failed && model.found==null)item(span={GridItemSpan(maxLineSpan)}){
+                if(!s.catalog.shareSearch)Notice("当前未启用镜像搜索，显示本机匹配。","启用并重试"){
+                    s.catalog.configureLines(s.catalog.custom,customArtwork,true)
+                    submit()
+                }
                 else Notice("在线搜索失败，暂时显示本机匹配。"){submit()}
             }
             if(current.isEmpty() && (local || model.found!=null))item(span={GridItemSpan(maxLineSpan)}){

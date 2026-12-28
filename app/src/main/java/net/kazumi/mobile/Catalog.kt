@@ -2,6 +2,7 @@ package net.kazumi.mobile
 
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.Cache
@@ -16,6 +17,9 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 class Catalog(context: Context) {
+    internal val titles by lazy {
+        context.assets.open("bangumi-titles.tsv").bufferedReader().useLines {TitleIndex(it)}
+    }
     internal val snapshots=DiscoveryCache(context.cacheDir.resolve("discovery"))
     private val preferences=context.getSharedPreferences("network",Context.MODE_PRIVATE)
     var proxy=preferences.getString("api","").orEmpty()
@@ -54,7 +58,7 @@ class Catalog(context: Context) {
     private val secure by lazy {direct.encryptedClient()}
     @Volatile var custom=preferences.getString("customRoot","").orEmpty()
         private set
-    @Volatile var shareSearch=preferences.getBoolean("shareSearch",false)
+    @Volatile var shareSearch=preferences.getBoolean("shareSearch",true)
         private set
     fun configureLines(address:String,images:String,share:Boolean) {
         val api=customRoot(address)
@@ -80,7 +84,10 @@ class Catalog(context: Context) {
             proxy.isEmpty() && (line==officialApi || line==custom) -> fast
             else -> http
         }
-        return client.newCall(request.build()).execute().use {
+        val call=client.newCall(request.build())
+        if(path.startsWith("v0/search/") && payload?.text("keyword")?.isNotBlank()==true ||
+            path.startsWith("search/subject/"))call.timeout().timeout(6,TimeUnit.SECONDS)
+        return call.execute().use {
             if(!it.isSuccessful)throw CatalogStatus(it.code)
             val source=it.body?.source() ?: throw IOException()
             if(source.request(8L*1024*1024+1))throw IOException("Catalog response too large")
@@ -101,22 +108,14 @@ class Catalog(context: Context) {
         }
     }
 
-    suspend fun search(word:String)=page(SearchSpec(word)).works
+    // A personal file name may be sensitive. Use a community service only after an explicit preference.
+    suspend fun search(word:String)=page(SearchSpec(word),allowCommunity=preferences.getBoolean("shareSearch",false)).works
 
-    internal suspend fun page(spec:SearchSpec,offset:Int=0)=withContext(Dispatchers.IO){
-        require(offset in 0..10000)
-        via("search",special=false,share=shareSearch){line->
-            val data=try {
-                JSONObject(fetch(line,"v0/search/subjects?offset=$offset&limit=24",spec.body()))
-            }catch(e:CatalogStatus){
-                if(spec.word.isBlank() || spec.word in listOf(".","..") || spec.tag.isNotEmpty() || spec.year!=null || spec.sort!="match")throw e
-                val url=officialApi.toHttpUrl().newBuilder().addPathSegments("search/subject")
-                    .addPathSegment(spec.word).addQueryParameter("type","2").addQueryParameter("responseGroup","large")
-                    .addQueryParameter("start",offset.toString()).addQueryParameter("max_results","24").build()
-                val legacy=JSONObject(fetch(line,url.toString().removePrefix(officialApi)))
-                JSONObject().put("data",legacy.getJSONArray("list")).put("total",legacy.optInt("results"))
-            }
-            searchPage(data,offset)
+    internal suspend fun page(spec:SearchSpec,offset:Int=0,allowCommunity:Boolean=shareSearch)=withContext(Dispatchers.IO){
+        val job=kotlinx.coroutines.currentCoroutineContext()
+        routedSearch(spec,offset,catalogLines,mirrorOnly,custom,allowCommunity){line,path,body->
+            job.ensureActive()
+            fetch(line,path,body)
         }
     }
 

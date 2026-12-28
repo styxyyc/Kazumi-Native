@@ -16,6 +16,12 @@ internal class CatalogDns(private val system:Dns=Dns.SYSTEM):Dns {
     }
 }
 
+internal fun coverRedirect(from:okhttp3.HttpUrl,to:okhttp3.HttpUrl):Boolean =
+    from.host in listOf("api.bgm.tv","api.agm.lat","api.chii.sarl") &&
+    to.isHttps && to.port==443 && to.username.isEmpty() && to.password.isEmpty() &&
+    to.host=="lain."+from.host.removePrefix("api.") &&
+    to.encodedPath.matches(Regex("""/(?:r/\d+(?:x\d+)?/)?pic/cover/[lcms]/[a-zA-Z0-9_/.-]+"""))
+
 class KazumiApp:Application(),ImageLoaderFactory {
     override fun newImageLoader()=ImageLoader.Builder(this)
         .diskCache {
@@ -24,14 +30,12 @@ class KazumiApp:Application(),ImageLoaderFactory {
         }
         .callFactory {
             val normal=OkHttpClient.Builder().dns(CatalogDns()).followRedirects(false)
+                .dispatcher(okhttp3.Dispatcher().apply {maxRequestsPerHost=8})
                 .addInterceptor {chain->
                     val request=chain.request()
                     val response=chain.proceed(request)
                     val location=response.header("Location")?.let {request.url.resolve(it)}
-                    if(response.isRedirect && location!=null && location.isHttps &&
-                        location.username.isEmpty() && location.password.isEmpty() && location.port==443 &&
-                        request.url.host.startsWith("api.") && location.host=="lain."+request.url.host.removePrefix("api.") &&
-                        location.encodedPath.startsWith("/pic/cover/")){
+                    if(response.isRedirect && location!=null && coverRedirect(request.url,location)){
                         response.close()
                         chain.proceed(request.newBuilder().url(location).build())
                     }else response
@@ -40,7 +44,12 @@ class KazumiApp:Application(),ImageLoaderFactory {
             val encrypted=normal.encryptedClient()
             okhttp3.Call.Factory {request->
                 val client=if(request.url.fragment=="encrypted")encrypted else normal
-                client.newCall(request)
+                client.newCall(request).apply {
+                    val host=request.url.host
+                    if(host=="api.bgm.tv" || host=="lain.bgm.tv")timeout().timeout(2200,TimeUnit.MILLISECONDS)
+                    else if(host in listOf("wsrv.nl","images.weserv.nl") || community.any {host=="api.$it" || host=="lain.$it"})
+                        timeout().timeout(5,TimeUnit.SECONDS)
+                }
             }
         }
         .build()

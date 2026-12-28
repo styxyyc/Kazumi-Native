@@ -159,6 +159,13 @@ fun RulePanel(s:Session) {
             Column {
                 if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if(message.isNotBlank()) Text(message,color=Teal,modifier=Modifier.padding(vertical=6.dp))
+                if(lib.hasNewDirect() && hit==null)TextButton(enabled=!busy,onClick={
+                    lib.installNew(lib.directRules)
+                    if(!manage && show!=null && lib.auto){
+                        close()
+                        s.play(n)
+                    }else message="已添加直连规则"
+                }){Text(if(manage || !lib.auto)"添加直连规则 mdzy / guangsu" else "添加 mdzy / guangsu 并重新搜源播放")}
                 key(manage,hit) {
                     LazyColumn(Modifier.fillMaxWidth().weight(1f,false),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                         if(manage) {
@@ -198,7 +205,7 @@ fun RulePanel(s:Session) {
                                     Text("允许社区镜像搜索",Modifier.weight(1f))
                                     Switch(share,{share=it})
                                 }
-                                Text("资料经 Kazumi、agm.lat、chii.sarl 备用线路加载，封面也可经 wsrv.nl。开启搜索后，社区镜像可收到搜索词。自建地址请仅填写可信服务。",color=Muted,fontSize=12.sp)
+                                Text("资料经 Kazumi、agm.lat、chii.sarl 备用线路加载，封面也可经 wsrv.nl。在线搜索默认在直连失败时向社区镜像发送搜索词，可关闭。自建地址请仅填写可信服务。",color=Muted,fontSize=12.sp)
                                 TextButton({
                                     message=runCatching {
                                         s.catalog.configureLines(apiRoot,artRoot,share)

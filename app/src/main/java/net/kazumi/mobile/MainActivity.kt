@@ -113,7 +113,8 @@ class Session(val catalog: Catalog, val library: Library) {
     var libraryTab by mutableStateOf("喜爱")
     var libraryPanel by mutableStateOf("")
     val week get()=feeds[Feed.WEEK]?.rows
-    val season get()=feeds[Feed.SEASON]?.rows?.get(0)
+    var recentIndex by mutableStateOf(emptyList<Show>())
+    val season get()=feeds[Feed.SEASON]?.rows?.get(0) ?: recentIndex.takeIf {it.isNotEmpty()}
     val ranked get()=feeds[Feed.RANKED]?.rows?.get(0)
     val popular get()=feeds[Feed.POPULAR]?.rows?.get(0)
         ?: if(Feed.POPULAR in failedFeeds)week?.values?.flatten()?.distinctBy {it.id}?.sortedByDescending{it.votes}?.take(18) else null

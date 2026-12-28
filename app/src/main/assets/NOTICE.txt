@@ -44,3 +44,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+番剧索引提取片名、条目编号及开播日期并去重。来源为 bangumi-data (https://github.com/bangumi-data/bangumi-data)，遵循 CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)。
+mdzy、guangsu 规则来自 https://github.com/JHeyzo/KazumiRules ，许可见 KazumiRules-LICENSE.txt。

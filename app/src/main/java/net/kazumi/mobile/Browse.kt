@@ -106,19 +106,36 @@ fun Artwork(show: Show, modifier: Modifier,wide:Boolean=false) {
         if(show.image.isNotBlank())key(show.image,wide,LocalArtworkRetry.current) {
             val context=LocalContext.current
             val choices=remember { artworkChoices(show.image,wide,artworkRoute.preferMirror()) }
-            var index by remember { mutableIntStateOf(0) }
-            val attempt=index
-            val request=remember(attempt) {
-                ImageRequest.Builder(context).data(choices[attempt]).apply {
-                    if(choices.any {it.startsWith("https://wsrv.nl/")})
-                        diskCacheKey("poster:${show.image}:${if(wide)600 else 400}")
-                }.crossfade(100).build()
+            var winner by remember { mutableIntStateOf(-1) }
+            var backup by remember {mutableStateOf(false)}
+            val lanes=if(choices.size>1 && show.id>0 && choices.any {it.startsWith("https://wsrv.nl/")})2 else 1
+            if(lanes==2 && winner<0)LaunchedEffect(Unit){
+                kotlinx.coroutines.delay(450)
+                backup=true
             }
-            AsyncImage(request,null,Modifier.matchParentSize(),contentScale=ContentScale.Crop,
-                onError={
-                    if(choices.size>1)imageFailed(choices[attempt])
-                    if(index==attempt && attempt<choices.lastIndex)index++
-                })
+            for(lane in 0 until lanes)if((winner<0 || winner==lane) && (lane==0 || backup))key(lane){
+                var index by remember {mutableIntStateOf(lane)}
+                val attempt=index
+                val request=remember(attempt) {
+                    ImageRequest.Builder(context).data(choices[attempt]).apply {
+                        if(show.id>0 && show.image.startsWith("https://")){
+                            memoryCacheKey("cover:${show.id}:${if(wide)600 else 400}")
+                            diskCacheKey("cover-v2:${choices[attempt]}")
+                        }
+                    }.crossfade(100).build()
+                }
+                AsyncImage(request,null,Modifier.matchParentSize(),contentScale=ContentScale.Crop,
+                    onSuccess={
+                        if(winner<0)winner=lane
+                        if(choices.size>1 && winner==lane && it.result.dataSource==coil.decode.DataSource.NETWORK)
+                            posterHealth.success(posterGroup(show.image),choices[attempt])
+                    },
+                    onError={
+                        if(choices.size>1)posterHealth.failure(choices[attempt],it.result.throwable)
+                        if(lanes==2)backup=true
+                        if(index==attempt && attempt+lanes<choices.size)index+=lanes
+                    })
+            }
         }
     }
 }

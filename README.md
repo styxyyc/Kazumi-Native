@@ -1,20 +1,29 @@
-# Kazumi for Android 0.5.2
+# Kazumi for Android 0.5.4
 
 Android 14（API 34）及以上的手机。使用 Kotlin、Jetpack Compose、Media3 和系统文件选择器。源码在 `android` 分支，其他平台独立维护。
 
-[下载 APK](https://github.com/styxyyc/Kazumi-Native/releases/download/android-v0.5.2/Kazumi-Android-0.5.2.apk) · [版本与校验值](https://github.com/styxyyc/Kazumi-Native/releases/tag/android-v0.5.2) · [验收记录](docs/ACCEPTANCE-052.md) · [路线与进度](docs/ROADMAP.md)
+[下载 APK](https://github.com/styxyyc/Kazumi-Native/releases/download/android-v0.5.4/Kazumi-Android-0.5.4.apk) · [版本与校验值](https://github.com/styxyyc/Kazumi-Native/releases/tag/android-v0.5.4) · [验收记录](docs/ACCEPTANCE-054.md) · [路线与进度](docs/ROADMAP.md)
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/styxyyc/Kazumi-Native/android-v0.5.2/docs/screenshots/live52.png" width="31%" alt="首页" />
-  <img src="https://raw.githubusercontent.com/styxyyc/Kazumi-Native/android-v0.5.2/docs/screenshots/week52.png" width="31%" alt="时间表" />
-  <img src="https://raw.githubusercontent.com/styxyyc/Kazumi-Native/android-v0.5.2/docs/screenshots/more52.png" width="31%" alt="番剧详情" />
+  <img src="https://raw.githubusercontent.com/styxyyc/Kazumi-Native/android-v0.5.4/docs/screenshots/live52.png" width="31%" alt="首页" />
+  <img src="https://raw.githubusercontent.com/styxyyc/Kazumi-Native/android-v0.5.4/docs/screenshots/week52.png" width="31%" alt="时间表" />
+  <img src="https://raw.githubusercontent.com/styxyyc/Kazumi-Native/android-v0.5.4/docs/screenshots/more52.png" width="31%" alt="番剧详情" />
 </p>
 
 截图来自 Android 15 全新安装后的正常使用界面，条目和封面由 Bangumi 提供。
 
-## 0.5.2 海报布局与更新
+## 直连浏览与播放
 
-适用于 Android 14 及以上。下载 Kazumi-Android-0.5.2.apk 后直接覆盖安装，无需卸载。旧版首次升级请从本页下载安装包。
+- 首页和搜索先显示公开片名索引中的匹配项，再载入在线结果。普通搜索默认可通过社区镜像发送搜索词，保留已关闭的选择。
+- 封面、目录与播放分开换线。允许受信图片主机的尺寸路径跳转。单张图片出错时继续尝试其他线路。
+- 首次播放点「一键安装并搜源播放」。已有规则可在「规则搜源」中添加 mdzy 和 guangsu，保留已有规则及停用状态。仅使用有权访问的来源。
+- Android 14 及以上可覆盖安装。第三方线路可用性随地区、网络和片目变化。
+
+片名与日期索引由 [bangumi-data](https://github.com/bangumi-data/bangumi-data) 提取去重，遵循 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。直连规则来自 [JHeyzo/KazumiRules](https://github.com/JHeyzo/KazumiRules)，遵循 MIT 许可。
+
+## 海报布局与更新
+
+适用于 Android 14 及以上。下载 Kazumi-Android-0.5.4.apk 后直接覆盖安装，无需卸载。旧版首次升级请从本页下载安装包。
 
 - 首页设置 → 外观与首页 → 每行封面。默认每行 3 张，可切换 4 张，适用于首页、搜索和栏目列表。
 - 首页设置 → 检查更新。仅检查本仓库的 Android 正式版。手动确认后下载，校验文件、包名、版本及签名，再由 Android 系统确认安装。

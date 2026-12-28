@@ -48,7 +48,7 @@ internal fun WarmPosters(shows:List<Show>){
             val urls=artworkChoices(image,false,artworkRoute.preferMirror())
             if(urls.none {it.startsWith("https://wsrv.nl/")})continue
             context.imageLoader.execute(ImageRequest.Builder(context).data(urls.first())
-                .diskCacheKey("poster:$image:400").size(360,514).build())
+                .diskCacheKey("cover-v2:${urls.first()}").size(360,514).build())
         }
     }
 }

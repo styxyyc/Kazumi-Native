@@ -34,13 +34,33 @@ internal fun mirrorDays(raw:String,weekly:Boolean):Map<Int,List<Show>> {
 internal val artworkRoute=MirrorRoute()
 private val publicPoster=Regex("""https://(?:lain\.bgm\.tv/(?:r/\d+(?:x\d+)?/)?pic/cover/[lcms]/[a-zA-Z0-9_/.-]+|api\.bgm\.tv/v0/subjects/\d+/image\?type=(?:large|common|medium|small|grid))""")
 @Volatile internal var customArtwork=""
-private val failedImages=java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
-internal fun resetArtworkLines()=failedImages.clear()
-internal fun imageFailed(url:String) {
-    val host=url.toHttpUrl().host
-    failedImages.add(if(url.endsWith("#encrypted"))"encrypted" else host)
+internal class PosterHealth {
+    private val unavailable=java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val preferred=java.util.concurrent.ConcurrentHashMap<String,String>()
+    private fun route(url:String)=url.toHttpUrl().let {it.host+if(it.fragment=="encrypted")"#encrypted" else ""}
+    fun reset(){unavailable.clear();preferred.clear()}
+    fun success(group:String,url:String){
+        preferred[group]=route(url)
+        unavailable.remove(route(url))
+    }
+    fun failure(url:String,error:Throwable){
+        if(error is java.net.UnknownHostException || error is java.net.ConnectException ||
+            error is java.net.SocketTimeoutException || error is javax.net.ssl.SSLException)
+            unavailable.add(route(url))
+    }
+    fun order(group:String,urls:List<String>):List<String>{
+        val best=preferred[group]
+        val ranked=urls.sortedBy {when(route(it)){
+            in unavailable->2
+            best->0
+            else->1
+        }}
+        return ranked.filter {route(it) !in unavailable || it.toHttpUrl().host !in listOf("api.bgm.tv","lain.bgm.tv")}.ifEmpty {ranked}
+    }
 }
-
+internal val posterHealth=PosterHealth()
+internal fun resetArtworkLines()=posterHealth.reset()
+internal fun posterGroup(image:String)=if(canonicalPoster(image).startsWith("https://api."))"subject" else "cover"
 internal fun canonicalPoster(value:String):String {
     for(site in community)for(prefix in listOf("lain","api")){
         val root="https://$prefix.$site/"
@@ -62,15 +82,17 @@ internal fun artworkChoices(image:String,wide:Boolean,preferMirror:Boolean):List
                 addQueryParameter("q","82")
             }
         }.build().toString()
-    val mirrors=(listOf(proxy)+community.map {source.newBuilder().host(source.host.replace("bgm.tv",it)).build().toString()})
-        .sortedBy {it.toHttpUrl().host in failedImages}
-    if(preferMirror)return mirrors
-    return buildList {
-        if(source.host !in failedImages)add(source.toString())
-        val root=if(source.host=="api.bgm.tv")customApi else customArtwork
-        if(root.isNotEmpty() && root.toHttpUrl().host !in failedImages)
+    val mirrors=(listOf(proxy)+community.map {original.toHttpUrl().newBuilder().host(source.host.replace("bgm.tv",it)).build().toString()}+proxy.replace("https://wsrv.nl/","https://images.weserv.nl/"))
+    val group=posterGroup(image)
+    if(preferMirror)return posterHealth.order(group,mirrors)
+    return posterHealth.order(group,buildList {
+        if(customArtwork.isEmpty())addAll(listOf(mirrors[1],proxy,mirrors[2]))
+        add(source.toString())
+        val root=if(group=="cover")customArtwork else ""
+        if(root.isNotEmpty())
             add(root+source.toString().substringAfter(source.host+"/"))
-        if("encrypted" !in failedImages)add("$source#encrypted")
+        add("$source#encrypted")
         addAll(mirrors)
-    }.distinct()
+        addAll(direct.drop(1))
+    }.distinct())
 }

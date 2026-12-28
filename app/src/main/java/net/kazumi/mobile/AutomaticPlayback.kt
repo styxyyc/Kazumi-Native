@@ -30,7 +30,8 @@ internal fun exactTitle(text:String)=Normalizer.normalize(text,Normalizer.Form.N
     .lowercase(Locale.ROOT).filterNot {it.isWhitespace()}
 
 internal fun enabledInOrder(rules:List<StoredRule>,last:String?)=rules.filter{it.enabled}
-    .distinctBy {it.id}.sortedByDescending {it.id==last}
+    .distinctBy {it.id}.sortedWith(compareByDescending<StoredRule>{it.id==last}
+        .thenBy {it.rule.raw.optBoolean("useWebview")})
 
 internal class AutoLookup(val show:Show,val n:Int,val entries:List<StoredRule>,val tried:Set<String> = emptySet()){
     val picks=mutableStateListOf<AutoPick>()
@@ -50,7 +51,7 @@ internal class AutoLookup(val show:Show,val n:Int,val entries:List<StoredRule>,v
                     limit.withPermit {
                         try {
                             withTimeoutOrNull(10_000) checkRule@{
-                                val found=entry.rule.find(show.title).ifEmpty {
+                                val found=entry.rule.find(show.firstArcSeries() ?: show.title).ifEmpty {
                                     if(show.original.isNotBlank() && exactTitle(show.original)!=exactTitle(show.title))
                                         entry.rule.find(show.original) else emptyList()
                                 }

@@ -20,6 +20,9 @@ internal fun customRoot(text:String):String {
     return url.toString().trimEnd('/')+"/"
 }
 
+private val lineWorkers=java.util.concurrent.Executors.newFixedThreadPool(14){job->
+    Thread(job,"Catalog line").apply {isDaemon=true}
+}
 internal class LinePool {
     private val failed=ConcurrentHashMap.newKeySet<String>()
     private val rejected=ConcurrentHashMap.newKeySet<Pair<String,String>>()
@@ -37,20 +40,42 @@ internal class LinePool {
         return (primary+mirrors).distinct()
     }
     fun <T> run(kind:String,only:Boolean,custom:String,special:Boolean,share:Boolean=true,attempt:(String)->T):T {
+        val lines=order(kind,only,custom,special,share)
+        val queue=java.util.concurrent.ExecutorCompletionService<Pair<String,T>>(lineWorkers)
+        val jobs=mutableListOf<java.util.concurrent.Future<Pair<String,T>>>()
+        var pending=0
         var last:Exception?=null
-        for(line in order(kind,only,custom,special,share)){
-            try {
-                val result=attempt(line)
-                if(line!=officialApi && line!=custom && line!=encryptedApi)best[kind]=line
-                return result
-            } catch(e:Exception){
-                if(e !is IOException && e !is JSONException && e !is IllegalArgumentException)throw e
-                if(e is IOException && e !is CatalogStatus && line in listOf(officialApi,custom,encryptedApi))
-                    failed.add(line)
-                else if(line in listOf(officialApi,custom,encryptedApi))rejected.add(kind to line)
-                last=e
+        try {
+            while(jobs.size<lines.size || pending>0){
+                if(pending==0){
+                    val line=lines[jobs.size]
+                    jobs+=queue.submit(java.util.concurrent.Callable {line to attempt(line)})
+                    pending++
+                }
+                val done=if(jobs.size==lines.size)queue.take() else queue.poll(350,TimeUnit.MILLISECONDS)
+                if(done==null){
+                    val line=lines[jobs.size]
+                    jobs+=queue.submit(java.util.concurrent.Callable {line to attempt(line)})
+                    pending++
+                    continue
+                }
+                pending--
+                val line=lines[jobs.indexOf(done)]
+                try {
+                    val result=done.get().second
+                    if(line!=officialApi && line!=custom && line!=encryptedApi)best[kind]=line
+                    return result
+                }catch(failure:java.util.concurrent.ExecutionException){
+                    val e=failure.cause ?: throw failure
+                    if(e !is IOException && e !is JSONException && e !is IllegalArgumentException)throw e
+                    if(line in listOf(officialApi,custom,encryptedApi)){
+                        if(e is IOException && e !is CatalogStatus)failed.add(line)
+                        else rejected.add(kind to line)
+                    }
+                    last=e as Exception
+                }
             }
-        }
+        }finally{jobs.forEach {it.cancel(true)}}
         throw IOException("No usable catalog response",last)
     }
 }

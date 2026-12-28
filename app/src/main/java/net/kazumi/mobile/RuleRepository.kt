@@ -4,6 +4,7 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
@@ -64,9 +65,16 @@ internal class RuleRepository(address:String){
         return root.newBuilder().addPathSegment("$name.json").build()
     }
     private fun request(url:HttpUrl):String {
-        val call=ruleClient.newCall(Request.Builder().url(url).header("Accept","application/json").build())
+        if(root.toString()!=defaultRepository)return readUrl(url)
+        val github="https://api.github.com/repos/Predidit/KazumiRules/contents/".toHttpUrl()
+            .newBuilder().addPathSegment(url.pathSegments.last()).addQueryParameter("ref","main").build()
+        return try {readUrl(github)}catch(e:java.io.IOException){readUrl(url)}
+    }
+    private fun readUrl(url:HttpUrl):String {
+        val call=ruleClient.newCall(Request.Builder().url(url).header("Accept",
+            if(url.host=="api.github.com")"application/vnd.github.raw+json" else "application/json").build())
         return call.execute().use { response->
-            check(response.isSuccessful)
+            if(!response.isSuccessful)throw java.io.IOException("HTTP ${response.code}")
             val source=requireNotNull(response.body).source()
             require(!source.request(262145L))
             source.readUtf8()

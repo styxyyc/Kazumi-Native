@@ -16,10 +16,21 @@ data class Clip(val road:String,val label:String,val url:String) {
     val number = Regex("""(?i)^(?:第\s*|ep?\s*)?(\d{1,4})(?:\s*[集话話])?$""")
         .matchEntire(label.trim())?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it>0 }
 }
+// Only the first numbered arc starts at episode 1 in a continuous series.
+internal fun Show.firstArcSeries():String? {
+    val arc=Regex("""^(.+?[^0-9])1\s+(.+篇)$""").matchEntire(title) ?:return null
+    val base=arc.groupValues[1].trim()
+    return base.takeIf {it.length>=2 && exactTitle(original)==exactTitle(it+arc.groupValues[2])}
+}
 fun uniqueHit(show:Show,hits:List<Hit>):Hit?{
     if(show.id<=0)return null
     val names=setOf(exactTitle(show.title),exactTitle(show.original))-""
-    return hits.filter {exactTitle(it.title) in names}.distinctBy {it.rule to it.token}.singleOrNull()
+    val entries=hits.distinctBy {it.rule to it.token}
+    val exact=entries.filter {exactTitle(it.title) in names}
+    if(exact.isNotEmpty())return exact.singleOrNull()
+    show.firstArcSeries()?.let {base->return entries.singleOrNull {exactTitle(it.title)==exactTitle(base)}}
+    if(names.any {it.endsWith("季") || it.last().isDigit()})return null
+    return entries.singleOrNull {exactTitle(it.title) in names.map {name->name+"第一季"}}
 }
 
 fun publicUrl(raw:String):HttpUrl {

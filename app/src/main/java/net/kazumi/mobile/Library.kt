@@ -80,6 +80,12 @@ class Library(context: Context) {
         auto=value
         prefs.edit().putBoolean("auto",value).apply()
     }
+    internal val directRules by lazy {
+        listOf("mdzy","guangsu").map {file->
+            Rule(JSONObject(context.assets.open("$file.json").bufferedReader().use {it.readText()}))
+        }
+    }
+    internal fun hasNewDirect()=directRules.any {r->rules.none {it.rule.name.equals(r.name,true)}}
     internal fun installNew(batch:List<Rule>):Int {
         val next=mergeNewRules(rules,batch)
         val count=next.size-rules.size
