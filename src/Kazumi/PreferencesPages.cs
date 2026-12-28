@@ -8,7 +8,7 @@ namespace Kazumi;
 
 public partial class MainWindow
 {
-    private sealed partial class PreferencesWindow
+    private sealed partial class PreferencesView
     {
         private void General()
         {
@@ -148,12 +148,8 @@ public partial class MainWindow
                 Switch("向系统显示片名和封面", Settings.ShowSystemMediaInfo, v => Settings.ShowSystemMediaInfo = v));
             Note("隐私选项默认关闭。开启后系统媒体面板可能显示作品资料，个人作品仍使用通用标题。");
             Group("播放测试",
-                Link("播放诊断", "自动检查三项", () => { Close(); main.RunPlaybackCheck(); }),
-                Link("播放测试片", "暮色湖畔 · 40 秒", () =>
-            {
-                Close();
-                main.Play(main.demo);
-            }));
+                Link("播放诊断", "自动检查三项", main.RunPlaybackCheck),
+                Link("播放测试片", "暮色湖畔 · 40 秒", () => main.Play(main.demo)));
             Note("静音短片保存在本机，播放不会写入观看历史。");
         }
 
@@ -186,16 +182,12 @@ public partial class MainWindow
 
         private void Rules()
         {
-            int enabled = Settings.Rules.Items.Count(r => r.Enabled);
-            Group("视频源", Link("管理规则", $"已启用 {enabled} / {Settings.Rules.Items.Count} 条", () =>
-            {
-                Close();
-                main.ManageRules(() =>
-                {
-                    main.Refresh();
-                    main.ShowPreferences(PreferencePage.Rules);
-                });
-            }));
+            string Summary() => $"已启用 {Settings.Rules.Items.Count(r => r.Enabled)} / {Settings.Rules.Items.Count} 条";
+            var count = Text(Summary(), 14, Muted);
+            var manage = Link("管理规则", count, () => main.ManageRules());
+            // The sheet may finish through Done, Escape or a click outside it.
+            manage.IsEnabledChanged += (_, e) => { if (e.NewValue is true) count.Text = Summary(); };
+            Group("视频源", manage);
             Note("导入或编辑规则、调整搜索顺序，也可以从仓库安装和更新。");
             Group("自动匹配",
                 Switch("播放公开条目时自动匹配来源", Settings.AutoMatch, v => { Settings.AutoMatch = v; main.activePlayer?.StopTrials(); }),
@@ -216,16 +208,12 @@ public partial class MainWindow
             Group("连接与存储",
                 Link("代理与图片加速", Settings.PublicProxy?.Label ?? "默认连接", () => SelectPage(PreferencePage.Route)),
                 Link("管理缓存", "清理与重置", () => SelectPage(PreferencePage.Storage)));
-            Group("剧集图片", Link("TMDB 分集剧照", "连接与设置", () =>
-            {
-                Close();
-                main.OpenTmdbSettings();
-            }));
+            Group("剧集图片", Link("TMDB 分集剧照", "连接与设置", main.OpenTmdbSettings));
         }
 
         private void About()
         {
-            var icon = new Image { Source = Icon, Width = 54, Height = 54 };
+            var icon = new Image { Source = main.Icon, Width = 54, Height = 54 };
             RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.HighQuality);
             var description = new StackPanel();
             description.Children.Add(Text("Kazumi", 21, Pale, true));
@@ -234,8 +222,7 @@ public partial class MainWindow
             Note("Kazumi Native 独立客户端，使用 LibVLC 播放。应用不提供番剧正片。");
             Group("项目",Link("检查更新","GitHub Releases",() =>
             {
-                page = PreferencePage.Updates;
-                Render(true);
+                SelectPage(PreferencePage.Updates);
                 main.CheckUpdates();
             }),Link("打开 GitHub","Windows 分支",() => main.OpenProject(WindowsBranch)));
             var system = $"Windows {(DesktopFrame.Modern ? 11 : 10)}  ·  {Environment.OSVersion.Version.Build}";

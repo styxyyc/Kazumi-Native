@@ -37,6 +37,32 @@ internal static class PlayerSmoke
         png.Save(file);
     }
 
+    internal static async Task CheckFallback(Window owner, string root, string sample)
+    {
+        var entry = new Entry(new Show(-50, "测试回退"));
+        entry.Bind([new(1, "本机样片", sample)], "有效");
+        entry.Bind([new(1, "缺失文件", sample + ".missing")], "无效");
+        if (entry.Current!.Source == sample) throw new Exception("Expected missing preferred file");
+        var player = new PlayerWindow(entry, entry.Current, new Library { Online = false }, () => {})
+            { Owner = owner, ShowInTaskbar = false, DataRoot = root };
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            player.Show();
+            while (entry.Current.Source != sample || !player.PlayButton.IsEnabled || !(player.Video.MediaPlayer?.Time >= 750))
+            {
+                if (watch.Elapsed > TimeSpan.FromSeconds(8))
+                    throw new Exception($"Fallback failed: selected={entry.Current.Source == sample}, " +
+                        $"state={player.Video.MediaPlayer?.State}, time={player.Video.MediaPlayer?.Time}");
+                await Task.Delay(80);
+            }
+        }
+        finally { player.Close(); }
+        if (entry.Current.Source != sample || entry.Current.Position < 500)
+            throw new Exception($"Fallback progress missing after close: {entry.Current.Position}");
+        Console.WriteLine($"Missing source fallback: {watch.ElapsedMilliseconds} ms to saved {entry.Current.Position} ms.");
+    }
+
     internal static async Task Run(Window owner, string root, string sample)
     {
         string copy = Path.Combine(root, "alternate.mp4");
@@ -111,15 +137,25 @@ internal static class PlayerSmoke
             Click(window.TracksButton);
             if (window.Options.Children.Count < 3) throw new Exception("Tracks menu");
             Click(window.TracksButton);
+            DesktopFrameSmoke.CheckOutline(window, window.WindowEdge);
+            Click(window.FullButton);
+            await Task.Delay(210);
+            if (window.WindowState != WindowState.Maximized || window.WindowEdge.IsVisible)
+                throw new Exception("Fullscreen contains a frame");
+            Click(window.FullButton);
+            await Task.Delay(210);
+            DesktopFrameSmoke.CheckOutline(window, window.WindowEdge);
             var normal = DesktopPlacement.Current(window);
             Click(window.MiniButton);
             await Task.Delay(180);
+            DesktopFrameSmoke.CheckOutline(window, window.WindowEdge);
             var mini = DesktopPlacement.Current(window);
             if (!window.Topmost || mini.Inside(DesktopPlacement.Work(mini)) != mini ||
                 Math.Abs(mini.Width * 96d / mini.Dpi - 464) > 1 || Math.Abs(mini.Height * 96d / mini.Dpi - 261) > 1)
                 throw new Exception($"PiP bounds {mini}");
             Click(window.MiniButton);
             await Task.Delay(180);
+            DesktopFrameSmoke.CheckOutline(window, window.WindowEdge);
             var restored = DesktopPlacement.Current(window);
             if (normal.Inside(DesktopPlacement.Work(normal)) != restored)
                 throw new Exception($"Restore bounds {normal} -> {mini} -> {restored}");

@@ -8,7 +8,7 @@ namespace Kazumi;
 
 public partial class MainWindow
 {
-    private sealed partial class PreferencesWindow
+    private sealed partial class PreferencesView
     {
         private const string WebDavKey = "WebDAV";
 
@@ -121,7 +121,7 @@ public partial class MainWindow
                     var note = login.Folder.AbsoluteUri + WebDavLogin.FileName;
                     if (!snapshot.Exists) note += "  目录中尚无媒体库文件。";
                     else if (!snapshot.CanWrite) note += "  服务器未提供可靠版本号，只能合并到本机。";
-                    Close();
+                    if (saved == null) Render();
                     main.PreviewBackup(snapshot.Data, true, snapshot.CanWrite ?
                         (bytes, ct) => client.WriteAsync(bytes, snapshot, ct) : null, note);
                 }
@@ -163,7 +163,7 @@ public partial class MainWindow
 
         private Button DisconnectButton(string saved) => Link("断开并移除本机凭据", "", () =>
         {
-            if (MessageBox.Show(this, "只移除此设备的 WebDAV 连接和凭据。服务器文件和本机媒体不会删除。",
+            if (MessageBox.Show(main, "只移除此设备的 WebDAV 连接和凭据。服务器文件和本机媒体不会删除。",
                 "断开 WebDAV 连接？", MessageBoxButton.OKCancel, MessageBoxImage.Question,
                 MessageBoxResult.Cancel) != MessageBoxResult.OK) return;
             try
@@ -174,7 +174,7 @@ public partial class MainWindow
             }
             catch (Exception e) when (e is InvalidDataException or Win32Exception or IOException)
             {
-                MessageBox.Show(this, e is InvalidDataException ? e.Message : "无法移除 Windows 凭据。",
+                MessageBox.Show(main, e is InvalidDataException ? e.Message : "无法移除 Windows 凭据。",
                     "断开 WebDAV 连接");
             }
         });

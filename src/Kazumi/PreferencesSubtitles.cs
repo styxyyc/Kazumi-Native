@@ -8,7 +8,7 @@ namespace Kazumi;
 
 public partial class MainWindow
 {
-    private sealed partial class PreferencesWindow
+    private sealed partial class PreferencesView
     {
         private void SubtitleSettings()
         {
@@ -32,7 +32,8 @@ public partial class MainWindow
                 var row = new StackPanel();
                 var options = new WrapPanel { Visibility = Visibility.Collapsed }.Gap(8, 0, 8, 8);
                 var arrow = IconOf("down", 15, Quiet).Gap(7);
-                var value = Row(Text(SubtitlePreferences.Label(choices, current), 14, Muted), arrow);
+                var summary = Text(SubtitlePreferences.Label(choices, current), 14, Muted);
+                var value = Row(summary, arrow);
                 var button = ButtonOf(Setting(title, value), title, () =>
                 {
                     bool expand = options.Visibility == Visibility.Collapsed;
@@ -42,19 +43,35 @@ public partial class MainWindow
                 });
                 button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
                 row.Children.Add(button);
+                var picks = new Dictionary<string, Button>();
                 foreach (var (key, label) in choices)
                 {
-                    bool selected = current == key;
-                    var pick = ButtonOf(Text(label, 13, selected ? OnAccent : Pale), label, () =>
+                    var pick = ButtonOf(Text(label, 13), label, () =>
                     {
+                        current = key;
+                        summary.Text = label;
                         changed(key);
                         main.Save();
-                        Render();
-                    }, selected ? Amber : Fill);
+                        UpdateChoices();
+                        if (options.IsKeyboardFocusWithin) button.Focus();
+                        options.Visibility = Visibility.Collapsed;
+                        arrow.RenderTransform = null;
+                    });
                     pick.Padding = new(11, 6, 11, 6);
-                    if (selected) AutomationProperties.SetItemStatus(pick, "已选择");
+                    picks.Add(key, pick);
                     options.Children.Add(pick.Gap(4, 2, 2, 4));
                 }
+                void UpdateChoices()
+                {
+                    foreach (var (key, pick) in picks)
+                    {
+                        bool selected = key == current;
+                        pick.Background = Ink(selected ? Amber : Fill);
+                        ((TextBlock)pick.Content).Foreground = Ink(selected ? OnAccent : Pale);
+                        AutomationProperties.SetItemStatus(pick, selected ? "已选择" : "");
+                    }
+                }
+                UpdateChoices();
                 row.Children.Add(options);
                 return row;
             }

@@ -56,11 +56,11 @@ public partial class MainWindow
         { Notify(BookError(ex)); }
     }
 
-    private void ManageRules(Action done)
+    private void ManageRules(Action? done = null)
     {
         ShowSheet("视频源规则");
         void BackToList() => ManageRules(done);
-        void Finish() { Dismiss(); done(); }
+        void Finish() { Dismiss(); done?.Invoke(); }
         Dialog.Children.Add(BookBar(BookButton("完成",Finish,true), BookButton("从文件导入",() => ImportRuleFiles(BackToList)),
             BookButton("粘贴规则",() => EditRule("", BackToList)), BookButton("新建规则",() => EditRule(RuleBookSamples.Template, BackToList, form:true))));
         Dialog.Children.Add(Choice("folder","规则仓库","查看索引、安装新规则或更新已有版本",() => RuleRepositorySettings(BackToList)));

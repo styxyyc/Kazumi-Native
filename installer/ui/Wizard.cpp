@@ -69,7 +69,7 @@ struct Wizard {
     Palette colors{};
     Artwork logo;
     int dpi = 96, shown = 0;
-    bool warning = false, initialized = false, keyboard = false;
+    bool warning = false, initialized = false, keyboard = false, drawEdge = false;
 
     int Px(int units) const { return MulDiv(units, dpi, 96); }
 
@@ -86,7 +86,10 @@ struct Wizard {
         DwmSetWindowAttribute(window, 20, &dark, sizeof(dark));
         // System-managed outer corners on Windows 11. Windows 10 ignores this.
         DWORD corners = 2;
-        DwmSetWindowAttribute(window, 33, &corners, sizeof(corners));
+        drawEdge = FAILED(DwmSetWindowAttribute(window, 33, &corners, sizeof(corners))) || colors.contrast;
+        // Keep native non-client composition for a shadow around the custom caption.
+        const MARGINS frame{1,1,1,1};
+        DwmExtendFrameIntoClientArea(window,&frame);
         logo.Load(module, colors.dark);
         backdrop = CreateSolidBrush(colors.background);
         field = CreateSolidBrush(colors.field);
@@ -108,8 +111,11 @@ struct Wizard {
         auto place = [this](HWND h, int x, int y, int w, int hgt) {
             SetWindowPos(h, nullptr, Px(x), Px(y), Px(w), Px(hgt), SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS);
         };
-        place(close,Width-43,0,43,34);
-        place(minimize,Width-86,0,43,34);
+        // Leave the outermost pixel available for the outline even at fractional DPI.
+        const int inset = drawEdge ? 1 : 0;
+        const UINT flags = SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS;
+        SetWindowPos(close,nullptr,Px(Width-43),inset,Px(Width)-Px(Width-43)-inset,Px(34)-inset,flags);
+        SetWindowPos(minimize,nullptr,Px(Width-86),inset,Px(Width-43)-Px(Width-86),Px(34)-inset,flags);
         place(title,112,33,340,37);
         place(info,113,72,440,23);
         place(heading,32,119,425,26);
@@ -346,6 +352,25 @@ struct Wizard {
         RECT area{};
         GetClientRect(window,&area);
         FillRect(dc,&area,backdrop);
+        if (drawEdge) {
+            // FrameRect clears alpha. DWM would then mix the extended pixel
+            // with the desktop, losing the light edge or tinting the dark one.
+            BITMAPINFO edgeBitmap{};
+            auto& header = edgeBitmap.bmiHeader;
+            header.biSize = sizeof(header);
+            header.biWidth = header.biHeight = 1;
+            header.biPlanes = 1;
+            header.biBitCount = 32;
+            header.biCompression = BI_RGB;
+            const DWORD pixel = 0xff000000u | RGB(GetBValue(colors.line),GetGValue(colors.line),GetRValue(colors.line));
+            auto line = [&](int x,int y,int w,int h) {
+                StretchDIBits(dc,x,y,w,h,0,0,1,1,&pixel,&edgeBitmap,DIB_RGB_COLORS,SRCCOPY);
+            };
+            line(0,0,area.right,1);
+            line(0,area.bottom-1,area.right,1);
+            line(0,0,1,area.bottom);
+            line(area.right-1,0,1,area.bottom);
+        }
         Gdiplus::Graphics g(dc);
         g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
         g.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
@@ -479,9 +504,11 @@ struct Wizard {
             return 0;
         }
         case WM_SETTINGCHANGE:
+        case WM_DWMCOMPOSITIONCHANGED:
         case WM_THEMECHANGED:
             if (initialized) {
                 Style();
+                Position();
                 RedrawWindow(window,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_ERASE);
             }
             return 0;

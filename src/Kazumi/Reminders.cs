@@ -59,7 +59,7 @@ public partial class MainWindow
             Save();
             Dismiss();
             Refresh();
-            RefreshPreferences();
+            RefreshPreferences(PreferencePage.Reminders);
             if (!writeFailed) Notify($"将于每{reminder.Label} 提醒");
         }, true));
         if (existing != null)
@@ -69,7 +69,7 @@ public partial class MainWindow
                 Save();
                 Dismiss();
                 Refresh();
-                RefreshPreferences();
+                RefreshPreferences(PreferencePage.Reminders);
                 if (!writeFailed) Notify("已移除提醒");
             }).Gap(10));
         Dialog.Children.Add(buttons);

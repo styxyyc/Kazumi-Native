@@ -24,7 +24,7 @@
 首次静默安装可在 MSI 所在目录执行下列命令，示例目录可改成其他可写的新目录。后续升级无需指定路径。
 
 ```powershell
-msiexec.exe /i "Kazumi-1.0.1-win-x64.msi" /qn /norestart INSTALLFOLDER="D:\Apps\Kazumi Native"
+msiexec.exe /i "Kazumi-1.0.2-win-x64.msi" /qn /norestart INSTALLFOLDER="D:\Apps\Kazumi Native"
 ```
 
 产品系列标识跨版本固定，每个版本有独立产品标识，每个文件按相对路径分配稳定组件。新版本安装完成后、事务结束前移除旧产品，保留 [Windows Installer 回滚](https://learn.microsoft.com/en-us/windows/win32/msi/removeexistingproducts-action)能力。不要复用已经公开的版本号替换文件。

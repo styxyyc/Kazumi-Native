@@ -2,8 +2,8 @@
   <img src="docs/screenshots/icon.png" width="86" alt="Kazumi 暖霞琥珀图标">
   <h1>Kazumi for Windows</h1>
   <p>在 Windows 上整理动画、匹配分集，接着上次的进度看。</p>
-  <p><strong>1.0.1 未签名预发行版 · Windows 10 / 11 x64 · 简体中文</strong></p>
-  <p><a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.1/Kazumi-1.0.1-win-x64.msi"><strong>下载 Windows x64 安装包</strong></a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.1/Kazumi-1.0.1-win-x64.zip">便携 ZIP</a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v1.0.1">校验值与版本说明</a></p>
+  <p><strong>1.0.2 未签名预发行版 · Windows 10 / 11 x64 · 简体中文</strong></p>
+  <p><a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.2/Kazumi-1.0.2-win-x64.msi"><strong>下载 Windows x64 安装包</strong></a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.2/Kazumi-1.0.2-win-x64.zip">便携 ZIP</a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v1.0.2">校验值与版本说明</a></p>
   <p><a href="https://github.com/styxyyc/Kazumi-Native/tree/main">iPhone 和 iPad</a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/tree/macos">Mac</a>　·　<a href="CHANGELOG.md">Windows 版本记录</a></p>
 </div>
 
@@ -14,7 +14,17 @@
 
 [首页与片库](docs/LIBRARY.md) · [播放指南](docs/PLAYER.md) · [画面增强、投屏与一起看](docs/ADVANCED.md) · [下载与同步](docs/SYNC.md) · [软件更新](docs/UPDATES.md) · [来源与隐私](docs/SOURCES.md) · [Windows 11 适配与跨端差异](docs/WINDOWS11.md) · [开发计划](docs/PLAN.md) · [76 项功能对照](docs/STATUS.md) · [验收记录](docs/VERIFICATION.md) · [许可](docs/NOTICE.md)
 
-## 1.0.1 自选安装目录
+## 1.0.2 首页滚动、设置导航与窗口边界
+
+- 在首页滑动滚轮时，即使指针停在海报上，也能上下浏览整页。按住 Shift 滚动或使用横向滚轮可左右浏览当前片架。
+- 设置直接在主窗口打开。切换分类会记住各自的位置，重复点击当前分类不会回到顶部。点击左上方返回箭头、按 Esc 或 Alt + ← 可逐层返回。
+- 关闭规则管理、播放诊断、账号与备份等弹窗，会回到原来的设置页。后台检查更新不会重置正在填写的代理或 WebDAV 表单。
+- 修改字幕选项只收起当前选项。收起或展开设置侧栏时保留正在编辑的内容。
+- 主窗口、播放器和安装向导使用系统阴影。Windows 10 的普通窗口另有一条 1 像素宽的细边线，最大化和全屏时隐藏。
+
+[主窗口内的设置](docs/screenshots/windows-settingsLight.png) · [深色模式](docs/screenshots/windows-settingsDark.png) · [窄窗口与分级返回](docs/screenshots/windows-settings-link.png) · [操作说明](docs/LIBRARY.md#设置与返回)
+
+## 自选安装目录
 
 - 首次安装时可直接输入路径，例如 `D:\Apps\Kazumi Native`，或点「浏览…」选择文件夹。「恢复默认」可回到当前用户的程序目录。
 - 安装向导使用应用图标、纯色背景和与主程序一致的青色按钮，跟随 Windows 浅色、深色外观。安装完成后可直接打开 Kazumi。
@@ -39,8 +49,8 @@
 
 | 包类型 | 下载与校验 | 如何使用 |
 | --- | --- | --- |
-| 安装版 | [MSI](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.1/Kazumi-1.0.1-win-x64.msi) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.1/Kazumi-1.0.1-win-x64.msi.sha256) | 双击安装包，在「安装位置」选择可写的新目录或空文件夹，完成后打开 Kazumi。 |
-| 便携版 | [ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.1/Kazumi-1.0.1-win-x64.zip) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.1/Kazumi-1.0.1-win-x64.zip.sha256) | 完整解压到独立可写目录，运行 `Kazumi.exe`。请保留同目录的运行时和资源。 |
+| 安装版 | [MSI](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.2/Kazumi-1.0.2-win-x64.msi) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.2/Kazumi-1.0.2-win-x64.msi.sha256) | 双击安装包，在「安装位置」选择可写的新目录或空文件夹，完成后打开 Kazumi。 |
+| 便携版 | [ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.2/Kazumi-1.0.2-win-x64.zip) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.2/Kazumi-1.0.2-win-x64.zip.sha256) | 完整解压到独立可写目录，运行 `Kazumi.exe`。请保留同目录的运行时和资源。 |
 
 1. 如要从便携版切换至安装版，请先退出 Kazumi 并备份用户数据，再运行 MSI。两者共用本机媒体库。详见[安装、更新与回退](docs/UPDATES.md)。
 2. 从右上角「打开视频」旁的下拉菜单选「播放测试片」试播 40 秒静音短片《暮色湖畔》。也可将视频或单季文件夹拖入窗口，核对顺序和字幕后入库。仅扫描目录第一层。默认引用原视频，也可选[复制到媒体库](docs/screenshots/windows-copy-import.png)。
@@ -57,11 +67,11 @@
 
 - [播放设置](docs/screenshots/windows-playbackPrefs.png)可调整快进步长、默认倍速和画面模式。右键播放画面管理来源、片头片尾、定时暂停、[弹幕](docs/screenshots/windows-danmakuPrefs.png)与过滤规则。拖动进度条可预览本机视频帧。
 - [字幕与音轨](docs/screenshots/windows-subtitlePrefs.png)支持同名多选一、手选记忆、HTTPS 字幕、编码转换、偏移和语言偏好。
-- [首页布局](docs/screenshots/windows-home-layout.png)可拖动排序或隐藏 11 类栏目。主窗与设置使用直角贴边侧栏，点击折叠，拖动分隔线调整宽度。
+- [首页布局](docs/screenshots/windows-home-layout.png)可拖动排序或隐藏 11 类栏目。主窗与设置均可折叠侧栏，主窗还可拖动分隔线调节宽度。
 - [搜索](docs/screenshots/windows-search.png)支持年份、类型、本机片单和离线三语文字识别。发送预览图到 trace.moe 前需要单独确认。可在[时间表](docs/screenshots/windows-quarter.png)按季度浏览并设置提醒。
 - [片单](docs/screenshots/windows-mylist.png)与追番独立。导入支持排除、补集、追加和静音试播。可给个人作品匹配公开资料，保留单独的历史和名称。
 - [媒体库](docs/screenshots/windows-table.png)可在海报和可排序表格间切换。右键作品管理追番状态，喜爱与追番分别保存。
-- [独立设置](docs/screenshots/windows-settingsLight.png)提供跟随系统、浅色和深色模式，支持四种强调色。首页精选每 8 秒自动切换，可暂停，Shift + 滚轮横向浏览片架。
+- [设置](docs/screenshots/windows-settingsLight.png)提供跟随系统、浅色和深色模式，支持四种强调色。首页精选每 8 秒自动切换，可暂停，Shift + 滚轮横向浏览片架。
 - [下载管理](docs/screenshots/windows-download-select.png)可选集保存已授权的 HTTPS MP4 和同站点明文点播 HLS。支持暂停、继续、离线播放和[空间管理](docs/screenshots/windows-storage.png)。符合条件的 MP4 可选 [Windows 后台传输](docs/screenshots/windows-system-download.png)。
 - [账号与数据](docs/screenshots/windows-data.png)支持 Bangumi 收藏导入与评分、Apple 端 v1 文件备份和 [WebDAV 手动对照](docs/screenshots/windows-compare.png)。逐集选用更新的进度，其他冲突默认保留本机。
 - [软件更新](docs/screenshots/windows-updates.png)只选择 Windows x64 资产。下载校验与退出更新分开确认。详见[更新和回退说明](docs/UPDATES.md)。
@@ -96,6 +106,6 @@ dotnet run --project src/Kazumi -c Release
 ./verify.ps1 -Package
 ```
 
-窗口测试需要交互桌面。临时数据使用项目 `.builds` 与系统临时目录。可合用 `./verify.ps1 -Online -Recovery -Background -Stress -Installer` 检查公开目录、双线路 HLS 断流、BITS 跨进程接续、万部作品的播放与安装回滚。安装测试会临时登记独立的当前用户测试产品并卸载。已还原依赖时可加 `-Offline` 跳过还原。
+窗口测试需要交互桌面。默认验证还会在独立测试库检查首页滚轮和设置导航。临时数据使用项目 `.builds` 与系统临时目录。可合用 `./verify.ps1 -Online -Recovery -Background -Stress -Installer` 检查公开目录、双线路 HLS 断流、BITS 跨进程接续、万部作品的播放与安装回滚。安装测试会临时登记独立的当前用户测试产品并卸载。已还原依赖时可加 `-Offline` 跳过还原。
 
 打包需要 MSVC x64 C++ 工具和 Windows SDK。运行 `./publish.ps1` 首次在项目目录还原 WiX 4.0.6，生成 x64 MSI、ZIP 及各自的 SHA-256 文件到 `out`。具体流程见[打包与签名](docs/PACKAGING.md)。实际测试和未覆盖场景见[验收记录](docs/VERIFICATION.md)。

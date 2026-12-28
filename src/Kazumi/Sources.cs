@@ -70,27 +70,39 @@ public partial class MainWindow
         player.Activate();
     }
 
+    private UIElement? settingsSheetOrigin;
+
     private void CloseSheet(object sender, RoutedEventArgs e) => Dismiss();
-    private void Dismiss()
+    private void Dismiss() => DismissSheet(replacing: false);
+
+    private void DismissSheet(bool replacing)
     {
         if (playFromStart is { } request)
             Dispatcher.InvokeAsync(() => { if (!Shade.IsVisible && playFromStart == request) playFromStart = null; });
         sheetWork.Cancel();
         Shade.Visibility = Visibility.Collapsed;
-        Shell.IsEnabled = true;
+        Workspace.IsEnabled = true;
         Dialog.Children.Clear();
         if (appearancePending) ApplyAppearance();
+        if (!replacing && settingsSheetOrigin is { } origin)
+        {
+            settingsSheetOrigin = null;
+            if (IsActive && origin.IsVisible && origin.IsEnabled && SettingsHost.IsAncestorOf(origin))
+                origin.Focus();
+        }
     }
 
     private CancellationToken ShowSheet(string title)
     {
-        Dismiss();
+        if (!Shade.IsVisible && SettingsHost.IsKeyboardFocusWithin)
+            settingsSheetOrigin = Keyboard.FocusedElement as UIElement;
+        DismissSheet(replacing: true);
         toastTimer.Stop();
         Toast.Visibility = Visibility.Collapsed;
         sheetWork.Dispose();
         sheetWork = new();
         SheetTitle.Text = title;
-        Shell.IsEnabled = false;
+        Workspace.IsEnabled = false;
         Shade.Visibility = Visibility.Visible;
         SheetScroll.ScrollToTop();
         return sheetWork.Token;

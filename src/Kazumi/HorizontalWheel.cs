@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 
@@ -7,6 +8,18 @@ namespace Kazumi;
 
 public partial class MainWindow
 {
+    // A horizontal ScrollViewer normally marks every wheel message handled,
+    // even with vertical scrolling disabled. Let ordinary events bubble to
+    // the page so WPF keeps its system wheel distance and keyboard behavior.
+    private sealed class ShelfScroller : ScrollViewer
+    {
+        protected override void OnMouseWheel(MouseWheelEventArgs e)
+        {
+            if (!e.Handled && Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
+                e.Handled = ScrollHorizontal(this,-e.Delta);
+        }
+    }
+
     private HwndSource? windowSource;
     private void AttachHorizontalWheel()
     {

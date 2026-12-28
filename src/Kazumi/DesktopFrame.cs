@@ -17,6 +17,7 @@ internal sealed class DesktopFrame
     private const int DarkMode = 20, Corners = 33, Backdrop = 38;
     private readonly Window window;
     private readonly bool player;
+    private readonly Border edge;
     private HwndSource? source;
     private Button? hover, pressed;
     private Brush? lastBrush;
@@ -43,25 +44,28 @@ internal sealed class DesktopFrame
     internal FrameworkElement? Title { get; set; }
     internal FrameworkElement? RailTitle { get; set; }
 
-    internal DesktopFrame(Window window, bool player = false)
+    internal DesktopFrame(Window window, Border edge, bool player = false)
     {
         this.window = window;
+        this.edge = edge;
         this.player = player;
         DesktopPlacement.Attach(window);
-        if (!Modern) return;
         var chrome = (WindowChrome)WindowChrome.GetWindowChrome(window).Clone();
-        // With zero glass WPF applies a rectangular region, defeating DWM corners.
+        // Zero glass makes WPF install a clipping region. A thin DWM frame keeps
+        // the standard shadow on Windows 10 without changing the square corners.
         chrome.GlassFrameThickness = SupportsMaterial && !player ? WindowChrome.GlassFrameCompleteThickness : new Thickness(1);
         WindowChrome.SetWindowChrome(window, chrome);
+        window.StateChanged += (_, _) => UpdateEdge();
+        window.DpiChanged += (_, _) => UpdateEdge();
         window.SourceInitialized += (_, _) =>
         {
             source = (HwndSource)PresentationSource.FromVisual(window);
-            if (!player) source.AddHook(Handle);
+            if (Modern && !player) source.AddHook(Handle);
             ApplyFrame();
         };
         window.Closed += (_, _) =>
         {
-            if (source is { IsDisposed: false } && !player) source.RemoveHook(Handle);
+            if (Modern && !player && source is { IsDisposed: false }) source.RemoveHook(Handle);
             source = null;
         };
     }
@@ -69,9 +73,23 @@ internal sealed class DesktopFrame
     private bool Set(int key, int value) =>
         source is { IsDisposed: false } && DwmSetWindowAttribute(source.Handle, key, ref value, sizeof(int)) >= 0;
 
+    // The frame is drawn above the client, never inside the video or its hit area.
+    // Windows 11 supplies its own outline, including the system corner treatment.
+    private void UpdateEdge()
+    {
+        bool contrast = SystemParameters.HighContrast;
+        edge.Visibility = window.WindowState == WindowState.Normal && window.ResizeMode != ResizeMode.NoResize &&
+            (!Modern || contrast) ? Visibility.Visible : Visibility.Collapsed;
+        var dpi = VisualTreeHelper.GetDpi(window);
+        edge.BorderThickness = new(1 / dpi.DpiScaleX, 1 / dpi.DpiScaleY, 1 / dpi.DpiScaleX, 1 / dpi.DpiScaleY);
+        edge.BorderBrush = contrast ? SystemColors.WindowTextBrush :
+            Design.Ink(player ? "#38FFFFFF" : Design.Dark ? "#2CFFFFFF" : "#24000000");
+    }
+
     internal void ApplyFrame(bool full = false)
     {
-        if (source == null) return;
+        UpdateEdge();
+        if (!Modern || source == null) return;
         Set(DarkMode, player || Design.Dark ? 1 : 0);
         Set(Corners, full ? 1 : 2);
     }

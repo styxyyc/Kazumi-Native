@@ -4,47 +4,74 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
-using System.Windows.Shell;
 using static Kazumi.Design;
 
 namespace Kazumi;
 
 public partial class MainWindow
 {
-    private PreferencesWindow? preferences;
+    private PreferencesView? preferences;
+    private IInputElement? settingsOrigin;
+    private PreferencePage lastSettingsPage = PreferencePage.General;
+    private bool settingsCollapsed;
 
     private enum PreferencePage { General, Home, Playback, Subtitles, Danmaku, Rules, Network, Route, Storage, Reminders, Data, WebDav, Updates, About }
 
-    private void OpenPreferences() => ShowPreferences(PreferencePage.General);
+    private void OpenPreferences() => ShowPreferences(lastSettingsPage);
 
     private void ShowPreferences(PreferencePage initial)
     {
-        if (preferences == null)
-        {
-            preferences = new PreferencesWindow(this, initial);
-            preferences.Closed += (_, _) => preferences = null;
-            preferences.Show();
-        }
-        else if (initial != PreferencePage.General)
-        {
-            preferences.SelectPage(initial);
-        }
-        if (preferences.WindowState == WindowState.Minimized) preferences.WindowState = WindowState.Normal;
-        preferences.Activate();
+        if (preferences != null) { preferences.SelectPage(initial); return; }
+        if (Shade.IsVisible) Dismiss();
+        settingsOrigin = Keyboard.FocusedElement;
+        preferences = new PreferencesView(this, initial);
+        SettingsHost.Children.Add(preferences);
+        // Keep the underlying page measured so its scroll position and in-progress work survive.
+        Shell.Visibility = Visibility.Hidden;
+        SettingsHost.Visibility = Visibility.Visible;
+        Caption();
+        preferences.Enter();
     }
 
-    private void RefreshPreferences() => preferences?.Render();
+    private void ClosePreferences()
+    {
+        if (preferences == null) return;
+        lastSettingsPage = preferences.Current;
+        preferences.Leave();
+        preferences = null;
+        Desktop.Title = Bar;
+        Desktop.RailTitle = RailHeader;
+        SettingsHost.Visibility = Visibility.Collapsed;
+        SettingsHost.Children.Clear();
+        Shell.Visibility = Visibility.Visible;
+        Caption();
+        if (settingsOrigin is UIElement { IsVisible: true, IsEnabled: true } origin && Shell.IsAncestorOf(origin))
+            origin.Focus();
+        settingsOrigin = null;
+    }
 
-    private sealed partial class PreferencesWindow : Window
+    private void RefreshPreferences(PreferencePage target) => preferences?.Refresh(target);
+
+    private sealed partial class PreferencesView : Grid
     {
         private readonly MainWindow main;
-        private readonly DesktopFrame desktop;
-        private Border? railSurface;
         private Library Settings => main.library;
         private PreferencePage page;
-        private bool collapsed;
-        private ScrollViewer? scroll;
-        private StackPanel groups = new();
+        internal PreferencePage Current => page;
+        private readonly Stack<PreferencePage> previous = new();
+        private readonly Dictionary<PreferencePage, double> offsets = [];
+        private readonly Dictionary<PreferencePage, Button> choices = [];
+        private readonly Border railSurface = new() { BorderThickness = new(0, 0, 1, 0), SnapsToDevicePixels = true };
+        private readonly StackPanel nav = new StackPanel().Gap(12, 0, 13);
+        private readonly Grid railTitle = new() { Height = 52, Background = Brushes.Transparent };
+        private readonly Grid title = new() { Height = 52, Background = Brushes.Transparent };
+        private readonly Button back, toggle;
+        private readonly TextBlock heading, label;
+        private readonly Border sectionDivider = new();
+        private readonly StackPanel parentPath = Row();
+        private readonly ScrollViewer list = Scroller("设置分类"), scroll = Scroller("设置内容");
+        private readonly StackPanel groups = new StackPanel { MaxWidth = 850 }.Gap(20, 12, 24, 32);
+        private TextBlock? mainScale, backgroundStatus;
 
         private static readonly (PreferencePage Page, string Title, string Icon)[] Sections =
         [
@@ -64,84 +91,189 @@ public partial class MainWindow
             (PreferencePage.About, "关于 Kazumi", "info")
         ];
 
-        internal PreferencesWindow(MainWindow owner, PreferencePage initial)
+        internal PreferencesView(MainWindow owner, PreferencePage initial)
         {
             main = owner;
             page = initial;
-            Owner = owner;
-            Icon = owner.Icon;
-            FontFamily = owner.FontFamily;
-            Name = nameof(PreferencesWindow);
-            Title = "Kazumi 设置";
-            ShowInTaskbar = false;
-            WindowStartupLocation = WindowStartupLocation.CenterOwner;
-            WindowStyle = WindowStyle.None;
-            UseLayoutRounding = true;
-            TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
-            MinWidth = 700;
-            MinHeight = 430;
-            Width = Math.Min(980, SystemParameters.WorkArea.Width * .94);
-            Height = Math.Min(640, SystemParameters.WorkArea.Height * .92);
-            WindowChrome.SetWindowChrome(this, new WindowChrome
+            ColumnDefinitions.Add(new());
+            ColumnDefinitions.Add(new());
+            Children.Add(railSurface);
+            var sidebar = new DockPanel { Margin = new(0, 0, 1, 10) };
+            Children.Add(sidebar);
+            DockPanel.SetDock(railTitle, Dock.Top);
+            railTitle.MouseLeftButtonDown += main.DragTitle;
+            sidebar.Children.Add(railTitle);
+            heading = Text("设置", 16, Pale, true).Gap(22);
+            heading.HorizontalAlignment = HorizontalAlignment.Left;
+            railTitle.Children.Add(heading);
+            toggle = Tool("sidebar", "收起侧栏", ToggleSidebar, 34, 19, Muted);
+            railTitle.Children.Add(toggle);
+            list.Content = nav;
+            sidebar.Children.Add(list);
+            foreach (var (target, name, _) in Sections)
             {
-                CaptionHeight = 42, ResizeBorderThickness = new(6), CornerRadius = new(0),
-                GlassFrameThickness = new(0), UseAeroCaptionButtons = false
-            });
-            desktop = new(this);
-            Loaded += (_, _) => RefreshMaterial();
-            main.DpiChanged += MainScaleChanged;
-            Closed += (_,_) => main.DpiChanged -= MainScaleChanged;
-            PreviewKeyDown += (_, e) =>
-            {
-                if (e.Key == Key.Escape) { e.Handled = true; Close(); }
-            };
-            StateChanged += (_, _) => { if (WindowState != WindowState.Minimized) Render(); };
-            Render();
+                var choice = ButtonOf("", name, () => SelectPage(target, fromSidebar: true));
+                choice.Height = 34;
+                if (target == PreferencePage.Network) nav.Children.Add(sectionDivider);
+                choices.Add(target, choice);
+                nav.Children.Add(choice.Gap(b: 2));
+            }
+
+            var detail = new DockPanel();
+            detail.SetResourceReference(BackgroundProperty, "WindowSurface");
+            SetColumn(detail, 1);
+            Children.Add(detail);
+            DockPanel.SetDock(title, Dock.Top);
+            title.MouseLeftButtonDown += main.DragTitle;
+            detail.Children.Add(title);
+            back = Tool("back", "返回", Back).Gap(16);
+            label = Text("", 17, Pale, true).Gap(10);
+            var path = Row(back, parentPath, label);
+            path.HorizontalAlignment = HorizontalAlignment.Left;
+            title.Children.Add(path);
+            scroll.Content = groups;
+            detail.Children.Add(scroll);
+            ApplyAppearance();
         }
 
-        private TextBlock? mainScale, backgroundStatus;
-        private void MainScaleChanged(object sender,DpiChangedEventArgs args)
+        private static ScrollViewer Scroller(string name)
+        {
+            var viewer = new ScrollViewer
+            {
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                PanningMode = PanningMode.VerticalOnly
+            };
+            viewer.SetResourceReference(StyleProperty, "PageScroll");
+            AutomationProperties.SetName(viewer, name);
+            return viewer;
+        }
+
+        internal void Enter()
+        {
+            main.Desktop.Title = title;
+            main.Desktop.RailTitle = railTitle;
+            main.DpiChanged += MainScaleChanged;
+            // Deep links may open a section below the fold on a small display.
+            Loaded += (_, _) => { if (IsVisible) choices[page].BringIntoView(); };
+            back.Focus();
+        }
+
+        internal void Leave() => main.DpiChanged -= MainScaleChanged;
+
+        private void MainScaleChanged(object sender, DpiChangedEventArgs args)
         {
             if (mainScale != null) mainScale.Text = $"{args.NewDpi.DpiScaleX:P0}";
         }
 
         internal void RefreshMaterial()
         {
-            desktop.UpdateMaterial(Settings.SystemMaterial);
-            if (railSurface != null) railSurface.Background = desktop.SidebarBrush;
+            railSurface.Background = main.Desktop.SidebarBrush;
             if (backgroundStatus != null) backgroundStatus.Text = main.Desktop.MaterialStatus;
         }
 
-        internal void SelectPage(PreferencePage target)
+        internal void ApplyAppearance()
         {
-            page = target;
-            Render(true);
+            RefreshMaterial();
+            railSurface.BorderBrush = Ink(Hairline);
+            heading.Foreground = label.Foreground = Ink(Pale);
+            back.Content = IconOf("back", 19, Pale);
+            toggle.Content = IconOf("sidebar", 19, Muted);
+            LayoutSidebar();
+            Render();
         }
 
-        internal void Render(bool resetScroll = false)
+        internal void Refresh(PreferencePage target)
         {
-            mainScale = backgroundStatus = null;
-            double offset = resetScroll ? 0 : scroll?.VerticalOffset ?? 0;
-            var focused = IsKeyboardFocusWithin && Keyboard.FocusedElement is Button button
-                ? AutomationProperties.GetName(button) : null;
-            Background = Ink(Base);
-            RefreshMaterial();
-            Foreground = Ink(Pale);
-            var frame = new Grid
-            {
-                Margin = WindowState == WindowState.Maximized ? new(SystemParameters.WindowResizeBorderThickness.Left + 4) : new(0)
-            };
-            frame.ColumnDefinitions.Add(new() { Width = new(collapsed ? 78 : 222) });
-            frame.ColumnDefinitions.Add(new());
-            frame.Children.Add(Sidebar());
+            if (page == target) Render();
+        }
 
-            var detail = new DockPanel { Background = Ink(Base) };
-            Grid.SetColumn(detail, 1);
-            frame.Children.Add(detail);
-            var title = Caption();
-            DockPanel.SetDock(title, Dock.Top);
-            detail.Children.Add(title);
-            groups = new StackPanel { MaxWidth = 850 }.Gap(18, 18, 22, 28);
+        internal void Back()
+        {
+            if (previous.TryPop(out var parent)) Navigate(parent);
+            else main.ClosePreferences();
+        }
+
+        internal void SelectPage(PreferencePage target, bool fromSidebar = false)
+        {
+            if (target == page) return;
+            if (fromSidebar) previous.Clear();
+            else previous.Push(page);
+            Navigate(target, fromSidebar);
+        }
+
+        private void Navigate(PreferencePage target, bool fromSidebar = false)
+        {
+            offsets[page] = scroll.VerticalOffset;
+            page = target;
+            UpdateSelection();
+            if (!fromSidebar)
+            {
+                back.Focus();
+                choices[page].BringIntoView();
+            }
+            Render(offsets.GetValueOrDefault(page));
+        }
+
+        internal void ToggleSidebar()
+        {
+            main.settingsCollapsed = !main.settingsCollapsed;
+            LayoutSidebar();
+        }
+
+        private void LayoutSidebar()
+        {
+            bool compact = main.settingsCollapsed;
+            ColumnDefinitions[0].Width = new(compact ? 78 : 222);
+            heading.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+            toggle.HorizontalAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Right;
+            toggle.Margin = new(0, 0, compact ? 0 : 12, 0);
+            var hint = compact ? "展开侧栏" : "收起侧栏";
+            AutomationProperties.SetName(toggle, hint);
+            toggle.ToolTip = hint;
+            sectionDivider.Child = compact ? Line().Gap(6, 12, 6, 12) : Text("数据与支持", 12, Quiet, true).Gap(6, 18, 0, 5);
+            UpdateSelection();
+        }
+
+        private void UpdateSelection()
+        {
+            bool compact = main.settingsCollapsed;
+            foreach (var (target, name, icon) in Sections)
+            {
+                bool active = target == page;
+                if (active) label.Text = name;
+                var choice = choices[target];
+                var color = active ? OnAccent : Pale;
+                var content = Row(IconOf(icon, 17, color));
+                if (!compact) content.Children.Add(Text(name, 14, color, active).Gap(9));
+                choice.Content = content;
+                choice.Background = Ink(active ? Amber : "#00000000");
+                choice.HorizontalContentAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Left;
+                choice.Padding = compact ? new(0) : new(12, 0, 5, 0);
+                choice.ToolTip = compact ? name : null;
+                AutomationProperties.SetItemStatus(choice, active ? "已选择" : "");
+            }
+            parentPath.Children.Clear();
+            back.ToolTip = "返回应用";
+            if (previous.TryPeek(out var parent))
+            {
+                var parentTitle = Sections.Single(s => s.Page == parent).Title;
+                back.ToolTip = "返回" + parentTitle;
+                var link = ButtonOf(Text(parentTitle, 15, Muted), "返回" + parentTitle, Back);
+                link.Padding = new(7, 5, 7, 5);
+                parentPath.Children.Add(link.Gap(l: 3));
+                parentPath.Children.Add(IconOf("right", 14, Quiet));
+            }
+            AutomationProperties.SetHelpText(back, (string)back.ToolTip);
+        }
+
+        private void Render(double? restore = null)
+        {
+            double offset = restore ?? scroll.VerticalOffset;
+            mainScale = backgroundStatus = null;
+            meter = null;
+            received = null;
+            groups.Children.Clear();
             switch (page)
             {
                 case PreferencePage.General: General(); break;
@@ -159,122 +291,7 @@ public partial class MainWindow
                 case PreferencePage.Updates: Updates(); break;
                 case PreferencePage.About: About(); break;
             }
-            scroll = new ScrollViewer
-            {
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                PanningMode = PanningMode.VerticalOnly,
-                Content = groups
-            };
-            scroll.SetResourceReference(StyleProperty, "PageScroll");
-            detail.Children.Add(scroll);
-            Content = frame;
-            if (offset > 0) scroll.ScrollToVerticalOffset(offset);
-            if (!string.IsNullOrEmpty(focused))
-                frame.Loaded += (_, _) => { if (IsActive) FindButton(frame, focused)?.Focus(); };
-        }
-
-        private static Button? FindButton(DependencyObject tree, string label)
-        {
-            if (tree is Button button && AutomationProperties.GetName(button) == label) return button;
-            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(tree); ++i)
-            {
-                var found = FindButton(VisualTreeHelper.GetChild(tree, i), label);
-                if (found != null) return found;
-            }
-            return null;
-        }
-
-        private Grid Caption()
-        {
-            var bar = new Grid { Height = 42, Background = Brushes.Transparent };
-            desktop.Title = bar;
-            var title = Text(Sections.Single(s => s.Page == page).Title, 15, Muted, true);
-            title.HorizontalAlignment = HorizontalAlignment.Center;
-            bar.Children.Add(title);
-            var actions = Row();
-            actions.HorizontalAlignment = HorizontalAlignment.Right;
-            bool max = WindowState == WindowState.Maximized;
-            foreach (var button in new[]
-            {
-                Tool("min", "最小化", () => WindowState = WindowState.Minimized, 32, 15),
-                Tool(max ? "restore" : "max", max ? "还原" : "最大化",
-                    () => WindowState = max ? WindowState.Normal : WindowState.Maximized, 32, 15),
-                Tool("close", "关闭设置", Close, 32, 16)
-            })
-            {
-                WindowChrome.SetIsHitTestVisibleInChrome(button, true);
-                button.Width = 42;
-                if (actions.Children.Count == 1) desktop.Maximize = button;
-                actions.Children.Add(button);
-            }
-            bar.Children.Add(actions.Gap(r: 5));
-            return bar;
-        }
-
-        private Grid Sidebar()
-        {
-            var shell = new Grid();
-            shell.Children.Add(railSurface = new Border
-            {
-                Background = desktop.SidebarBrush, BorderBrush = Ink(Hairline),
-                BorderThickness = new(0, 0, 1, 0), SnapsToDevicePixels = true
-            });
-            var nav = new StackPanel().Gap(12, 0, 13);
-            var list = new ScrollViewer
-            {
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = nav,
-                Margin = new Thickness(0, 56, 1, 10)
-            };
-            list.SetResourceReference(StyleProperty, "PageScroll");
-            shell.Children.Add(list);
-            var toggle = Tool("sidebar", collapsed ? "展开侧栏" : "收起侧栏", () =>
-            {
-                collapsed = !collapsed;
-                Render();
-            }, 34, 19, Muted);
-            toggle.HorizontalAlignment = collapsed ? HorizontalAlignment.Center : HorizontalAlignment.Right;
-            toggle.VerticalAlignment = VerticalAlignment.Top;
-            WindowChrome.SetIsHitTestVisibleInChrome(toggle, true);
-            shell.Children.Add(toggle.Gap(0, 9, collapsed ? 0 : 12));
-            if (!collapsed)
-            {
-                var title = Text("设置", 15, Pale, true).Gap(22, 15);
-                title.VerticalAlignment = VerticalAlignment.Top;
-                shell.Children.Add(title);
-            }
-            foreach (var (target, label, icon) in Sections)
-            {
-                if (target == PreferencePage.Network)
-                {
-                    if (!collapsed) nav.Children.Add(Text("数据与支持", 12, Quiet, true).Gap(6, 18, 0, 5));
-                    else nav.Children.Add(Line().Gap(6, 12, 6, 12));
-                }
-                bool active = page == target;
-                string color = active ? OnAccent : Pale;
-                var content = Row(IconOf(icon, 17, color));
-                if (!collapsed) content.Children.Add(Text(label, 14, color, active).Gap(9));
-                var choice = ButtonOf(content, label, () =>
-                {
-                    page = target;
-                    Render(resetScroll: true);
-                }, active ? Amber : "#00000000");
-                choice.Height = 32;
-                if (collapsed) choice.ToolTip = label;
-                else
-                {
-                    choice.HorizontalContentAlignment = HorizontalAlignment.Left;
-                    choice.Padding = new(12, 0, 5, 0);
-                }
-                if (active)
-                {
-                    AutomationProperties.SetItemStatus(choice, "已选择");
-                    choice.Loaded += (_, _) => choice.BringIntoView();
-                }
-                nav.Children.Add(choice.Gap(b: 2));
-            }
-            return shell;
+            scroll.ScrollToVerticalOffset(offset);
         }
 
         private void Group(string title, params UIElement[] rows)
@@ -302,9 +319,12 @@ public partial class MainWindow
             return row;
         }
 
-        private static Button Link(string name, string detail, Action action)
+        private static Button Link(string name, string detail, Action action) =>
+            Link(name, Text(detail, 14, Muted), action);
+
+        private static Button Link(string name, TextBlock detail, Action action)
         {
-            var button = ButtonOf(Setting(name, Row(Text(detail, 14, Muted), IconOf("right", 15, Quiet).Gap(7))), name, action);
+            var button = ButtonOf(Setting(name, Row(detail, IconOf("right", 15, Quiet).Gap(7))), name, action);
             button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             return button;
         }

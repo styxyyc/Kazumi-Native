@@ -8,21 +8,21 @@ namespace Kazumi;
 
 public partial class MainWindow
 {
-    private sealed partial class PreferencesWindow
+    private sealed partial class PreferencesView
     {
         private void DataSettings()
         {
             Group("Bangumi",
-                Link("账号与收藏", "连接或导入", () => { Close(); main.OpenBangumiSettings(); }));
+                Link("账号与收藏", "连接或导入", main.OpenBangumiSettings));
             Note("连接后可以导入动画收藏，在作品详情单独确认线上评分。");
             Group("媒体库",
-                Link("导出备份", "JSON", () => { Close(); main.BackupMenu(); }),
-                Link("导入并对照", "本机文件", () => { Close(); main.ImportBackup(); }),
+                Link("导出备份", "JSON", main.BackupMenu),
+                Link("导入并对照", "本机文件", main.ImportBackup),
                 Link("WebDAV 同步", "手动对照", () => SelectPage(PreferencePage.WebDav)));
             Note("与 iPhone、iPad 和 Mac 共用媒体库 v1。可合并片单、追番状态、喜爱、分集进度和跳过时长。");
             Group("本机存储",
-                Link("下载管理", "Ctrl + J", () => { Close(); main.ShowDownloads(); }),
-                Link("视频空间管理", "查看占用", () => { Close(); main.ManageVideoStorage(); }));
+                Link("下载管理", "Ctrl + J", main.ShowDownloads),
+                Link("视频空间管理", "查看占用", main.ManageVideoStorage));
             Note("只管理应用下载的离线副本。手动添加的原文件留在原处。");
         }
     }
@@ -267,7 +267,7 @@ public partial class MainWindow
                 Dismiss();
                 BuildRail();
                 Refresh();
-                RefreshPreferences();
+                RefreshPreferences(PreferencePage.Data);
                 Notify(upload ? "WebDAV 与本机媒体库均已保存" : "已合并到本机媒体库");
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)

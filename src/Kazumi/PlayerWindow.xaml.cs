@@ -53,7 +53,7 @@ public partial class PlayerWindow : Window
         this.save = save;
         sources = new SourcePlayback(library, entry, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Kazumi.Native"));
         InitializeComponent();
-        desktop = new(this, player: true);
+        desktop = new(this, WindowEdge, player: true);
         chrome = WindowChrome.GetWindowChrome(this);
         Width = Math.Min(Width, SystemParameters.WorkArea.Width * .92);
         Height = Math.Min(Height, SystemParameters.WorkArea.Height * .92);

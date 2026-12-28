@@ -11,6 +11,7 @@
   <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinBar}"/>
  </Window.Resources>
  <Grid x:Name="Frame" ClipToBounds="True">
+  <Grid x:Name="Workspace">
   <Grid x:Name="Shell">
    <Grid.ColumnDefinitions><ColumnDefinition x:Name="Rail" Width="220"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
    <Border x:Name="Sidebar" Background="{DynamicResource RailBrush}" BorderBrush="{DynamicResource LineBrush}"
@@ -42,12 +43,12 @@
     </ScrollViewer>
     <Grid x:Name="Bar" Height="52" VerticalAlignment="Top" Background="Transparent" MouseLeftButtonDown="DragTitle">
      <StackPanel Orientation="Horizontal" Margin="18,0" x:Name="ToolsLeft" VerticalAlignment="Center" HorizontalAlignment="Left"/>
-     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-      <StackPanel x:Name="ToolsRight" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,0"/>
-      <StackPanel Orientation="Horizontal" VerticalAlignment="Top" Margin="0,2,3,0" x:Name="Windows"/>
-     </StackPanel>
+     <StackPanel x:Name="ToolsRight" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,143,0"/>
     </Grid>
    </Grid>
+  </Grid>
+  <Grid x:Name="SettingsHost" Visibility="Collapsed"/>
+  <StackPanel x:Name="Windows" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,2,3,0"/>
   </Grid>
   <Grid x:Name="Shade" Visibility="Collapsed" Background="#73030407">
    <Border x:Name="Sheet" Width="520" VerticalAlignment="Center" Padding="26,22,26,26" CornerRadius="18" Background="{DynamicResource DialogBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1">
@@ -66,5 +67,6 @@
   <Border x:Name="Toast" Visibility="Collapsed" VerticalAlignment="Bottom" HorizontalAlignment="Center" MaxWidth="630" Background="#F133353D" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="14" Margin="0,0,0,27" Padding="19,12">
    <TextBlock x:Name="ToastText" Foreground="#FFFFFF" FontSize="14" TextWrapping="Wrap"/>
   </Border>
+  <Border x:Name="WindowEdge" IsHitTestVisible="False" SnapsToDevicePixels="True" Visibility="Collapsed"/>
  </Grid>
 </Window>

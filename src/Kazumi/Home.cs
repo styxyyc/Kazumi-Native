@@ -31,7 +31,7 @@ public partial class MainWindow
 
     private void Rotate(object? sender, EventArgs args)
     {
-        if (!IsActive || activePlayer != null || !library.RotateFeatured || Shade.IsVisible || !SystemParameters.ClientAreaAnimation
+        if (!IsActive || preferences != null || activePlayer != null || !library.RotateFeatured || Shade.IsVisible || !SystemParameters.ClientAreaAnimation
             || WindowState == WindowState.Minimized || Scroll.VerticalOffset > 220) return;
         rotateSlide?.Invoke();
     }
@@ -341,15 +341,9 @@ public partial class MainWindow
         more.HorizontalAlignment = HorizontalAlignment.Left;
         header.Children.Add(more);
         var items = Row();
-        var strip = new ScrollViewer { Content = items, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
+        var strip = new ShelfScroller { Content = items, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, PanningMode = PanningMode.HorizontalOnly };
         strip.Focusable = false;
-        strip.PreviewMouseWheel += (_,e) =>
-        {
-            if (!Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) return;
-            strip.ScrollToHorizontalOffset(strip.HorizontalOffset - e.Delta);
-            e.Handled = true;
-        };
         foreach (var e in entries)
         {
             var tile = Card(e,width,wide,captions?.GetValueOrDefault(e.Show.Id)).Gap(l:items.Children.Count == 0 ? inset : spacing);

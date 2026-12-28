@@ -126,6 +126,7 @@
             </DataTemplate.Triggers>
         </DataTemplate>
     </Window.Resources>
+    <Grid>
     <Border x:Name="Frame" Padding="5,3">
         <vlc:VideoView x:Name="Video" Background="Black">
             <!-- LibVLCSharp hosts all controls in a separate transparent window above the video HWND. -->
@@ -292,4 +293,6 @@
             </Grid>
         </vlc:VideoView>
     </Border>
+    <Border x:Name="WindowEdge" IsHitTestVisible="False" SnapsToDevicePixels="True" Visibility="Collapsed"/>
+    </Grid>
 </Window>

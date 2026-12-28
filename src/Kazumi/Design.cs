@@ -14,17 +14,20 @@ internal static class Design
     internal static bool Dark { get; private set; } = true;
     private static string accent = "#54D8EB";
 
-    internal static void SetAppearance(string mode, string color)
+    internal static bool SystemDark()
     {
-        bool systemDark = false;
         try
         {
-            systemDark = Microsoft.Win32.Registry.GetValue(
+            return Microsoft.Win32.Registry.GetValue(
                 @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
                 "AppsUseLightTheme", 1) is 0;
         }
-        catch (Exception e) when (e is UnauthorizedAccessException or System.Security.SecurityException or IOException) { }
-        Dark = mode == "Dark" || (mode != "Light" && systemDark);
+        catch (Exception e) when (e is UnauthorizedAccessException or System.Security.SecurityException or IOException) { return false; }
+    }
+
+    internal static void SetAppearance(string mode, string color)
+    {
+        Dark = mode == "Dark" || (mode != "Light" && SystemDark());
         accent = AccentHex(color, Dark);
         var theme = Application.Current.Resources;
         foreach (var (key, value) in new Dictionary<string,string>

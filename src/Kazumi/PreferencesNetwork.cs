@@ -9,7 +9,7 @@ namespace Kazumi;
 
 public partial class MainWindow
 {
-    private sealed partial class PreferencesWindow
+    private sealed partial class PreferencesView
     {
         private void NetworkRoute()
         {
@@ -116,11 +116,10 @@ public partial class MainWindow
             Note("仅清理已登记的公开资料与图片。不会移除观看记录、片单、最近搜索词、账号、离线视频、字幕或弹幕。浏览时可能再次生成缓存。");
             var session = Link("重置临时网页会话", "WebView2", () =>
             {
-                Close();
                 main.Confirm("重置临时网页会话", "清除 Kazumi 隔离网页配置中的临时浏览数据。系统浏览器的个人资料不受影响。", main.ResetWebSession);
             });
             Group("隔离会话", session);
-            Group("本机媒体", Link("视频空间管理", "下载副本", () => { Close(); main.ManageVideoStorage(); }));
+            Group("本机媒体", Link("视频空间管理", "下载副本", main.ManageVideoStorage));
             rows.Loaded += async (_, _) =>
             {
                 try
@@ -135,7 +134,6 @@ public partial class MainWindow
                         var size = inventory.Size(area);
                         var row = Link(name, $"{size.Count} 项  ·  {BytesLabel(size.Bytes)}", () =>
                         {
-                            Close();
                             main.Confirm("清理缓存", $"将清理「{name}」中的 {size.Count} 项，预计释放 {BytesLabel(size.Bytes)}。刚更新或正在使用的文件将跳过。", () => main.PurgeCache(inventory, area));
                         });
                         row.IsEnabled = size.Count > 0;
@@ -151,7 +149,9 @@ public partial class MainWindow
     {
         if (area == null || area == CacheArea.Artwork) art.ClearMemory();
         var result = await Task.Run(() => inventory.Clear(area));
-        if (IsLoaded) Notify($"已清理 {result.Removed} 项 · 释放 {BytesLabel(result.Bytes)}" +
+        if (!IsLoaded) return;
+        RefreshPreferences(PreferencePage.Storage);
+        Notify($"已清理 {result.Removed} 项 · 释放 {BytesLabel(result.Bytes)}" +
             (result.Skipped > 0 ? $" · 跳过 {result.Skipped} 项" : ""));
     }
 

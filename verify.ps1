@@ -18,6 +18,10 @@ try {
     if ($LASTEXITCODE) { throw 'Core tests failed' }
     dotnet run --project tests/Kazumi.Smoke --no-build -c Release
     if ($LASTEXITCODE) { throw 'Desktop verification failed' }
+    dotnet run --project tests/Kazumi.Smoke --no-build -c Release -- --wheel
+    if ($LASTEXITCODE) { throw 'Home wheel routing failed' }
+    dotnet run --project tests/Kazumi.Smoke --no-build -c Release -- --settings
+    if ($LASTEXITCODE) { throw 'Inline settings navigation failed' }
     if ($Stress) {
         dotnet run --project tests/Kazumi.Tests --no-build -c Release -- --stress
         if ($LASTEXITCODE) { throw 'Media library stress test failed' }

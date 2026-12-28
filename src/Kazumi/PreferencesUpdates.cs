@@ -23,7 +23,7 @@ public partial class MainWindow
         if (url != Repository && !url.StartsWith(Repository + "/",StringComparison.Ordinal)) return;
         try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })?.Dispose(); }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
-        { MessageBox.Show(preferences as Window ?? this,"无法打开浏览器。请检查默认浏览器设置。","Kazumi"); }
+        { MessageBox.Show(this,"无法打开浏览器。请检查默认浏览器设置。","Kazumi"); }
     }
 
     private async void CheckUpdates(bool background = false)
@@ -33,7 +33,7 @@ public partial class MainWindow
         updateMessage = "正在连接 GitHub…";
         receiveProgress = -1;
         release = null;
-        RefreshPreferences();
+        RefreshPreferences(PreferencePage.Updates);
         var ct = updateWork.Token;
         try
         {
@@ -77,7 +77,7 @@ public partial class MainWindow
         var folder = UpdateInstaller.JobFolder(dataRoot, id);
         updateMessage = "正在下载并核对 SHA-256…";
         receiveProgress = 0;
-        RefreshPreferences();
+        RefreshPreferences(PreferencePage.Updates);
         bool reconnecting = false;
         var meter = new Progress<double>(value =>
         {
@@ -86,7 +86,7 @@ public partial class MainWindow
             {
                 reconnecting = false;
                 updateMessage = "连接已恢复，正在下载并核对 SHA-256…";
-                RefreshPreferences();
+                RefreshPreferences(PreferencePage.Updates);
             }
             receiveProgress = Math.Clamp(value,0,1);
             preferences?.ShowProgress(receiveProgress);
@@ -98,7 +98,7 @@ public partial class MainWindow
                 if (ct.IsCancellationRequested || updateWork?.Token != ct) return;
                 reconnecting = true;
                 updateMessage = $"网络中断，正在重新连接 GitHub（{attempt}/3）。服务器支持时将继续下载。";
-                RefreshPreferences();
+                RefreshPreferences(PreferencePage.Updates);
             });
             var path = await updates.DownloadAsync(next,folder,meter,ct,reconnect);
             ct.ThrowIfCancellationRequested();
@@ -114,7 +114,7 @@ public partial class MainWindow
         updateWork?.Dispose();
         updateWork = null;
         receiveProgress = -1;
-        if (IsVisible) RefreshPreferences();
+        if (IsVisible) RefreshPreferences(PreferencePage.Updates);
     }
 
     private async void ApplyDownloaded()
@@ -123,10 +123,10 @@ public partial class MainWindow
         if (Application.Current.Windows.OfType<PlayerWindow>().Any())
         {
             updateMessage = "请先关闭播放窗口，保存进度后再更新。";
-            RefreshPreferences();
+            RefreshPreferences(PreferencePage.Updates);
             return;
         }
-        if (MessageBox.Show(preferences as Window ?? this,
+        if (MessageBox.Show(this,
             WindowsInstallation.Current
                 ? $"将退出并打开 {release.Version} 安装向导。将沿用当前安装位置，完成后可直接打开 Kazumi。媒体库保留在本机。继续？"
                 : $"将退出并在当前程序目录安装 {release.Version}。上一个程序目录将保留为同级备份。媒体库保留在本机数据目录。确认重启？",
@@ -134,7 +134,7 @@ public partial class MainWindow
         installing = true;
         IsEnabled = false;
         updateMessage = "正在校验程序目录并准备切换，请稍候…";
-        RefreshPreferences();
+        RefreshPreferences(PreferencePage.Updates);
         try
         {
             storage.Save(library);
@@ -147,11 +147,11 @@ public partial class MainWindow
             updateMessage = UpdateError(e);
             IsEnabled = true;
             installing = false;
-            RefreshPreferences();
+            RefreshPreferences(PreferencePage.Updates);
         }
     }
 
-    private sealed partial class PreferencesWindow
+    private sealed partial class PreferencesView
     {
         private ProgressBar? meter;
         private TextBlock? received;
@@ -168,7 +168,7 @@ public partial class MainWindow
             string path = System.IO.Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
             try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose(); }
             catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
-            { MessageBox.Show(this,"无法打开程序目录。请在资源管理器查看以下位置。\n" + path,"Kazumi"); }
+            { MessageBox.Show(main,"无法打开程序目录。请在资源管理器查看以下位置。\n" + path,"Kazumi"); }
         }
 
         private void Updates()

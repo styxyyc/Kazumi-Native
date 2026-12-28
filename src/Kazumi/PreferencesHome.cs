@@ -7,7 +7,7 @@ namespace Kazumi;
 
 public partial class MainWindow
 {
-    private sealed partial class PreferencesWindow
+    private sealed partial class PreferencesView
     {
         private void HomeSettings()
         {
@@ -73,7 +73,7 @@ public partial class MainWindow
                 main.Save();
                 main.Refresh();
                 if (Settings.Online) main.FetchHome();
-                Render(true);
+                Render();
             }));
             void Move(ShelfKind shelf, int target)
             {
@@ -87,13 +87,9 @@ public partial class MainWindow
         private void ReminderSettings()
         {
             var rows = Settings.Reminders.OrderBy(r => r.Weekday).ThenBy(r => r.Hour).ThenBy(r => r.Minute)
-                .Select(r => Link(r.Title, r.Label, () =>
-                {
-                    Close();
-                    main.ReminderEditor(new Show(r.Subject, r.Title), r.Weekday);
-                })).ToArray();
+                .Select(r => Link(r.Title, r.Label, () => main.ReminderEditor(new Show(r.Subject, r.Title), r.Weekday))).ToArray();
             if (rows.Length > 0) Group("每周放送", rows);
-            Group("添加提醒", Link("从时间表选择作品", "", () => { Close(); main.Go(Place.Calendar); }));
+            Group("添加提醒", Link("从时间表选择作品", "", () => main.Go(Place.Calendar)));
             Note("按电脑本地时间提醒。应用运行时会显示系统通知，若错过会在当天再次打开时补发。放送日期来自公开资料，不代表播放源已更新。");
         }
     }

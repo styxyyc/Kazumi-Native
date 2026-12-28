@@ -54,7 +54,7 @@ public partial class MainWindow : Window
         folded = library.SidebarCollapsed;
         SetAppearance(library.Theme, library.Accent);
         InitializeComponent();
-        Desktop = new(this) { Title = Bar, RailTitle = RailHeader };
+        Desktop = new(this, WindowEdge) { Title = Bar, RailTitle = RailHeader };
         AttachHorizontalWheel();
         Scroll.PreviewMouseWheel += (_, _) => ForgetPendingScroll();
         Scroll.PreviewMouseDown += (_, _) => ForgetPendingScroll();
@@ -125,7 +125,7 @@ public partial class MainWindow : Window
             Tool("close", "关闭", Close, 36, 16) })
         {
             button.Width = 42;
-            if (details != null) button.Background = Ink(Dark ? "#C7313234" : "#D7FFFFFF");
+            if (details != null && preferences == null) button.Background = Ink(Dark ? "#C7313234" : "#D7FFFFFF");
             if (Windows.Children.Count == 1) Desktop.Maximize = button;
             Windows.Children.Add(button);
         }
@@ -134,6 +134,7 @@ public partial class MainWindow : Window
     private void Go(Place to, bool nested = false)
     {
         if (to == Place.Settings) { OpenPreferences(); return; }
+        ClosePreferences();
         if (nested) OpenShelf(to);
         else SelectSection(new(to));
     }
@@ -141,6 +142,7 @@ public partial class MainWindow : Window
     private void Back()
     {
         if (Shade.IsVisible) { Dismiss(); return; }
+        if (preferences != null) { preferences.Back(); return; }
         if (parents.Count > 0)
         {
             if (details == null && section.Root == Place.Home) offsets[place] = CaptureVisit();
@@ -172,8 +174,23 @@ public partial class MainWindow : Window
 
     private void OnKey(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Escape) { Back(); e.Handled = true; return; }
+        if (e.Key == Key.Escape || e.Key == Key.System && e.SystemKey == Key.Left)
+        {
+            if (!e.IsRepeat) Back();
+            e.Handled = true;
+            return;
+        }
         if (Shade.IsVisible) return;
+        if (preferences != null)
+        {
+            if (Keyboard.Modifiers == ModifierKeys.Control && e.Key is Key.B or Key.J or Key.OemComma)
+            {
+                if (!e.IsRepeat && e.Key == Key.B) preferences.ToggleSidebar();
+                if (!e.IsRepeat && e.Key == Key.J) ShowDownloads();
+                e.Handled = true;
+            }
+            return;
+        }
         if (Keyboard.Modifiers == (ModifierKeys.Shift | ModifierKeys.Control) && e.Key == Key.P)
         {
             if (!e.IsRepeat) OpenCommands();
@@ -196,19 +213,18 @@ public partial class MainWindow : Window
             e.Handled = true;
         }
         else if (e.Key == Key.F5) { RefreshCatalog(); e.Handled = true; }
-        else if (e.Key == Key.System && e.SystemKey == Key.Left) { Back(); e.Handled = true; }
     }
 
     private void OnDrag(object sender, DragEventArgs e)
     {
         var allowed = e.AllowedEffects & (DragDropEffects.Link | DragDropEffects.Copy);
-        e.Effects = !Shade.IsVisible && e.Data.GetDataPresent(DataFormats.FileDrop) ?
+        e.Effects = preferences == null && !Shade.IsVisible && e.Data.GetDataPresent(DataFormats.FileDrop) ?
             (allowed.HasFlag(DragDropEffects.Link) ? DragDropEffects.Link : allowed) : DragDropEffects.None;
         e.Handled = true;
     }
     private void OnDrop(object sender, DragEventArgs e)
     {
-        if (!Shade.IsVisible && e.Data.GetData(DataFormats.FileDrop) is string[] files) Import(files, details?.Show.Id == 0 ? null : details);
+        if (preferences == null && !Shade.IsVisible && e.Data.GetData(DataFormats.FileDrop) is string[] files) Import(files, details?.Show.Id == 0 ? null : details);
     }
     private void DragTitle(object sender, MouseButtonEventArgs e)
     {

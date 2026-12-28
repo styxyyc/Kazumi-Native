@@ -66,12 +66,17 @@ internal static class Program
         string root = Path.GetFullPath(live ? ".builds/live" : ".builds/offline");
         Directory.CreateDirectory(output);
         var store = new LibraryStore(root);
-        store.Save(new Library { Online = live, Theme = "Light", RotateFeatured = false });
+        bool wheel = args.Contains("--wheel");
+        bool settings = args.Contains("--settings");
+        store.Save(wheel || settings ? HomeWheelSmoke.Sample() : new Library { Online = live, Theme = "Light", RotateFeatured = false });
         WindowsCredentialStore.UseTemporaryNamespace();
         var app = new App();
         app.InitializeComponent();
         var sample = Path.Combine(AppContext.BaseDirectory,"Assets","Dusk.mp4");
-        var w = new MainWindow(root,live || args.Contains("--stress") || args.Contains("--frame") || args.Contains("--media") || args.Contains("--transfers") ? [] : [sample]) { Width = 1180, Height = 780, ShowActivated = false, ShowInTaskbar = false };
+        bool empty = live || wheel || settings ||
+            args.Any(arg => arg is "--edges" or "--stress" or "--frame" or "--media" or "--transfers" or "--player" or "--probes");
+        var w = new MainWindow(root, empty ? [] : [sample])
+            { Width = 1180, Height = 780, ShowActivated = false, ShowInTaskbar = false };
         Window scope = w;
         app.MainWindow = w;
         w.Show();
@@ -84,6 +89,24 @@ internal static class Program
             try
             {
                 if (app.Windows.Count != 1 || app.MainWindow != w) throw new Exception("Unexpected window outside isolated smoke");
+                if (args.Contains("--edges"))
+                {
+                    await WindowEdgeSmoke.Run(w, Click);
+                    status = 0;
+                    return;
+                }
+                if (settings)
+                {
+                    await SettingsNavigationSmoke.Run(w, Click, Find, Field, Shot);
+                    status = 0;
+                    return;
+                }
+                if (wheel)
+                {
+                    await HomeWheelSmoke.Run(w);
+                    status = 0;
+                    return;
+                }
                 if (args.Contains("--stress"))
                 {
                     await LargeLibrary();
@@ -116,6 +139,7 @@ internal static class Program
                 }
                 if (args.Contains("--player"))
                 {
+                    await PlayerSmoke.CheckFallback(w, root, sample);
                     await PlayerSmoke.Run(w, root, sample);
                     status = 0;
                     return;
@@ -129,28 +153,32 @@ internal static class Program
                     await Shot("settingsLight",230);
                     Click("缓存管理");
                     await Shot("cache-populated",350);
-                    scope.Width = 700;
-                    scope.Height = 430;
+                    scope.Width = 760;
+                    scope.Height = 520;
                     Click("代理与图片");
                     await Shot("network-compact",250);
-                    scope.Width = 980;
-                    scope.Height = 640;
+                    scope.Width = 1180;
+                    scope.Height = 780;
                     Click("软件更新");
                     await Shot("updates",250);
                     Click("检查更新");
-                    for (int i=0; i < 130 && Find("检查更新")==null; i++) await Task.Delay(250);
+                    Click("代理与图片");
+                    var draft = Field("代理主机");
+                    draft.Text = "unsaved.example";
+                    for (int i=0; i < 130 && store.Load().LastUpdateCheck == null; i++) await Task.Delay(250);
                     if (store.Load().LastUpdateCheck == null) throw new Exception("Windows release check failed");
+                    if (Field("代理主机") != draft || draft.Text != "unsaved.example")
+                        throw new Exception("An update completion replaced the active editor");
+                    Console.WriteLine("Live GitHub check left an unrelated proxy draft intact.");
                     Click("通用");
                     Click("深色");
-                    scope.Close();
-                    scope = w;
+                    ExitSettings();
                     await Shot("homeDark",550);
                     if (store.Load().Theme != "Dark") throw new Exception("Persisted theme");
                     Click("设置");
                     ChooseSettings();
                     Click("浅色");
-                    scope.Close();
-                    scope = w;
+                    ExitSettings();
                     await Shot("homeLight",550);
                     var shelf = Tree(w).OfType<ScrollViewer>().First(x => x.PanningMode == PanningMode.HorizontalOnly && x.ScrollableWidth > 0);
                     if (!MainWindow.ScrollHorizontal(shelf, 120)) throw new Exception("Horizontal wheel not captured");
@@ -265,6 +293,7 @@ internal static class Program
                 }
                 Click("设置");
                 ChooseSettings();
+                Click("通用");
                 await Shot(live ? "prefs" : "offline-prefs",350);
                 if (!live)
                 {
@@ -318,7 +347,6 @@ internal static class Program
                     await Shot("sourcePrefs", 180);
                     if (store.Load().ProbeSources) throw new Exception("Trial must default to off for a fresh library");
                     Click("管理规则");
-                    scope = w;
                     await Shot("rules",250);
                     Click("离线示例");
                     Click("运行本地测试");
@@ -327,8 +355,7 @@ internal static class Program
                     Click("返回");
                     Click("完成");
                     ChooseSettings();
-                    scope.Close();
-                    scope = w;
+                    ExitSettings();
                     Click("下载管理");
                     await Shot("downloads", 180);
                     Click("视频空间管理");
@@ -339,13 +366,13 @@ internal static class Program
                     ChooseSettings();
                     Click("播放");
                     Click("播放诊断");
-                    scope = w;
                     for (int i = 0; i < 440 && Find("重新检测") == null; i++) await Task.Delay(100);
                     await Shot("diagnostic", 120);
                     if (!Tree(w.Dialog).OfType<TextBlock>().Any(t => t.Text.StartsWith("三项检测通过")))
                         throw new Exception("Diagnostics: " + string.Join(" / ", Tree(w.Dialog).OfType<TextBlock>().Select(t => t.Text)));
                     Click("重新检测");
                     Click("取消检测");
+                    ExitSettings();
                     await WebMediaResolver.ClearSessionAsync(root);
                     await MediaCopySmoke();
                     await TransferSmoke();
@@ -355,22 +382,13 @@ internal static class Program
                     var sampleScore = await Task.Run(() => StreamProbe.Measure(sample, timeout.Token));
                     if (sampleScore == null) throw new Exception("Trial decode");
                     Console.WriteLine($"Trial decode {sampleScore.FirstFrameSeconds:0.00}s, {sampleScore.DownloadBps:0}bps");
-                    var fallbacks = new Entry(new Show(-50, "测试回退"));
-                    fallbacks.Bind([new(1, "缺失", sample)], "有效");
-                    fallbacks.Bind([new(1, "缺失", sample + ".missing")], "无效");
-                    var temp = new Library { Online = false };
-                    var player = new PlayerWindow(fallbacks, fallbacks.Current!, temp, () => {}) { Owner = w, ShowInTaskbar = false, DataRoot = root };
-                    player.Show();
-                    await Task.Delay(2900);
-                    player.Close();
-                    if (fallbacks.Current!.Source != sample || fallbacks.Current.Position < 500) throw new Exception("Before-ready fallback");
-                    Console.WriteLine("Fallback from unavailable preferred source passed.");
+                    await PlayerSmoke.CheckFallback(w, root, sample);
                     await ProbeSmoke.Run(w, root, sample);
                     await RecognitionSmoke(root);
                     PlayerSmoke.TemporaryCredential();
                     await PlayerSmoke.Run(w, root, sample);
                 }
-                if (scope != w) { scope.Close(); scope = w; }
+                if (w.SettingsHost.IsVisible) ExitSettings();
                 Click("添加媒体");
                 await Shot(live ? "sources" : "offline-sources",300);
                 status = 0;
@@ -416,10 +434,10 @@ internal static class Program
             Console.WriteLine("Command filter, unmatched Enter, history action and Escape passed.");
             Click("设置");
             ChooseSettings();
-            DesktopFrameSmoke.Settings(scope, Find("最大化"));
+            DesktopFrameSmoke.Settings(w);
             Click("播放");
             scope.UpdateLayout();
-            DesktopFrameSmoke.Settings(scope, Find("最大化"));
+            DesktopFrameSmoke.Settings(w);
             Click("关于 Kazumi");
             var scale = $"{VisualTreeHelper.GetDpi(w).DpiScaleX:P0}";
             var captions = Tree(scope).OfType<TextBlock>().Select(e => e.Text).ToList();
@@ -429,14 +447,22 @@ internal static class Program
             await Shot("about",120);
             Click("软件更新");
             await Shot("updates",120);
-            scope.Close();
-            scope = w;
+            ExitSettings();
             Console.WriteLine("Desktop frame, non-client hit regions, occlusion and fallback passed.");
         }
         void ChooseSettings()
         {
-            scope = w.OwnedWindows.Cast<Window>().Single(x => x.Name == "PreferencesWindow");
-            scope.UpdateLayout();
+            w.UpdateLayout();
+            if (!w.SettingsHost.IsVisible || !w.SettingsHost.IsEnabled || w.Shell.IsVisible ||
+                w.OwnedWindows.Count > 0 || w.Shade.IsVisible || scope != w)
+                throw new Exception("Settings must be part of the active main window");
+        }
+        void ExitSettings()
+        {
+            ChooseSettings();
+            Click("返回");
+            if (w.SettingsHost.IsVisible || !w.Shell.IsVisible || !w.Shell.IsEnabled)
+                throw new Exception("Expected the original page after returning from settings");
         }
         TextBox Field(string name) => Tree(scope).OfType<TextBox>().First(b =>
             b.IsVisible && b.IsEnabled && AutomationProperties.GetName(b) == name);

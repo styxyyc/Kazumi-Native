@@ -19,7 +19,7 @@ public partial class MainWindow
         Dispatcher.InvokeAsync(() =>
         {
             if (!IsLoaded) return;
-            if (IsSystemTheme(library)) ApplyAppearance();
+            if (IsSystemTheme(library) && Dark != SystemDark()) ApplyAppearance();
             else
             {
                 ApplyWindowMaterial();
@@ -38,7 +38,7 @@ public partial class MainWindow
         BuildRail();
         Caption();
         Refresh();
-        RefreshPreferences();
+        preferences?.ApplyAppearance();
     }
 
     private void ToggleSidebar()

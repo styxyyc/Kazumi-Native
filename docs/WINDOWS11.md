@@ -4,7 +4,7 @@
 
 ## 0.7.0 窗口适配
 
-- 主窗与设置使用 [Windows 贴靠布局的命中规则](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/ui/apply-snap-layout-menu)。在 Windows 11 上最大化按钮返回 HTMAXBUTTON，空白标题栏返回 HTCAPTION，交互控件及窗口边缘保留原有行为。播放器的按钮在单独的视频控制层中，保留播放器自己的最大化操作。
+- 主窗和内嵌设置共用标题栏按钮，使用 [Windows 贴靠布局的命中规则](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/ui/apply-snap-layout-menu)。在 Windows 11 上最大化按钮返回 HTMAXBUTTON，空白标题栏返回 HTCAPTION，交互控件及窗口边缘保留原有行为。播放器的按钮在单独的视频控制层中，保留播放器自己的最大化操作。
 - Windows 11 使用 [DWM 窗口圆角](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/ui/apply-rounded-corners)。播放全屏时关闭外角。侧栏始终贴边，Windows 10 不模拟外窗圆角。
 - Windows 11 build 22621 起可在「设置 → 通用」选择侧栏[系统背景](https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/ne-dwmapi-dwm_systembackdrop_type)。关闭透明效果、高对比度、远程会话或接口不可用时回退到实色。播放器保留黑底。
 - 已在 Windows 10 上验证窗口消息和回退逻辑。需在 Windows 11 真机核对窗口拖动、系统菜单、贴靠和实际外观。
@@ -13,7 +13,17 @@
 
 主窗口按 Ctrl + Shift + P 打开快速命令。播放时支持[触屏操作](PLAYER.md#触屏播放)。迷你窗口在[显示器工作区](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-monitorinfo)内定位，允许显示器位于主屏左侧或上方。位置使用桌面像素，尺寸按[窗口 DPI](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getdpiforwindow)换算。配置改变后重新检查标题栏能否拖动。
 
-## 1.0.1 安装与状态
+## 1.0.2 设置与窗口
+
+[设置](screenshots/windows-settingsLight.png)复用主窗当前的显示器、大小、缩放与贴靠位置。点击返回或按 Esc 逐层退出。切换分类、收起侧栏和使用应用内弹窗时保留当前窗口。Windows 10 使用直角贴边导航，Windows 11 的窗口外角与贴靠菜单由系统处理。
+
+主窗口与播放器通过 [WPF WindowChrome](https://learn.microsoft.com/dotnet/api/system.windows.shell.windowchrome.glassframethickness) 保留系统边框和阴影。安装向导通过 [DWM](https://learn.microsoft.com/windows/win32/api/dwmapi/nf-dwmapi-dwmextendframeintoclientarea) 扩展一圈边框。系统控制阴影强度，应用不会更改 Windows 的视觉效果设置。Windows 10 在普通窗口外沿补一条物理像素宽的线，最大化和全屏时隐藏。Windows 11 正常模式保留系统轮廓，高对比度下使用系统文字色。
+
+安装向导用不透明像素绘制最外一圈，避免浅色模式的轮廓消失或深色模式出现白线。参阅 [Microsoft 关于 GDI 位图 Alpha 通道的说明](https://devblogs.microsoft.com/oldnewthing/20210915-00/?p=105687)。
+
+[浅色窗口边缘](screenshots/windows-edge-light.png) · [深色窗口边缘](screenshots/windows-edge-dark.png)
+
+## 安装与状态
 
 [安装版和便携版](UPDATES.md)共用同一套 Windows 10 / 11 客户端。新装推荐 MSI，可选目录。升级时会保留当前安装方式和位置。安装向导跟随 Windows 浅深色，Windows 10 使用直角窗口，Windows 11 由系统处理外角。打开「设置 → 关于 Kazumi」可核对系统版本、主窗口缩放比例和侧栏背景。关闭系统透明、高对比度、远程桌面或接口不可用时会显示实色回退原因。该信息反映系统接口和应用设置，实际合成效果仍需肉眼确认。
 
@@ -48,7 +58,7 @@
 
 继续在 windows 分支共用 C#、WPF、LibVLC 和现有 x64 更新渠道。先按系统能力适配，保留 Windows 10 的贴边直角侧栏。窗口外角交给系统，内部选中项继续使用小圆角。使用本地副本或未完成系统任务时才写入受保护的新格式。
 
-1. **窗口与布局**。先检查主窗、设置和播放器的自定义标题栏。补齐最大化按钮悬停贴靠布局、拖动还原、系统菜单和双击。系统材质不可用、禁用透明或高对比度时使用纯色背景。
+1. **窗口与布局**。先检查主窗在媒体库和设置中共用的标题栏，再检查播放器的自定义标题栏。补齐最大化按钮悬停贴靠布局、拖动还原、系统菜单和双击。系统材质不可用、禁用透明或高对比度时使用纯色背景。
 2. **播放一致性**。优先处理续播点试播、手选来源保护、迷你窗口取消。复核触屏手势和集中命令入口，检查输入框、弹窗及读屏焦点。
 3. **媒体与设备**。增加可选副本和重连，再推进后台传输与本机投送。用合成媒体验证删除副本不会影响原件。账号写入和电视投送仅在获授权的测试环境复核。
 

@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Shell;
+using System.Windows.Media;
 using Kazumi;
 using Kazumi.Core;
 
@@ -16,13 +17,12 @@ internal static class DesktopFrameSmoke
 
     private static Point Center(FrameworkElement e) => e.PointToScreen(new(e.ActualWidth/2, e.ActualHeight/2));
 
-    private static void Check(Window window, DesktopFrame? frame, Button maximize, Action<Func<Point,int>>? extra)
+    private static void Check(Window window, DesktopFrame frame, Button maximize, Action<Func<Point,int>>? extra)
     {
         var source = (HwndSource)PresentationSource.FromVisual(window);
         if (!DesktopFrame.Modern)
         {
             // Exercise the extra Windows 11 hook on the Windows 10 test machine only.
-            frame ??= new DesktopFrame(window) { Maximize = maximize };
             source.AddHook(frame.Handle);
         }
         int Hit(Point screen) => (int)SendMessage(source.Handle, 0x84, 0, Pack(screen.X, screen.Y));
@@ -34,12 +34,29 @@ internal static class DesktopFrameSmoke
         }
         finally
         {
-            if (!DesktopFrame.Modern) source.RemoveHook(frame!.Handle);
+            if (!DesktopFrame.Modern) source.RemoveHook(frame.Handle);
         }
     }
 
-    internal static void Settings(Window window, Button? button) =>
-        Check(window, null, button ?? throw new Exception("Missing maximize button in settings"), null);
+    internal static void CheckOutline(Window window, Border edge)
+    {
+        bool expected = window.WindowState == WindowState.Normal && window.ResizeMode != ResizeMode.NoResize &&
+            (!DesktopFrame.Modern || SystemParameters.HighContrast);
+        if (edge.IsHitTestVisible || edge.IsVisible != expected ||
+            (expected && (edge.BorderBrush == null || Math.Abs(edge.BorderThickness.Top * VisualTreeHelper.GetDpi(window).DpiScaleY - 1) > .01)))
+            throw new Exception("Expected a non-interactive 1-pixel outline only on restored client-drawn frames.");
+    }
+
+    internal static void Settings(MainWindow main)
+    {
+        CheckOutline(main, main.WindowEdge);
+        Check(main, main.Desktop, main.Desktop.Maximize ?? throw new Exception("Missing maximize button in settings"), hit =>
+        {
+            if (main.Desktop.Title == main.Bar || main.Desktop.RailTitle == main.RailHeader ||
+                hit(Center(main.Desktop.Title!)) != 2 || hit(Center(main.Desktop.RailTitle!)) != 2)
+                throw new Exception("Missing inline settings title regions");
+        });
+    }
 
     internal static void Run(MainWindow main)
     {
@@ -78,9 +95,10 @@ internal static class DesktopFrameSmoke
         if (DesktopFrame.ScreenPoint(Pack(-2457,-135)) != new Point(-2457,-135) ||
             DesktopFrame.ScreenPoint(Pack(-1200,456)) != new Point(-1200,456))
             throw new Exception("Signed screen coordinates");
-        if (!DesktopFrame.Modern && WindowChrome.GetWindowChrome(main).GlassFrameThickness != new Thickness(0))
-            throw new Exception("Glass on Windows 10");
+        if (!DesktopFrame.Modern && WindowChrome.GetWindowChrome(main).GlassFrameThickness != new Thickness(1))
+            throw new Exception("Windows 10 requires the thin native frame for window shadows");
         main.UpdateLayout();
+        CheckOutline(main, main.WindowEdge);
         var maximize = main.Desktop.Maximize ?? throw new Exception("Missing maximize button");
         Check(main, main.Desktop, maximize, hit =>
         {

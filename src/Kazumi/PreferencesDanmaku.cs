@@ -62,7 +62,7 @@ internal static class DanmakuAccess
 
 public partial class MainWindow
 {
-    private sealed partial class PreferencesWindow
+    private sealed partial class PreferencesView
     {
         private void DanmakuSettings()
         {
@@ -97,7 +97,7 @@ public partial class MainWindow
             var stored = Settings.Entries.SelectMany(e => e.Items).Where(e => e.DanmakuCache != null).ToList();
             var clear = Link("清除本机弹幕", $"{stored.Count} 集", () =>
             {
-                if (MessageBox.Show(this, "要清除所有已保留的弹幕副本和时间偏移吗？原文件不受影响。",
+                if (MessageBox.Show(main, "要清除所有已保留的弹幕副本和时间偏移吗？原文件不受影响。",
                     "清除本机弹幕", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
                 var files = new DanmakuFiles(main.dataRoot);
                 int failures = 0;
@@ -111,7 +111,7 @@ public partial class MainWindow
                 }
                 main.Save();
                 Render();
-                if (failures > 0) MessageBox.Show(this, $"{failures} 集未能清除，请检查文件权限。", "清除本机弹幕");
+                if (failures > 0) MessageBox.Show(main, $"{failures} 集未能清除，请检查文件权限。", "清除本机弹幕");
             });
             clear.IsEnabled = stored.Count != 0;
             Group("本机副本", Switch("按集保留新导入的弹幕", style.Remember, b => style.Remember = b), clear);
@@ -125,7 +125,7 @@ public partial class MainWindow
             {
                 Group("弹弹play", Link("关闭并删除凭据", "已启用", () =>
                 {
-                    if (MessageBox.Show(this, "要删除此设备上的弹弹play 凭据吗？已保留的弹幕仍可使用。",
+                    if (MessageBox.Show(main, "要删除此设备上的弹弹play 凭据吗？已保留的弹幕仍可使用。",
                         "关闭在线弹幕", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
                     try
                     {
@@ -135,7 +135,7 @@ public partial class MainWindow
                         Render();
                     }
                     catch (Exception ex) when (DanmakuAccess.Recoverable(ex))
-                    { MessageBox.Show(this, DanmakuAccess.Reason(ex), "关闭在线弹幕"); }
+                    { MessageBox.Show(main, DanmakuAccess.Reason(ex), "关闭在线弹幕"); }
                 }));
                 Note("在播放器的弹幕菜单中搜索作品并选择剧集。只会提交你确认的片名和选择的编号。");
                 return;

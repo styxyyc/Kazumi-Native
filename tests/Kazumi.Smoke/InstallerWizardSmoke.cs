@@ -248,6 +248,28 @@ internal static class InstallerWizardSmoke
         Console.WriteLine($"One visible cancellation line ({lines:F1} DIP).");
     }
 
+    private static void CheckEdge(BitmapSource frame, bool dark)
+    {
+        // Match the green channel of the native theme's line and background.
+        // A missing alpha byte lets DWM blend the edge with whatever is behind it.
+        var rgb = new FormatConvertedBitmap(frame, System.Windows.Media.PixelFormats.Bgr32, null, 0);
+        int Green(int x, int y)
+        {
+            var pixel = new byte[4];
+            rgb.CopyPixels(new Int32Rect(x, y, 1, 1), pixel, 4, 0);
+            return pixel[1];
+        }
+        int width = rgb.PixelWidth, height = rgb.PixelHeight;
+        int line = dark ? 78 : 224, fill = dark ? 37 : 255;
+        foreach (var (x, y) in new[] { (0, height/2), (width-1, height/2), (width/2, 0), (width/2, height-1) })
+        {
+            int inside = Green(Math.Clamp(x, 1, width-2), Math.Clamp(y, 1, height-2));
+            if (Math.Abs(Green(x, y) - line) > 4 || Math.Abs(inside - fill) > 4)
+                throw new Exception($"Unexpected installer outline at {x},{y}: edge={Green(x, y)}, inset={inside}");
+        }
+        Console.WriteLine($"Verified all four installer edges at one pixel ({(dark ? "dark" : "light")}).");
+    }
+
     private static void Capture(IntPtr dialog,string name)
     {
         if (!GetWindowRect(dialog,out var bounds)) throw new Exception("Missing wizard bounds.");
@@ -266,6 +288,8 @@ internal static class InstallerWizardSmoke
             using var output = File.Create(".builds/screens/installer-"+name+".png");
             encoder.Save(output);
             if (name == "stopped") CheckCancelLine(frame);
+            if (name is "light" or "dark" && !DesktopFrame.Modern && !SystemParameters.HighContrast)
+                CheckEdge(frame, name == "dark");
         }
         finally
         {
