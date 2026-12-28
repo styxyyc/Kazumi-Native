@@ -16,6 +16,15 @@ class UpdateTest {
             .put("browser_download_url","https://github.com/styxyyc/Kazumi-Native/releases/download/$tag/$name")
         return JSONObject().put("tag_name",tag).put("prerelease",false).put("assets",JSONArray().put(asset))
     }
+    @Test fun directPrefersBackup(){
+        val release=AndroidUpdate("0.5.0",42,"1".repeat(64),123)
+        assertTrue(metadataUrls(true).first().startsWith("https://cdn.jsdelivr.net/"))
+        assertTrue(metadataUrls(false).first().startsWith("https://api.github.com/"))
+        assertEquals("https://gh-proxy.com/"+release.url,downloadUrls(release,true).first())
+        assertTrue(downloadUrls(release,false).first().endsWith("assets/123"))
+        assertEquals(downloadUrls(release,true).toSet(),downloadUrls(release,false).toSet())
+        assertEquals(release.url,downloadUrls(release.copy(assetId=0),true).last())
+    }
     @Test fun versions(){
         val data=JSONArray().put(row("2.0.1").put("prerelease",true)).put(row("0.4.9")).put(row("0.4.10"))
             .put(row("1.0.1").put("draft",true)).put(row("2.0.0").put("tag_name","windows-v2.0.0"))
@@ -40,11 +49,11 @@ class UpdateTest {
     }
     @Test fun github(){
         assumeTrue(System.getenv("KAZUMI_UPDATE_TEST")=="1")
-        val update=requireNotNull(checkRelease("0.1.0"))
+        val update=requireNotNull(checkRelease("0.1.0",true))
         println("GitHub ${update.version} ${update.size}")
         val root=java.nio.file.Files.createTempDirectory("update").toFile()
         try {
-            val file=runBlocking {downloadRelease(root,update){}}
+            val file=runBlocking {downloadRelease(root,update,true){}}
             assertEquals(update.size,file.length())
         }finally{root.deleteRecursively()}
     }

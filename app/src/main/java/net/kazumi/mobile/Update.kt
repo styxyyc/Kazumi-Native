@@ -67,10 +67,34 @@ private fun updateCall(url:String,binary:Boolean=false)=updateClient.newCall(Req
     .header("Accept",if(binary)"application/octet-stream" else "application/json")
     .header("User-Agent","Kazumi-Android ($repo)").build())
 
-internal fun checkRelease(current:String):AndroidUpdate? {
-    val urls=listOf("https://api.github.com/repos/$repo/releases?per_page=30&page=1",
-        "https://raw.githubusercontent.com/$repo/android/updates/android.json",
-        "https://cdn.jsdelivr.net/gh/$repo@android/updates/android.json")
+private fun directNetwork(context:Context):Boolean {
+    val manager=context.getSystemService(android.net.ConnectivityManager::class.java) ?:return false
+    val network=manager.activeNetwork ?:return false
+    val caps=manager.getNetworkCapabilities(network) ?:return false
+    return !caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) &&
+        manager.defaultProxy==null && manager.getLinkProperties(network)?.httpProxy==null
+}
+
+internal fun metadataUrls(direct:Boolean):List<String>{
+    val api="https://api.github.com/repos/$repo/releases?per_page=30&page=1"
+    val raw="https://raw.githubusercontent.com/$repo/android/updates/android.json"
+    val cdn="https://cdn.jsdelivr.net/gh/$repo@android/updates/android.json"
+    return if(direct)listOf(cdn,raw,api) else listOf(api,raw,cdn)
+}
+
+internal fun downloadUrls(update:AndroidUpdate,direct:Boolean):List<String>{
+    val backup="https://gh-proxy.com/"+update.url
+    return buildList {
+        if(direct)add(backup)
+        if(update.assetId>0)add("https://api.github.com/repos/$repo/releases/assets/${update.assetId}")
+        add(update.url)
+        if(!direct)add(backup)
+    }
+}
+
+internal fun checkRelease(current:String,direct:Boolean=false):AndroidUpdate? {
+    val urls=metadataUrls(direct)
+    var checked=false
     var failure:Exception?=null
     for(url in urls){
         try {
@@ -80,9 +104,12 @@ internal fun checkRelease(current:String):AndroidUpdate? {
                 require(!src.request(4L*1024*1024))
                 JSONArray(src.readUtf8())
             }
-            return latestAndroid(rows,current)
+            val offer=latestAndroid(rows,current)
+            if(offer!=null || !direct || !url.startsWith("https://cdn.jsdelivr.net/"))return offer
+            checked=true
         }catch(e:Exception){failure=e}
     }
+    if(checked)return null
     throw IOException("No Android release",failure)
 }
 
@@ -116,13 +143,8 @@ private fun verifyPackage(context:Context,file:File,update:AndroidUpdate){
         (installed.size==1 && signers.size==1 && lineage.containsAll(installed))))
 }
 
-internal suspend fun downloadRelease(root:File,update:AndroidUpdate,progress:(Int)->Unit):File {
-    root.mkdirs()
-    val urls=buildList {
-        if(update.assetId>0)add("https://api.github.com/repos/$repo/releases/assets/${update.assetId}")
-        add(update.url)
-        add("https://gh-proxy.com/"+update.url)
-    }
+internal suspend fun downloadRelease(root:File,update:AndroidUpdate,direct:Boolean=false,progress:(Int)->Unit):File {
+    val urls=downloadUrls(update,direct)
     var failure:Exception?=null
     for(url in urls){
         currentCoroutineContext().ensureActive()
@@ -184,7 +206,7 @@ internal fun UpdateDialog(close:()->Unit){
             next=withContext(Dispatchers.IO){
                 root.listFiles()?.filter {it.extension=="apk" && it.lastModified()<System.currentTimeMillis()-86400000L}
                     ?.forEach {it.delete()}
-                checkRelease(current)
+                checkRelease(current,directNetwork(context))
             }
         }catch(e:CancellationException){throw e}
         catch(_:Exception){error="未能从 GitHub 获取 Android 版本，请重试。"}
@@ -196,7 +218,7 @@ internal fun UpdateDialog(close:()->Unit){
         scope.launch {
             try {
                 val file=withContext(Dispatchers.IO){
-                    val apk=ready ?: downloadRelease(root,update){progress=it}
+                    val apk=ready ?: downloadRelease(root,update,directNetwork(context)){progress=it}
                     try {verifyPackage(context,apk,update)}
                     catch(e:Exception){apk.delete();throw e}
                     apk
@@ -228,7 +250,7 @@ internal fun UpdateDialog(close:()->Unit){
                 busy->Text(if(progress in 0..99)"正在下载  $progress%" else if(progress==100)"正在校验安装包…" else "正在准备安装…")
                 update==null->Text("已是最新版本")
                 needsAccess->Text("请在系统设置中允许安装此来源的应用，返回后点「继续安装」。")
-                else->Text("优先从 GitHub 下载，失败时尝试 gh-proxy.com。校验通过后由系统确认安装。")
+                else->Text("直连优先使用 gh-proxy.com，使用 VPN 或系统代理时优先从 GitHub 下载。校验通过后由系统确认安装。")
             }
             if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
             TextButton({

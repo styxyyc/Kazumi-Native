@@ -1,8 +1,8 @@
-# Kazumi for Android 0.5.0
+# Kazumi for Android 0.5.1
 
 Android 14（API 34）及以上的手机。使用 Kotlin、Jetpack Compose、Media3 和系统文件选择器。源码在 `android` 分支，其他平台独立维护。
 
-[下载 APK](https://github.com/styxyyc/Kazumi-Native/releases/download/android-v0.5.0/Kazumi-Android-0.5.0.apk) · [版本与校验值](https://github.com/styxyyc/Kazumi-Native/releases/tag/android-v0.5.0) · [验收记录](docs/ACCEPTANCE-050.md) · [路线与进度](docs/ROADMAP.md)
+[下载 APK](https://github.com/styxyyc/Kazumi-Native/releases/download/android-v0.5.1/Kazumi-Android-0.5.1.apk) · [版本与校验值](https://github.com/styxyyc/Kazumi-Native/releases/tag/android-v0.5.1) · [验收记录](docs/ACCEPTANCE-051.md) · [路线与进度](docs/ROADMAP.md)
 
 <p align="center">
   <img src="docs/screenshots/home.png" width="31%" alt="首页与续播" />
@@ -14,13 +14,13 @@ Android 14（API 34）及以上的手机。使用 Kotlin、Jetpack Compose、Med
 
 截图来自 Android 15 模拟器。条目和封面由 Bangumi 提供，演示进度使用测试媒体。应用不附带番剧视频。
 
-## 0.5.0 海报布局与更新
+## 0.5.1 海报布局与更新
 
-适用于 Android 14 及以上。下载 Kazumi-Android-0.5.0.apk 后直接覆盖安装，无需卸载。旧版首次升级请从本页下载安装包。
+适用于 Android 14 及以上。下载 Kazumi-Android-0.5.1.apk 后直接覆盖安装，无需卸载。旧版首次升级请从本页下载安装包。
 
 - 首页设置 → 外观与首页 → 每行封面。默认每行 3 张，可切换 4 张，适用于首页、搜索和栏目列表。
 - 首页设置 → 检查更新。仅检查本仓库的 Android 正式版。手动确认后下载，校验文件、包名、版本及签名，再由 Android 系统确认安装。
-- 优先使用 GitHub 官方接口和下载地址。版本索引备用线路为 GitHub Raw 与 jsDelivr，安装包备用线路为 gh-proxy.com。第三方线路可见 IP 与下载的公开版本信息。
+- 直连优先使用 jsDelivr 版本索引和 gh-proxy.com 下载，失败后切回 GitHub。检测到 VPN 或系统代理时优先使用 GitHub。第三方线路可见 IP 与下载的公开版本信息。
 - 更换独立正式签名并包含旧版签名迁移证明。已在 Android 15 验证从 0.4.9 覆盖升级。
 
 ## 0.4.3 自动搜源播放
