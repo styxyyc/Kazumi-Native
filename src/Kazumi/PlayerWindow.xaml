@@ -127,7 +127,7 @@
         </DataTemplate>
     </Window.Resources>
     <Grid>
-    <Border x:Name="Frame" Padding="5,3">
+    <Border x:Name="Frame">
         <vlc:VideoView x:Name="Video" Background="Black">
             <!-- LibVLCSharp hosts all controls in a separate transparent window above the video HWND. -->
             <Grid x:Name="Overlay" Background="#01000000" PreviewKeyDown="PlayerKeyDown"
@@ -138,6 +138,16 @@
                 <Grid.Resources>
                     <Style TargetType="TextBlock"/>
                 </Grid.Resources>
+                <!-- The native host may paint its default system colour until VLC opens a
+                     picture. Cover only the preparatory state, including failed searches. -->
+                <Border x:Name="Preparing" IsHitTestVisible="False">
+                    <Border.Background>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0.8,1">
+                            <GradientStop Color="#151C26"/>
+                            <GradientStop Color="#0B1017" Offset="1"/>
+                        </LinearGradientBrush>
+                    </Border.Background>
+                </Border>
                 <Border x:Name="VideoPad" Background="Transparent" MouseLeftButtonDown="VideoClick"
                         Stylus.IsPressAndHoldEnabled="False" Stylus.IsFlicksEnabled="False" AutomationProperties.Name="视频画面"/>
                 <Grid x:Name="TopBar" VerticalAlignment="Top" Height="98">
@@ -193,9 +203,13 @@
                         </Grid>
                     </DockPanel>
                 </Grid>
-                <StackPanel x:Name="Status" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="340">
+                <StackPanel x:Name="Status" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="380">
+                    <ProgressBar x:Name="Finding" Width="116" Height="3" Margin="0,0,0,16" IsIndeterminate="True"
+                                 Foreground="#73D5D6" Background="#3046566B" BorderThickness="0" IsHitTestVisible="False"/>
                     <TextBlock x:Name="Message" FontSize="15" FontWeight="Medium" HorizontalAlignment="Center"
                                Text="正在打开视频" TextAlignment="Center" TextWrapping="Wrap"/>
+                    <TextBlock x:Name="WaitDetail" FontSize="12" Foreground="#BDCFDBEA" TextAlignment="Center"
+                               Margin="2,6,2,0" Visibility="Collapsed"/>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                         <Button x:Name="Retry" Visibility="Collapsed" Margin="4,12,4,0" Click="RetryClick"
                                 Style="{StaticResource PlayerButton}" Padding="18,0" Background="#35FFFFFF" Content="重新加载"/>
@@ -290,9 +304,11 @@
                         <StackPanel x:Name="Options"/>
                     </ScrollViewer>
                 </Border>
+                <Border x:Name="WindowEdge" IsHitTestVisible="False" SnapsToDevicePixels="True"
+                        Panel.ZIndex="20" Visibility="Collapsed"/>
             </Grid>
         </vlc:VideoView>
     </Border>
-    <Border x:Name="WindowEdge" IsHitTestVisible="False" SnapsToDevicePixels="True" Visibility="Collapsed"/>
+
     </Grid>
 </Window>

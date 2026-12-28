@@ -47,11 +47,19 @@ public partial class MainWindow
                 Setting("端口", port), buttons.Gap(13, 12, 6, 5), status.Gap(13, 10, 13, 10));
             Note("支持免认证代理。测试会请求 Bangumi 公开时间表，保存后用于目录、海报和规则查询。代理可见目标主机或地址，连接失败时不自动改走直连。");
             Note("账号、WebDAV、视频播放、网页解析、下载、字幕、弹幕和检查更新维持各自的网络设置。");
+            Group("公开资料",
+                Switch("自动切换公开线路", Settings.PublicFallback == true, enabled =>
+                {
+                    Settings.PublicFallback = enabled;
+                    Settings.ApplyNetwork();
+                    if (Settings.Online) main.FetchHome();
+                }));
+            Note("默认连接不畅时，可改用 api.kazumi.fyi 读取公开条目、日历和热门榜，从 jsDelivr 或 GitHub 获取规则与片名索引。备用搜索在本机匹配，镜像不接收搜索词、账号或播放链接。已保存代理时不切换这些线路。");
             Group("公开图片",
                 Setting("图片加速", Stepper(Enum.GetValues<ImageRoute>(), Settings.Images,
                     v => v switch { ImageRoute.Automatic => "自动", ImageRoute.RelayFirst => "优先加速", _ => "原站" },
-                    v => { Settings.Images = v; CatalogNetwork.Configure(Settings.PublicProxy, v); }, "图片加速")));
-            Note("默认只用原站。自动模式会在原站较慢或失败时尝试 wsrv.nl，优先加速会先访问该服务。只转交不带参数的 Bangumi 公开图片路径，已缓存的图片不会重复请求。");
+                    v => { Settings.Images = v; Settings.ApplyNetwork(); if (Settings.Online) main.FetchHome(); }, "图片加速")));
+            Note("自动模式在原站较慢或失败时尝试 wsrv.nl，短时优先使用成功线路。只转交 Bangumi 公开封面或人物图路径和标准尺寸。选「原站」可关闭图片加速。");
             buttons.Unloaded += (_, _) => probe?.Cancel();
             CatalogProxy Read()
             {
@@ -101,7 +109,7 @@ public partial class MainWindow
                     status.Text = "无法保存更改，请检查磁盘空间和目录权限。";
                     return;
                 }
-                CatalogNetwork.Configure(proxy, Settings.Images);
+                Settings.ApplyNetwork();
                 if (proxy == null) { host.Clear(); port.Text = "7890"; }
                 status.Text = proxy != null ? "已保存 · " + proxy.Label : "已恢复默认连接";
                 if (Settings.Online) main.FetchHome();

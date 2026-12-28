@@ -167,6 +167,19 @@ public partial class MainWindow
             Open(library.Resolve(title.Show));
         });
 
+    // Full-length character sheets and square portraits share this cell. Keep the top
+    // of a portrait in the circle. A related work still uses a centred poster crop.
+    internal static ImageBrush CreditBrush(System.Windows.Media.Imaging.BitmapSource bitmap, bool poster)
+    {
+        var brush = new ImageBrush(bitmap)
+        {
+            Stretch = Stretch.UniformToFill,
+            AlignmentY = poster ? AlignmentY.Center : AlignmentY.Top
+        };
+        brush.Freeze();
+        return brush;
+    }
+
     private Button PeopleCell(string title, string note, string image, bool poster, Action action)
     {
         var avatar = new Border
@@ -190,7 +203,7 @@ public partial class MainWindow
         async void Load()
         {
             if (await art.GetAsync(image, 152) is not { } bitmap) return;
-            avatar.Background = new ImageBrush(bitmap) { Stretch = Stretch.UniformToFill };
+            avatar.Background = CreditBrush(bitmap, poster);
             avatar.Child = null;
         }
     }

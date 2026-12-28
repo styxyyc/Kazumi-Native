@@ -1,6 +1,6 @@
 # Kazumi Windows 0.1.0 功能差距清单
 
-> 此页保留 0.1.0 的原始统计。请查看 [1.0.2 的逐项状态与待验证内容](STATUS.md)。
+> 此页保留 0.1.0 的原始统计。请查看 [1.0.3 的逐项状态与待验证内容](STATUS.md)。
 
 与 [iOS / iPadOS 0.2.1](https://github.com/styxyyc/Kazumi-Native/blob/d4ee954dd1da470211fb71e52f7a3b03073e1b79/README.md) 和 [macOS 0.2.1](https://github.com/styxyyc/Kazumi-Native/blob/a03db27f3fa49682f665f419bbcf7dce498567f6/README.md) 对照，按用户能完成的操作合并为 **10 个模块，76 项差距**。其中 **39 项未实现，37 项部分实现**。可用 [离线筛选版](Windows-Gaps.html) 查找功能。
 

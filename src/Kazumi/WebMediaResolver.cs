@@ -22,6 +22,31 @@ public static class WebMediaResolver
     public static Task<string> ResolveAsync(string pageUrl, string root, CancellationToken ct = default) =>
         ResolveCoreAsync(pageUrl, root, PublicClient.Value, ct);
 
+    // A rule may include both HTML and HLS lines. Check only headers before
+    // passing an automatic candidate to VLC. Revalidate every redirect.
+    internal static async Task<string> DirectAsync(string address, CancellationToken ct, HttpClient? transport = null)
+    {
+        for (int hop = 0; hop <= 2; hop++)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!RuleClient.PublicHttps(address, out var target))
+                throw new InvalidDataException("线路不是公开 HTTPS 地址。");
+            using var request = new HttpRequestMessage(HttpMethod.Get, target);
+            request.Headers.UserAgent.ParseAdd(BuildInfo.UserAgent);
+            using var response = await (transport ?? PublicClient.Value).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+            if ((int)response.StatusCode is 301 or 302 or 303 or 307 or 308 &&
+                response.Headers.Location is { } location && Uri.TryCreate(target, location, out var redirected))
+            {
+                address = redirected.AbsoluteUri;
+                continue;
+            }
+            response.EnsureSuccessStatusCode();
+            if (IsMedia(response, target)) return target.AbsoluteUri;
+            throw new InvalidDataException("此线路没有返回可播放的音视频或清单。");
+        }
+        throw new InvalidDataException("线路跳转次数过多。");
+    }
+
     /// <summary>Exercises the production parser with synthetic responses, without requesting any site.</summary>
     public static async Task<string> SelfTestAsync(string root, CancellationToken ct = default)
     {
@@ -105,8 +130,9 @@ public static class WebMediaResolver
         var type = response.Content.Headers.ContentType?.MediaType?.ToLowerInvariant();
         return type is "video/mp4" or "video/webm" or "video/x-matroska" or "video/quicktime" or
             "video/mpeg" or "video/x-m4v" or "video/x-msvideo" or "application/vnd.apple.mpegurl" or "application/x-mpegurl" or
-            "application/dash+xml" or "audio/mpegurl" or "audio/x-mpegurl" ||
-            (type == "application/octet-stream" && Path.GetExtension(url.AbsolutePath).ToLowerInvariant() is
+            "application/dash+xml" or "application/mpegurl" or "video/mp2t" or "audio/mpegurl" or "audio/x-mpegurl" ||
+            (type is "application/octet-stream" or "binary/octet-stream" or "text/plain" or null &&
+                Path.GetExtension(url.AbsolutePath).ToLowerInvariant() is
                 ".mp4" or ".m4v" or ".mkv" or ".webm" or ".mov" or ".m3u8" or ".mpd");
     }
 

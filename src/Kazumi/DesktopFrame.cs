@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Shell;
 
 namespace Kazumi;
@@ -11,6 +12,12 @@ namespace Kazumi;
 /// <summary>Keep the application's own controls while letting the shell manage the outer frame.</summary>
 internal sealed class DesktopFrame
 {
+    // Keep all native sizes so WPF can use the correct small and large taskbar
+    // icons. The rail also draws the full-resolution frame from this same ICO.
+    private static readonly Lazy<BitmapFrame> AppIcon = new(() =>
+        new IconBitmapDecoder(new Uri("pack://application:,,,/Kazumi;component/Assets/Kazumi.ico"),
+            BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad).Frames.MaxBy(f => f.PixelWidth)!);
+
     private const int HitTest = 0x84, Caption = 2, MaxButton = 9;
     private const int NcMove = 0xa0, NcDown = 0xa1, NcDouble = 0xa3, NcLeave = 0x2a2;
     private const int CaptureChanged = 0x215, CancelMode = 0x1f, LeftUp = 0x202, Move = 0x200;
@@ -18,7 +25,9 @@ internal sealed class DesktopFrame
     private readonly Window window;
     private readonly bool player;
     private readonly Border edge;
-    private HwndSource? source;
+    private HwndSource? source, overlaySource;
+    internal bool Interactive { get; private set; }
+    internal event Action<bool>? InteractiveChanged;
     private Button? hover, pressed;
     private Brush? lastBrush;
     internal bool Material { get; private set; }
@@ -49,6 +58,7 @@ internal sealed class DesktopFrame
         this.window = window;
         this.edge = edge;
         this.player = player;
+        window.Icon = AppIcon.Value;
         DesktopPlacement.Attach(window);
         var chrome = (WindowChrome)WindowChrome.GetWindowChrome(window).Clone();
         // Zero glass makes WPF install a clipping region. A thin DWM frame keeps
@@ -61,13 +71,78 @@ internal sealed class DesktopFrame
         {
             source = (HwndSource)PresentationSource.FromVisual(window);
             if (Modern && !player) source.AddHook(Handle);
+            source.AddHook(ResizeFrame);
             ApplyFrame();
         };
         window.Closed += (_, _) =>
         {
             if (Modern && !player && source is { IsDisposed: false }) source.RemoveHook(Handle);
-            source = null;
+            if (source is { IsDisposed: false }) source.RemoveHook(ResizeFrame);
+            if (overlaySource is { IsDisposed: false }) overlaySource.RemoveHook(VideoHit);
+            source = overlaySource = null;
         };
+    }
+
+    // WindowChrome requests WVR_REDRAW even for a one-pixel resize. In the modal
+    // size loop our full-client frame can retain the last picture under the new one.
+    private nint ResizeFrame(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
+    {
+        switch (message)
+        {
+            case 0x231: // WM_ENTERSIZEMOVE
+            case 0x232: // WM_EXITSIZEMOVE
+                Interactive = message == 0x231;
+                InteractiveChanged?.Invoke(Interactive);
+                break;
+            case 0x83 when Interactive && wParam != 0 && window.WindowState == WindowState.Normal:
+                if (WindowChrome.GetWindowChrome(window) is { NonClientFrameEdges: NonClientFrameEdges.None })
+                    handled = true;
+                break;
+            case 0x14 when Interactive: // WM_ERASEBKGND, WPF owns the full client
+                handled = true;
+                return 1;
+        }
+        return 0;
+    }
+
+    // The transparent controls are a second HWND. Forward edge drags to the real
+    // resizable owner, so neither a black gutter nor an inset video is necessary.
+    internal void AttachVideo(HwndSource host)
+    {
+        if (host == source || host == overlaySource) return;
+        if (overlaySource is { IsDisposed: false }) overlaySource.RemoveHook(VideoHit);
+        overlaySource = host;
+        host.AddHook(VideoHit);
+    }
+
+    private nint VideoHit(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
+    {
+        if (window.WindowState != WindowState.Normal || window.ResizeMode == ResizeMode.NoResize ||
+            source is not { IsDisposed: false }) return 0;
+        if (message == HitTest)
+        {
+            var p = window.PointFromScreen(ScreenPoint(lParam));
+            const double zone = 6;
+            bool left = p.X < zone, right = p.X >= window.ActualWidth - zone;
+            int result = p.Y < zone ? left ? 13 : right ? 14 : 12 :
+                p.Y >= window.ActualHeight - zone ? left ? 16 : right ? 17 : 15 :
+                left ? 10 : right ? 11 : 0;
+            if (result > 0) { handled = true; return result; }
+        }
+        else if (message is NcDown or NcDouble && (int)wParam is >= 10 and <= 17)
+        {
+            handled = true;
+            return SendMessageW(source.Handle, message, wParam, lParam);
+        }
+        return 0;
+    }
+
+    private void SetClearColor()
+    {
+        if (source?.CompositionTarget is not { } target) return;
+        // Never expose the transparent DWM clear colour while an opaque client grows.
+        target.BackgroundColor = player ? Colors.Black : Material ? Colors.Transparent :
+            window.Background is SolidColorBrush surface ? surface.Color : SystemColors.WindowColor;
     }
 
     private bool Set(int key, int value) =>
@@ -89,6 +164,7 @@ internal sealed class DesktopFrame
     internal void ApplyFrame(bool full = false)
     {
         UpdateEdge();
+        SetClearColor();
         if (!Modern || source == null) return;
         Set(DarkMode, player || Design.Dark ? 1 : 0);
         Set(Corners, full ? 1 : 2);
@@ -112,6 +188,7 @@ internal sealed class DesktopFrame
         Material = Set(Backdrop, use ? 2 : 1) && use;
         MaterialStatus = BackgroundLabel(build,enabled,effects,contrast,remote,Material);
         window.Background = Material ? Brushes.Transparent : Design.Ink(Design.Base);
+        SetClearColor();
     }
 
     internal Brush SidebarBrush => Material
@@ -206,6 +283,7 @@ internal sealed class DesktopFrame
         public uint HoverTime;
     }
     [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(nint handle, int attribute, ref int value, int bytes);
+    [DllImport("user32.dll", ExactSpelling = true)] private static extern nint SendMessageW(nint window, int message, nint wParam, nint lParam);
     [DllImport("user32.dll")] private static extern bool TrackMouseEvent(ref MouseTracking info);
     [DllImport("user32.dll")] private static extern nint SetCapture(nint handle);
     [DllImport("user32.dll")] private static extern nint GetCapture();

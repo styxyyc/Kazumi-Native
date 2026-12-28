@@ -12,7 +12,7 @@ public sealed partial class Catalog(string cacheRoot)
 {
     private static readonly HttpClient Client = new(new SocketsHttpHandler
     {
-        AutomaticDecompression = DecompressionMethods.All,
+        AutomaticDecompression = DecompressionMethods.All, AllowAutoRedirect = false,
         PooledConnectionLifetime = TimeSpan.FromMinutes(10),
         UseCookies = false
     })
@@ -52,14 +52,21 @@ public sealed partial class Catalog(string cacheRoot)
         ReadAsync("ranking", TimeSpan.FromHours(12), SearchRequest("", "rank"),
             root => ReadShows(root.GetProperty("data")), ct);
 
-    public Task<List<Show>> SearchAsync(string keyword, CancellationToken ct = default)
+    public async Task<List<Show>> SearchAsync(string keyword, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
         keyword = keyword.Trim();
-        if (keyword.Length == 0) return Task.FromResult(new List<Show>());
+        if (keyword.Length == 0) return [];
         var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(keyword)));
-        return ReadAsync($"search-{key}", TimeSpan.FromHours(1), SearchRequest(keyword, "match"),
-            root => ReadShows(root.GetProperty("data")), ct);
+        try
+        {
+            return await ReadAsync($"search-{key}", TimeSpan.FromHours(1), SearchRequest(keyword, "match"),
+                root => ReadShows(root.GetProperty("data")), ct).ConfigureAwait(false);
+        }
+        catch (HttpRequestException) when (transport == null && CatalogNetwork.Automatic)
+        {
+            return (await TitleSearchAsync(keyword, null, 0, 20, ct).ConfigureAwait(false)).Items;
+        }
     }
 
     public Task<List<Show>> PopularAsync(CancellationToken ct = default) =>
@@ -86,6 +93,17 @@ public sealed partial class Catalog(string cacheRoot)
     private static Dictionary<int, List<Show>> ReadCalendar(JsonElement root)
     {
         var days = new Dictionary<int, List<Show>>();
+        if (root.ValueKind == JsonValueKind.Object)
+        {
+            for (int day = 1; day <= 7; day++)
+            {
+                var rows = root.GetProperty(day.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                days[day] = rows.EnumerateArray().Select(row => ReadShow(Field(row, "subject")))
+                    .OfType<Show>().DistinctBy(s => s.Id).ToList();
+            }
+            if (!days.Values.Any(v => v.Count > 0)) throw new JsonException("Empty public calendar.");
+            return days;
+        }
         foreach (var entry in root.EnumerateArray())
         {
             int day = entry.GetProperty("weekday").GetProperty("id").GetInt32();
@@ -109,6 +127,7 @@ public sealed partial class Catalog(string cacheRoot)
             return null;
 
         string name = Text(item, "name"), title = Text(item, "name_cn");
+        if (title.Length == 0) title = Text(item, "nameCN");
         if (title.Length == 0) title = name;
         if (title.Length == 0) return null;
 
@@ -117,7 +136,7 @@ public sealed partial class Catalog(string cacheRoot)
         if (url.Length == 0) url = Text(images, "medium");
         if (url.Length == 0) url = Text(item, "image");
         if (url.StartsWith("http://", StringComparison.OrdinalIgnoreCase)) url = "https://" + url[7..];
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps) url = "";
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || !CatalogNetwork.IsPublicPicture(uri)) url = "";
 
         var rating = Field(Field(item, "rating"), "score");
         double score = rating.ValueKind == JsonValueKind.Number && rating.TryGetDouble(out double value) && value is > 0 and <= 10
@@ -131,6 +150,9 @@ public sealed partial class Catalog(string cacheRoot)
         string[] names = tags.ValueKind == JsonValueKind.Array
             ? tags.EnumerateArray().Select(tag => Text(tag, "name")).Where(s => s.Length > 0).Distinct().Take(10).ToArray()
             : [];
+        if (names.Length == 0 && Field(item, "metaTags") is { ValueKind: JsonValueKind.Array } meta)
+            names = meta.EnumerateArray().Where(tag => tag.ValueKind == JsonValueKind.String)
+                .Select(tag => tag.GetString()!.Trim()).Where(s => s.Length is > 0 and <= 60).Distinct().Take(10).ToArray();
         return new Show(id, title, name, url, Text(item, "summary"), score, episodes, date, Tags: names,
             Rank: Math.Max(0, Number(Field(item, "rating"), "rank")),
             Votes: Math.Max(0, Number(Field(item, "rating"), "total")), Studio: ReadStudio(item));
@@ -178,12 +200,7 @@ public sealed partial class Catalog(string cacheRoot)
 
         try
         {
-            using var response = transport != null
-                ? await transport.SendAsync(message, ct).ConfigureAwait(false)
-                : await CatalogNetwork.SendAsync(Client, message, PublicRequest.Catalog, ct).ConfigureAwait(false);
-            response.EnsureSuccessStatusCode();
-            var bytes = await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
-            var value = Decode(bytes, parse);
+            var (bytes, value) = await ReadNetworkAsync(key, message, parse, ct).ConfigureAwait(false);
             await SaveAsync(path, bytes, ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
             staleKeys.TryRemove(key, out _);

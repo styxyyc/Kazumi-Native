@@ -41,18 +41,25 @@ public static class SourceDiscovery
         using var scope = CancellationTokenSource.CreateLinkedTokenSource(ct);
         try
         {
-            foreach (var group in clients.DistinctBy(x => x.Name).Chunk(3))
+            using var queue = clients.DistinctBy(x => x.Name).GetEnumerator();
+            var pending = new List<Task<(List<RuleHit>, List<ResolvedLine>)>>();
+            int started = 0;
+            while (true)
             {
-                var pending = group.Select((client, index) => TryMatch(client, index * 300, scope.Token)).ToList();
-                while (pending.Count > 0)
+                ct.ThrowIfCancellationRequested();
+                while (pending.Count < 3 && queue.MoveNext())
                 {
-                    var completed = await Task.WhenAny(pending).ConfigureAwait(false);
-                    pending.Remove(completed);
-                    var (hits, lines) = await completed.ConfigureAwait(false);
-                    ct.ThrowIfCancellationRequested();
-                    if (collect != null) foreach (var hit in hits) collect(hit);
-                    if (lines.Count > 0) yield return lines;
+                    int delay = started < 3 ? started * 180 : 0;
+                    started++;
+                    pending.Add(TryMatch(queue.Current, delay, scope.Token));
                 }
+                if (pending.Count == 0) break;
+                var completed = await Task.WhenAny(pending).WaitAsync(ct).ConfigureAwait(false);
+                pending.Remove(completed);
+                var (hits, lines) = await completed.ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+                if (collect != null) foreach (var hit in hits) collect(hit);
+                if (lines.Count > 0) yield return lines;
             }
         }
         finally { await scope.CancelAsync().ConfigureAwait(false); }

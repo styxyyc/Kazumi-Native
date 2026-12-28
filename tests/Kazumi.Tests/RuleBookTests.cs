@@ -8,6 +8,14 @@ internal static class RuleBookTests
     {
         ImportsAndSamples();
         Installation();
+        var starters = new RuleBook();
+        Assert(StarterRule.All.Count == 3 && StarterRule.All.All(rule => rule.AddTo(starters)), "安装内置规则");
+        var first = starters.Items[0];
+        starters.SetEnabled(first,false);
+        Assert(StarterRule.All.All(rule => !rule.AddTo(starters)) && starters.Items.Count == 3 &&
+            !first.Enabled && starters.Items[1].Enabled && starters.Items[2].Enabled, "跳过已安装的同名项，保留禁用状态");
+        var edited = starters.Install(RuleDraft.Read(Fixture("mdzy","9.0")));
+        Assert(!StarterRule.All[1].AddTo(starters) && edited.Json == Fixture("mdzy","9.0"),"保留自定义同名规则");
         RepositoryAsync().GetAwaiter().GetResult();
     }
 
@@ -100,6 +108,41 @@ internal static class RuleBookTests
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
         Assert(completed == 3,"取消时仅交付已处理的批次");
+
+        CatalogNetwork.Configure(null,ImageRoute.Automatic);
+        var routes = new Routes();
+        using var mocked = new HttpClient(routes);
+        var builtin = new RuleBookRepository(RuleBookRepository.Default,mocked);
+        var (available,_) = await builtin.IndexAsync(default);
+        Assert(available is [{ Name:"A" }] && CatalogNetwork.RuleRoutes.AlternateFirst,"默认索引失败后复用 CDN");
+        var verified = await builtin.DownloadAsync(available.Single(),default);
+        Assert(verified.Version == "2" && !CatalogNetwork.RuleRoutes.AlternateFirst && routes.Hosts.SequenceEqual(
+            ["raw.githubusercontent.com","cdn.jsdelivr.net","cdn.jsdelivr.net","raw.githubusercontent.com"]),
+            "CDN 旧版本被拒绝并返回原站");
+        CatalogNetwork.Configure(null,ImageRoute.Direct,false);
+        foreach (var instance in new[] { builtin, new RuleBookRepository("https://rules.example.org/",mocked) })
+        {
+            int count = routes.Hosts.Count;
+            if (instance != builtin) CatalogNetwork.Configure(null,ImageRoute.Automatic);
+            try { await instance.IndexAsync(default); throw new Exception("意外接受无效索引"); }
+            catch (InvalidDataException) { }
+            Assert(routes.Hosts.Count == count + 1,"关闭备用或自定义仓库时不转发");
+        }
+    }
+
+    private sealed class Routes : HttpMessageHandler
+    {
+        internal List<string> Hosts { get; } = [];
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            var uri = request.RequestUri!;
+            Hosts.Add(uri.Host);
+            bool alternate = uri.Host == "cdn.jsdelivr.net";
+            string body = uri.AbsolutePath.EndsWith("index.json")
+                ? alternate ? """[{"name":"A","version":"2"}]""" : "<html>unavailable</html>"
+                : Fixture("A",alternate ? "1" : "2");
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
+        }
     }
 
     private sealed class StubIndex : HttpMessageHandler

@@ -11,6 +11,21 @@ internal static class SearchTests
 
     public static async Task Run()
     {
+        var titles = Catalog.ExtractTitles("""
+            {"items":[
+              {"title":"けいおん！","titleTranslate":{"zh-Hans":["轻音少女"],"en":["K-ON!"]},"type":"tv","begin":"2009-04-03T00:00Z","sites":[{"site":"bangumi","id":"1424"},{"site":"extra","url":"https://untrusted.invalid/"}]},
+              {"title":"duplicate","type":"tv","sites":[{"site":"bangumi","id":"1424"}]},
+              {"title":"invalid","type":"tv","sites":[{"site":"bangumi","id":"./123"}]},
+              {"title":"hidden","type":"movie","nsfw":true,"sites":[{"site":"bangumi","id":"8"}]},
+              {"title":"轻音少女 第二季","type":"tv","begin":"2010-04-07","sites":[{"site":"bangumi","id":"9"}]}]}
+            """u8.ToArray(), default);
+        Check(titles.Count == 2 && !JsonSerializer.Serialize(titles).Contains("untrusted"));
+        var first = Catalog.MatchTitles(titles,"轻 音少女",null,0,1,default);
+        Check(first.Items is [{ Id:1424 }] && first.Next == 1 && first.Limited && first.CacheKey == Catalog.LocalTitlesKey);
+        Check(Catalog.MatchTitles(titles,"轻音少女",null,1,1,default).Items is [{ Id:9 }]);
+        Check(Catalog.MatchTitles(titles,"ＫＯＮ",2009,0,1,default).Items is [{ Title:"轻音少女" }]);
+        Check(Catalog.MatchTitles(titles,"轻音",2010,0,1,default).Items is [{ Id:9 }]);
+        Check(Catalog.MatchTitles(titles,"！",null,0,1,default).Items.Count==0);
         var library = new Library();
         for (int i = 0; i < 15; i++) library.RememberSearch("Test " + i);
         library.RememberSearch(" test 4 ");
@@ -22,6 +37,8 @@ internal static class SearchTests
         var b = new Entry(new Show(-20, "本地作品", Rating: 8.2, Date: "2024-09-05", Votes: 200))
             { Items = [new Episode(1, "一", "private-name.mp4")] };
         var local = new[] { a, b };
+        Check(HomeLayout.TopRated([a.Show, new Show(30,"过少", Rating:10,Votes:1)],
+            [a.Show, new Show(80,"乙", Rating:8.5, Votes:140)]) is [{Id:80},{Id:42}]);
         Check(new SearchFilters("original", "奇幻", 2024, Group: "春季").MatchLocal(local).Single() == a);
         Check(new SearchFilters("PRIVATE-NAME").MatchLocal(local).Single() == b);
         Check(new SearchFilters(Order: SearchOrder.Score).MatchLocal(local).First() == b);

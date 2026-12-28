@@ -19,7 +19,12 @@
     <Grid x:Name="RailContent" Margin="12,0,12,0">
      <Grid.RowDefinitions><RowDefinition Height="52"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
      <Grid x:Name="RailHeader" Background="Transparent" MouseLeftButtonDown="DragTitle">
-      <Image x:Name="Mark" Width="23" Height="23" Margin="9,0" HorizontalAlignment="Left" RenderOptions.BitmapScalingMode="HighQuality"/>
+      <Image x:Name="Mark" Width="32" Height="32" Margin="3,0,0,0" HorizontalAlignment="Left"
+             SnapsToDevicePixels="True" RenderOptions.BitmapScalingMode="HighQuality" IsHitTestVisible="False">
+       <Image.Effect>
+        <DropShadowEffect BlurRadius="4" Direction="270" ShadowDepth="1" Opacity="0.20" Color="#262229"/>
+       </Image.Effect>
+      </Image>
       <StackPanel x:Name="RailActions" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"/>
      </Grid>
      <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">

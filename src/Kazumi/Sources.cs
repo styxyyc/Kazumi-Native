@@ -165,7 +165,15 @@ public partial class MainWindow
                         Play(entry, new Episode(n, $"第 {n} 集", ""));
                     }));
             }
-            Dialog.Children.Add(Choice("setup", "视频源规则", "导入、调整顺序或从仓库安装", () => ManageRules(() => Sources(entry, n))));
+            void BackToSources() => Sources(entry, n, suggestions);
+            if (!entry.Private)
+            {
+                Action? start = library.AutoMatch && entry.Find(n)?.HasSource != true
+                    ? () => Play(entry, entry.Find(n) ?? new Episode(n, $"第 {n} 集", "")) : null;
+                Dialog.Children.Add(Choice("link", "直连规则", "无需访问 GitHub，可直接安装并启用", () => QuickRules(BackToSources, start)));
+            }
+            Dialog.Children.Add(Choice("folder", "规则仓库", "在线安装或更新", () => OpenRuleCatalog(BackToSources)));
+            Dialog.Children.Add(Choice("setup", "视频源规则", "管理、导入或调整顺序", () => ManageRules(BackToSources)));
         }
         Dialog.Children.Add(Choice("file","选择视频","选择单个文件或多集视频",() => PickFiles(entry,targetNumber)));
         Dialog.Children.Add(Choice("folder","导入文件夹","读取这一层的剧集和同名字幕",() => PickFolder(entry)));

@@ -75,34 +75,59 @@ public sealed class RuleBookRepository
 
     public async Task<(List<RuleVersion> Items, int Skipped)> IndexAsync(CancellationToken token)
     {
-        var content = await ReadAsync("index.json", token).ConfigureAwait(false);
-        var items = ParseIndex(content, out int skipped);
-        return (items,skipped);
+        return await ReadAsync("index.json", text =>
+        {
+            var items = ParseIndex(text, out int skipped);
+            return (items, skipped);
+        }, token).ConfigureAwait(false);
     }
 
-    private async Task<string> ReadAsync(string file, CancellationToken token)
+    private async Task<T> ReadAsync<T>(string file, Func<string,T> validate, CancellationToken token)
     {
-        var url = new Uri(Root,file);
-        using var request = new HttpRequestMessage(HttpMethod.Get,url);
-        request.Headers.UserAgent.ParseAdd("Kazumi-Windows/0.2");
-        using var response = ReferenceEquals(client, Transport.Value)
-            ? await CatalogNetwork.SendAsync(client, request, PublicRequest.Rule, token).ConfigureAwait(false)
-            : await client.SendAsync(request, token).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        var data = await response.Content.ReadAsByteArrayAsync(token).ConfigureAwait(false);
-        if (data.Length > RuleDraft.MaxInputBytes) throw new InvalidDataException("仓库文件超过 2 MiB。");
-        try { return Utf8.GetString(data).TrimStart('\uFEFF'); }
-        catch (DecoderFallbackException e) { throw new InvalidDataException("仓库文件须为 UTF-8 文本。", e); }
+        bool fallback = Root.AbsoluteUri == Default && CatalogNetwork.Automatic;
+        var routes = CatalogNetwork.RuleRoutes;
+        bool cdnFirst = fallback && routes.AlternateFirst;
+        for (int attempt = 0; ; attempt++)
+        {
+            token.ThrowIfCancellationRequested();
+            bool cdn = attempt == 0 ? cdnFirst : !cdnFirst;
+            var root = cdn ? new Uri("https://cdn.jsdelivr.net/gh/Predidit/KazumiRules@main/") : Root;
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            if (fallback) timeout.CancelAfter(TimeSpan.FromSeconds(attempt == 0 ? 3.5 : 8));
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(root, file));
+                request.Headers.UserAgent.ParseAdd(BuildInfo.UserAgent);
+                using var response = ReferenceEquals(client, Transport.Value)
+                    ? await CatalogNetwork.SendAsync(client, request, PublicRequest.Rule, timeout.Token).ConfigureAwait(false)
+                    : await client.SendAsync(request, timeout.Token).ConfigureAwait(false);
+                response.EnsureSuccessStatusCode();
+                var data = await response.Content.ReadAsByteArrayAsync(timeout.Token).ConfigureAwait(false);
+                if (data.Length > RuleDraft.MaxInputBytes) throw new InvalidDataException("仓库文件超过 2 MiB。");
+                var result = validate(Utf8.GetString(data).TrimStart('\uFEFF'));
+                token.ThrowIfCancellationRequested();
+                if (attempt == 1) routes.Recovered(cdn);
+                return result;
+            }
+            catch (Exception e) when (attempt == 0 && fallback && CatalogNetwork.Automatic && !token.IsCancellationRequested &&
+                e is HttpRequestException or IOException or InvalidDataException or DecoderFallbackException or OperationCanceledException)
+            {
+                // The CDN can lag behind GitHub. The same name/version checks apply on both paths.
+            }
+            catch (DecoderFallbackException e) { throw new InvalidDataException("仓库文件须为 UTF-8 文本。", e); }
+        }
     }
 
     public async Task<RuleDraft> DownloadAsync(RuleVersion expected, CancellationToken token)
     {
         if (!SafeName(expected.Name)) throw new InvalidDataException("索引中的规则名无效。");
-        string body = await ReadAsync(Uri.EscapeDataString(expected.Name) + ".json", token).ConfigureAwait(false);
-        var rule = RuleDraft.Read(body);
-        if (rule.Name != expected.Name || rule.Version != expected.Version)
-            throw new InvalidDataException("规则名称或版本与索引不符，请刷新索引。");
-        return rule;
+        return await ReadAsync(Uri.EscapeDataString(expected.Name) + ".json", body =>
+        {
+            var rule = RuleDraft.Read(body);
+            if (rule.Name != expected.Name || rule.Version != expected.Version)
+                throw new InvalidDataException("规则名称或版本与索引不符，请刷新索引。");
+            return rule;
+        }, token).ConfigureAwait(false);
     }
 
     // Each group is delivered in repository order. Completed groups stay saved after cancellation.

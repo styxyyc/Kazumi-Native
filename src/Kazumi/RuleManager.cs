@@ -56,6 +56,59 @@ public partial class MainWindow
         { Notify(BookError(ex)); }
     }
 
+    private void QuickRules(Action back, Action? play = null)
+    {
+        ShowSheet("直连规则");
+        var options = StarterRule.All;
+        var available = options.Where(item => Book.Find(item.Draft.Name) == null).ToList();
+        var panel = new StackPanel();
+        Dialog.Children.Add(Para("随应用提供，无需先访问 GitHub。启用后，搜索词和公开片名会发往所选站点。请只使用可信且有权访问的来源。", 13).Gap(b:16));
+        Dialog.Children.Add(panel);
+
+        void Add(IEnumerable<StarterRule> chosen, bool launch)
+        {
+            int added = chosen.Count(item => item.AddTo(Book));
+            if (added == 0) { QuickRules(back, play); return; }
+            Save();
+            if (writeFailed) return;
+            if (launch && play != null) { play(); return; }
+            QuickRules(back, play);
+            Notify($"已安装并启用 {added} 条规则");
+        }
+
+        foreach (var option in options)
+        {
+            var draft = option.Draft;
+            var installed = Book.Find(draft.Name);
+            var row = new DockPanel { LastChildFill = true }.Gap(b:10);
+            var button = installed == null
+                ? BookButton("安装并启用", () => Add([option], false))
+                : BookButton(installed.Enabled ? "已启用" : "启用", () => EnableRule(installed, () => QuickRules(back, play)));
+            button.IsEnabled = installed?.Enabled != true;
+            AutomationProperties.SetName(button, draft.Name + (installed == null ? " 安装并启用" : installed.Enabled ? " 已启用" : " 启用"));
+            DockPanel.SetDock(button, Dock.Right);
+            row.Children.Add(button);
+            var info = new StackPanel();
+            var saved = installed == null ? draft : RuleDraft.TryRead(installed.Json);
+            info.Children.Add(Text(draft.Name + "  ·  " + (saved == null ? "已安装" : "v" + saved.Version), 15, Pale, true));
+            info.Children.Add(Text(saved?.Targets ?? "请到管理规则修复已安装版本", 12, Muted).Gap(t:3));
+            row.Children.Add(info);
+            panel.Children.Add(row);
+        }
+        var bar = BookBar();
+        if (available.Count > 0)
+            bar.Children.Add(BookButton(play == null ? $"安装并启用 {available.Count} 条" : $"安装 {available.Count} 条并播放",
+                () => Add(available, play != null), true));
+        if (play != null && SourceDiscovery.Enabled(library).Any()) bar.Children.Add(BookButton("开始播放", play, available.Count == 0));
+        bar.Children.Add(BookButton("完成", back));
+        Dialog.Children.Add(bar.Gap(t:8));
+        if (available.Count != options.Count) Dialog.Children.Add(Para("已有同名规则会保留，批量安装不会覆盖或重新启用它们。", 12).Gap(t:4));
+        Dialog.Children.Add(Para("来自 GitHub 的 Predidit 和 JHeyzo 规则仓库。可用性取决于站点和当前网络。", 12).Gap(t:6));
+    }
+
+    private void OpenRuleCatalog(Action back) =>
+        BookTry(() => ReadRuleIndex(new RuleBookRepository(Book.Repository), back));
+
     private void ManageRules(Action? done = null)
     {
         ShowSheet("视频源规则");
@@ -63,12 +116,13 @@ public partial class MainWindow
         void Finish() { Dismiss(); done?.Invoke(); }
         Dialog.Children.Add(BookBar(BookButton("完成",Finish,true), BookButton("从文件导入",() => ImportRuleFiles(BackToList)),
             BookButton("粘贴规则",() => EditRule("", BackToList)), BookButton("新建规则",() => EditRule(RuleBookSamples.Template, BackToList, form:true))));
-        Dialog.Children.Add(Choice("folder","规则仓库","查看索引、安装新规则或更新已有版本",() => RuleRepositorySettings(BackToList)));
+        Dialog.Children.Add(Choice("link","直连规则","从三个随附来源中选择，一次安装并启用",() => QuickRules(BackToList)));
+        Dialog.Children.Add(Choice("folder","规则仓库","在线浏览、安装和更新",() => OpenRuleCatalog(BackToList)));
         Dialog.Children.Add(Choice("screen","离线示例","用内置样本练习搜索与分集解析，不访问网络",() =>
             BookTry(() => TestRuleLocal(RuleDraft.Read(RuleBookSamples.Template), BackToList, true))));
         Dialog.Children.Add(Para($"已启用 {Book.Items.Count(i => i.Enabled)} / {Book.Items.Count}    ·    按下列顺序查询",13).Gap(t:9,b:10));
         if (Book.Items.Count == 0)
-            Dialog.Children.Add(Para("还没有规则。先导入 JSON 或从仓库添加，核对目标站点后再启用。").Gap(t:5));
+            Dialog.Children.Add(Para("可直接安装直连规则，也可以从仓库、文件或剪贴板导入。").Gap(t:5));
         for (int i = 0; i < Book.Items.Count; i++)
         {
             var item = Book.Items[i];

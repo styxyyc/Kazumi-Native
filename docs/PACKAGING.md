@@ -2,6 +2,10 @@
 
 发布仓库为 `styxyyc/Kazumi-Native`，分支为 `windows`。版本源为 `Directory.Build.props`。标签使用 `windows-v主.次.修订`。当前渠道为 Windows 预发行版，保留其他平台的 Latest。
 
+## Windows 图标
+
+应用、开始菜单快捷方式、卸载项和安装向导使用 `src/Kazumi/Assets/Kazumi.ico`。从原有 `AppIcon.png` 编译图标时运行 `./installer/Build-Icon.ps1`。脚本保留安装向导用的原始 PNG，按图标底板边界生成 16 到 256 像素的 18 档资源。使用 `-Check` 可以在相同工具环境中核对现有 ICO。更换原图时需复核脚本中的底板位置。
+
 ## 本机打包
 
 使用 Windows x64、PowerShell 7、.NET 10 SDK 和系统 Windows Installer。构建 MSI 还需要 Visual Studio 或 Build Tools 的 x64 C++ 桌面工作负载及 Windows 10 或 11 SDK。编译时静态链接 C++ 运行库，安装向导可独立于主程序运行。第一次运行要连接 NuGet。打包脚本把 [WiX Toolset 4.0.6](https://www.nuget.org/packages/wix/4.0.6) 放在项目的 `.builds/wix4`，不改全局工具。开发时可以单独构建解决方案。
@@ -24,7 +28,7 @@
 首次静默安装可在 MSI 所在目录执行下列命令，示例目录可改成其他可写的新目录。后续升级无需指定路径。
 
 ```powershell
-msiexec.exe /i "Kazumi-1.0.2-win-x64.msi" /qn /norestart INSTALLFOLDER="D:\Apps\Kazumi Native"
+msiexec.exe /i "Kazumi-1.0.3-win-x64.msi" /qn /norestart INSTALLFOLDER="D:\Apps\Kazumi Native"
 ```
 
 产品系列标识跨版本固定，每个版本有独立产品标识，每个文件按相对路径分配稳定组件。新版本安装完成后、事务结束前移除旧产品，保留 [Windows Installer 回滚](https://learn.microsoft.com/en-us/windows/win32/msi/removeexistingproducts-action)能力。不要复用已经公开的版本号替换文件。

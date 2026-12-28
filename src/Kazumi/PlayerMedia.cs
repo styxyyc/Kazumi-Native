@@ -201,7 +201,8 @@ public partial class PlayerWindow
     private void ResetWait()
     {
         waitBegan = Now;
-        waitDeadline = Now + 25000;
+        waitDeadline = Now + (chosen?.Source.CanProbe == true ? 9500 : 25000);
+        WaitDetail.Visibility = Visibility.Collapsed;
         extendUntil = 0;
         bufferingStatus = false;
         WaitLonger.Visibility = Visibility.Collapsed;
@@ -209,6 +210,13 @@ public partial class PlayerWindow
 
     private void ShowWait()
     {
+        if (run != null && Now - waitBegan > 1000)
+        {
+            WaitDetail.Text = player == null
+                ? $"正在选源 · 最多再等 {(Math.Max(0, run.Remaining) + 999) / 1000} 秒"
+                : $"等待画面 · 已用 {(Now - waitBegan) / 1000} 秒";
+            WaitDetail.Visibility = Visibility.Visible;
+        }
         if (player == null || Now - waitBegan < 5500) return;
         Message.Text = Now - waitBegan < 14000 ? "仍在等待首帧" : "此来源响应较慢，可以继续等待或换源";
         WaitLonger.Visibility = Visibility.Visible;
@@ -234,6 +242,7 @@ public partial class PlayerWindow
         CancelRecovery();
         waitBegan = Now;
         waitDeadline = extendUntil = Now + 30000;
+        run?.Extend();
         WaitLonger.Visibility = Visibility.Collapsed;
         if (ready)
         {

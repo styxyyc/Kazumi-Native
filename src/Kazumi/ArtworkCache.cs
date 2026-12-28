@@ -28,6 +28,7 @@ public sealed class ArtworkCache(string cacheRoot)
     private readonly LinkedList<Entry> _lru = [];
     private readonly Dictionary<string, (int Width, Task<BitmapSource?> Work)> _pending = [];
     private readonly SemaphoreSlim _workers = new(5);
+    private readonly SemaphoreSlim _backdrops = new(1);
     private readonly Lock _disk = new();
     private readonly Lock _memory = new();
     private readonly string _directory = Path.Combine(cacheRoot, "artwork");
@@ -44,7 +45,7 @@ public sealed class ArtworkCache(string cacheRoot)
         }
     }
 
-    public Task<BitmapSource?> GetAsync(string url, int width)
+    public Task<BitmapSource?> GetAsync(string url, int width, bool backdrop = false)
     {
         if (width <= 0 || string.IsNullOrWhiteSpace(url)) return Task.FromResult<BitmapSource?>(null);
         var key = new Key(url, Math.Min(width, 2560));
@@ -58,56 +59,44 @@ public sealed class ArtworkCache(string cacheRoot)
             }
             // Serialize different sizes of the same cover so the original is only downloaded once.
             if (_pending.TryGetValue(url, out var current))
-                return current.Width == key.Width ? current.Work : ResizeAfterAsync(key, current.Work);
+                return current.Width >= key.Width ? current.Work : ResizeAfterAsync(key, current.Work, backdrop);
 
-            var work = Task.Run(() => LoadAsync(key));
+            var work = Task.Run(() => LoadAsync(key, backdrop));
             _pending[url] = (key.Width, work);
             return work;
         }
     }
 
-    private async Task<BitmapSource?> ResizeAfterAsync(Key key, Task<BitmapSource?> current)
+    private async Task<BitmapSource?> ResizeAfterAsync(Key key, Task<BitmapSource?> current, bool backdrop)
     {
-        if (await current.ConfigureAwait(false) is null) return null;
-        return await GetAsync(key.Url, key.Width).ConfigureAwait(false);
+        if (await current.ConfigureAwait(false) is null && !backdrop) return null;
+        return await GetAsync(key.Url, key.Width, backdrop).ConfigureAwait(false);
     }
 
-    private async Task<BitmapSource?> LoadAsync(Key key)
+    private async Task<BitmapSource?> LoadAsync(Key key, bool backdrop)
     {
-        await _workers.WaitAsync().ConfigureAwait(false);
+        var workers = backdrop ? _backdrops : _workers;
+        await workers.WaitAsync().ConfigureAwait(false);
         try
         {
             if (!Uri.TryCreate(key.Url, UriKind.Absolute, out var uri)) return null;
             if (uri.IsFile && !uri.IsUnc) return ReadFile(uri.LocalPath, key, cached: false);
             if (uri.Scheme != Uri.UriSchemeHttps || uri.UserInfo.Length != 0) return null;
 
-            string hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key.Url)));
-            string path = Path.Combine(_directory, hash + ".img");
+            string CacheFile(string url) => Path.Combine(_directory,
+                Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(url))) + ".img");
+            string path = CacheFile(key.Url);
             if (ReadFile(path, key, cached: true) is { } cached) return cached;
 
-            var mode = CatalogNetwork.Images;
-            var choices = CatalogNetwork.ArtCandidates(uri, mode);
-            foreach (var address in choices)
+            // Keep the full-size disk cache authoritative across upgrades. A small
+            // tile has its own URL so it can never replace a later, larger artwork.
+            if (key.Width <= 400 && CatalogNetwork.CoverThumbnail(uri) is { } thumb)
             {
-                bool tryOrigin = mode == ImageRoute.Automatic && choices.Length == 2 && address == uri && choices[0] == uri;
-                try
-                {
-                    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(tryOrigin ? 3 : 15));
-                    using var request = new HttpRequestMessage(HttpMethod.Get, address);
-                    using var response = await CatalogNetwork.SendAsync(Client, request, PublicRequest.Artwork, deadline.Token).ConfigureAwait(false);
-                    response.EnsureSuccessStatusCode();
-                    var bytes = await response.Content.ReadAsByteArrayAsync(deadline.Token).ConfigureAwait(false);
-                    using var source = new MemoryStream(bytes, writable: false);
-                    if (Decode(source, key, bytes.Length) is not { } image) continue;
-                    Save(path, bytes);
-                    return image;
-                }
-                catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException or NotSupportedException or FormatException)
-                {
-                    if (tryOrigin) CatalogNetwork.PreferRelayTemporarily();
-                }
+                string small = CacheFile(thumb.AbsoluteUri);
+                if (ReadFile(small, key, cached:true) is { } bitmap) return bitmap;
+                if (await DownloadAsync(thumb, key, small, false).ConfigureAwait(false) is { } tile) return tile;
             }
-            return null;
+            return await DownloadAsync(uri,key,path,backdrop).ConfigureAwait(false);
         }
         catch (Exception)
         {
@@ -117,8 +106,40 @@ public sealed class ArtworkCache(string cacheRoot)
         finally
         {
             lock (_memory) _pending.Remove(key.Url);
-            _workers.Release();
+            workers.Release();
         }
+    }
+
+    private async Task<BitmapSource?> DownloadAsync(Uri uri, Key key, string path, bool backdrop)
+    {
+        var mode = CatalogNetwork.Images;
+        var choices = CatalogNetwork.ArtCandidates(uri, mode);
+        foreach (var address in choices)
+        {
+            bool first = choices.Length == 2 && address == choices[0];
+            try
+            {
+                double seconds = choices.Length == 1 ? (backdrop ? 4 : 15) : address != uri ? 9 : first ? 2.5 : 5;
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(seconds));
+                using var request = new HttpRequestMessage(HttpMethod.Get, address);
+                using var response = await CatalogNetwork.SendAsync(Client, request, PublicRequest.Artwork, deadline.Token).ConfigureAwait(false);
+                response.EnsureSuccessStatusCode();
+                if (response.Content.Headers.ContentType?.MediaType is "text/html" or "application/json" or "text/plain") continue;
+                var bytes = await response.Content.ReadAsByteArrayAsync(deadline.Token).ConfigureAwait(false);
+                using var source = new MemoryStream(bytes, writable: false);
+                if (Decode(source, key, bytes.Length) is not { } image) continue;
+                if (mode == ImageRoute.Automatic && choices.Length == 2 && !first)
+                    CatalogNetwork.ArtworkSucceeded(address != uri);
+                Save(path, bytes);
+                return image;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException or NotSupportedException or
+                FormatException or InvalidOperationException or ArgumentException or System.Runtime.InteropServices.COMException)
+            {
+                // The first returning valid bitmap wins. Never cache an error page.
+            }
+        }
+        return null;
     }
 
     private BitmapSource? ReadFile(string path, Key key, bool cached)

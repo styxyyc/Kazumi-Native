@@ -40,6 +40,10 @@ public sealed class HomeLayout
         return Rotate(list).Take(6).ToList();
     }
 
+    public static List<Show> TopRated(IEnumerable<Show> popular, IEnumerable<Show> season) =>
+        popular.Concat(season).Where(s => s.Rating > 0 && s.Votes >= 10).DistinctBy(s => s.Id)
+            .OrderByDescending(s => s.Rating).ThenByDescending(s => s.Votes).Take(20).ToList();
+
     public List<Show> Preview(IEnumerable<Show> items, IReadOnlySet<int> seen)
     {
         var all = items.DistinctBy(s => s.Id).ToList();

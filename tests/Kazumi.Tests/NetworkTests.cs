@@ -24,6 +24,40 @@ internal static class NetworkTests
             "https://lain.bgm.tv/pic/cover/../cover/x.jpg" })
             Check(CatalogNetwork.ArtCandidates(new Uri(uri), ImageRoute.RelayFirst).Length == 1);
 
+        foreach (var uri in new[] {
+            "https://lain.bgm.tv/r/400/pic/crt/l/ab/cd/42_abc.jpg?r=1234",
+            "https://lain.bangumi.tv/r/100x100/pic/cover/l/12/34/42_X.jpg",
+            "https://api.bgm.tv/v0/characters/42/image?type=medium",
+            "https://api.bgm.tv/v0/persons/123/image?type=grid",
+            "https://api.bgm.tv/v0/subjects/42/image?type=large" })
+        {
+            var alt = CatalogNetwork.ArtCandidates(new Uri(uri), ImageRoute.RelayFirst);
+            Check(alt.Length == 2 && alt[0].Host == "wsrv.nl" && !alt[0].Query.Contains("1234"));
+            Check(!uri.Contains("?type=") || Uri.UnescapeDataString(alt[0].Query).EndsWith(uri.Split('?')[1]));
+        }
+        foreach (var uri in new[] { cover + "?r=2&private=3", "https://api.bgm.tv/v0/subjects/42/image?type=big",
+            "https://api.bgm.tv/v0/subjects/42/image?type=large&token=x", "https://api.bgm.tv/v0/users/1/image?type=large",
+            "https://api.bgm.tv:8000/v0/characters/7/image?type=grid", "https://lain.bgm.tv/pic/crt/l/4%32.jpg" })
+            Check(!CatalogNetwork.IsPublicPicture(new Uri(uri)));
+        Check(CatalogNetwork.CoverThumbnail(cover)?.AbsolutePath == "/r/400/pic/cover/l/12/1234_ABC.jpg");
+        Check(CatalogNetwork.CoverThumbnail(new Uri(cover+"?private=1")) == null);
+        Check(CatalogNetwork.CoverThumbnail(new Uri("https://api.bgm.tv/v0/subjects/1424/image?type=large"))?.Query == "?type=common");
+        Check(CatalogNetwork.CoverThumbnail(new Uri("https://api.bgm.tv/v0/characters/42/image?type=large")) == null);
+        var before = new Library { Images = ImageRoute.Direct };
+        before.ApplyNetwork();
+        Check(before.Images == ImageRoute.Automatic && CatalogNetwork.Automatic);
+        CatalogNetwork.ArtworkSucceeded(true);
+        Check(CatalogNetwork.ArtCandidates(cover, ImageRoute.Automatic)[0].Host == "wsrv.nl");
+        before.Images = ImageRoute.Direct;
+        before.PublicFallback = false;
+        before.ApplyNetwork();
+        Check(!CatalogNetwork.Automatic && CatalogNetwork.Images == ImageRoute.Direct &&
+            CatalogNetwork.ArtCandidates(cover, ImageRoute.Automatic)[0] == cover);
+        new Library { Images = ImageRoute.Direct, PublicProxy = new(ProxyKind.Http,"localhost",3128) }.ApplyNetwork();
+        Check(!CatalogNetwork.Automatic && CatalogNetwork.Images == ImageRoute.Direct);
+        CatalogNetwork.Configure(null,ImageRoute.Automatic);
+        PublicEndpoints();
+
         using var pin = new HttpRequestMessage(HttpMethod.Get, "https://media.example.org/search?q=cat");
         var initial = pin.RequestUri!;
         try { CatalogNetwork.PinRule(pin, initial, [IPAddress.Parse("8.8.8.8"), IPAddress.Loopback]); throw new Exception("mixed IPs"); }
@@ -48,6 +82,28 @@ internal static class NetworkTests
         foreach (var kind in Enum.GetValues<ProxyKind>()) await ProbeProtocol(kind);
         CheckCache();
         Console.WriteLine("Public proxy protocols, DNS guard, cover relay boundaries and cache ownership passed.");
+    }
+
+    private static void PublicEndpoints()
+    {
+        static string? Lookup(string path)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get,path);
+            return Catalog.PublicMirror("test",request)?.AbsolutePath;
+        }
+        Check(Lookup("calendar") == "/p1/calendar" && Lookup("v0/subjects/42") == "/p1/subjects/42" &&
+              Lookup("v0/subjects/42/characters") == "/v0/subjects/42/characters" &&
+              Lookup("v0/episodes?subject_id=42&type=0&limit=100&offset=100") == "/v0/episodes");
+        foreach (var path in new[] { "https://api.bgm.tv/calendar","calendar?auth=test", "v0/subjects/42#token",
+            "v0/subjects/1/persons?user=1","v0/subjects/0","v0/me","v0/episodes?subject_id=42&type=0&limit=100&offset=0&x=1" })
+            Check(Lookup(path) == null);
+        using var post = Catalog.FilteredRequest("never-send",null, SearchOrder.Match,null,null,0,24);
+        Check(Catalog.PublicMirror("search-hash",post) == null);
+        Check(Catalog.PublicMirror("season-2026-4",post)?.AbsoluteUri ==
+            "https://api.kazumi.fyi/kazumi/v1/calendar/season?start=2026-10-01&end=2027-01-01");
+        Check(Catalog.PublicMirror("popular",post)?.AbsoluteUri == "https://api.kazumi.fyi/kazumi/v1/popular/subjects");
+        post.Headers.Add("Cookie","id=123");
+        Check(Catalog.PublicMirror("popular",post) == null);
     }
 
     private sealed class FailIfCalled : HttpMessageHandler
@@ -98,15 +154,16 @@ internal static class NetworkTests
             string search = Path.Combine(catalog.FullName, "search-" + new string('C', 64) + ".json");
             string date = Path.Combine(catalog.FullName, "calendar.json");
             string privateFile = Path.Combine(catalog.FullName, "my-notes.json");
+            string titles = Path.Combine(catalog.FullName, Catalog.LocalTitlesKey + ".json");
             string privatePic = Path.Combine(art.FullName, "my-photo.img");
-            foreach (string file in new[] { poster, search, date, privateFile, privatePic }) File.WriteAllText(file, "abcd");
+            foreach (string file in new[] { poster, search, date, privateFile, privatePic, titles }) File.WriteAllText(file, "abcd");
             var inventory = CacheInventory.Read(folder.FullName);
-            Check(inventory.Size() == (3, 12L) && inventory.Size(CacheArea.Catalog) == (1, 4L));
+            Check(inventory.Size() == (4, 16L) && inventory.Size(CacheArea.Catalog) == (2, 8L));
             File.AppendAllText(date, "new");
             Check(inventory.Clear(CacheArea.Search) == new CacheRemoval(1, 4, 0));
             Check(!File.Exists(search) && File.Exists(poster));
-            Check(inventory.Clear(null) == new CacheRemoval(1, 4, 2));
-            Check(!File.Exists(poster) && File.Exists(date) && File.Exists(privateFile) && File.Exists(privatePic));
+            Check(inventory.Clear(null) == new CacheRemoval(2, 8, 2));
+            Check(!File.Exists(poster) && !File.Exists(titles) && File.Exists(date) && File.Exists(privateFile) && File.Exists(privatePic));
         }
         finally
         {

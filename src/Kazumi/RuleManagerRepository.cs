@@ -1,3 +1,5 @@
+using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using static Kazumi.Design;
 
@@ -9,7 +11,7 @@ public partial class MainWindow
     {
         ShowSheet("规则仓库");
         var field = Field("提供 index.json 的 HTTPS 目录",Book.Repository);
-        Dialog.Children.Add(Para("默认使用 KazumiRules。只在你点击后获取索引，查看详情会读取该条规则。请确认自定义仓库可信。").Gap(b:14));
+        Dialog.Children.Add(Para("默认使用 KazumiRules。可填写自定义仓库目录或 index.json 链接。仅使用可信仓库。").Gap(b:14));
         Dialog.Children.Add(BookBar(BookButton("读取索引",() => BookTry(() =>
         {
             var source = new RuleBookRepository(field.Text);
@@ -24,7 +26,7 @@ public partial class MainWindow
         var token = ShowSheet("读取仓库索引");
         void Configure() => RuleRepositorySettings(back);
         Dialog.Children.Add(Para(source.Root.AbsoluteUri).Gap(b:12));
-        Dialog.Children.Add(BookButton("取消",Configure));
+        Dialog.Children.Add(BookBar(BookButton("取消",back), BookButton("仓库地址",Configure)));
         try
         {
             var (rows,skipped) = await source.IndexAsync(token);
@@ -35,19 +37,20 @@ public partial class MainWindow
             if (token.IsCancellationRequested) return;
             Dialog.Children.Clear();
             Dialog.Children.Add(Para(BookError(e)).Gap(b:15));
-            Dialog.Children.Add(BookBar(BookButton("重试",() => ReadRuleIndex(source,back),true),BookButton("修改地址",Configure)));
+            Dialog.Children.Add(BookBar(BookButton("重试",() => ReadRuleIndex(source,back),true),
+                BookButton("直连规则", () => QuickRules(back)), BookButton("修改地址",Configure), BookButton("返回",back)));
         }
     }
 
-    private void BrowseRules(RuleBookRepository source,List<RuleVersion> rows,int skipped,Action back,string query = "")
+    private void BrowseRules(RuleBookRepository source,List<RuleVersion> rows,int skipped,Action back,string query = "",int filter = 0,double offset = 0)
     {
         ShowSheet("规则仓库");
         var search = Field("按名称搜索",query);
-        void Reload() => BrowseRules(source,rows,skipped,back,search.Text);
+        void Reload() => BrowseRules(source,rows,skipped,back,search.Text,filter,SheetScroll.VerticalOffset);
         var loaded = Book.Items.ToDictionary(i => i.Name,i => RuleDraft.TryRead(i.Json),StringComparer.OrdinalIgnoreCase);
         var add = rows.Where(r => !loaded.ContainsKey(r.Name)).ToList();
         var update = rows.Where(r => loaded.TryGetValue(r.Name,out var rule) && rule != null && r.IsNewerThan(rule.Version)).ToList();
-        var top = BookBar(BookButton("返回列表",back),BookButton("仓库地址",() => RuleRepositorySettings(back)),
+        var top = BookBar(BookButton("完成",back),BookButton("仓库地址",() => RuleRepositorySettings(back)),
             BookButton("刷新",() => ReadRuleIndex(source,back)));
         Dialog.Children.Add(top);
         if (add.Count > 0) top.Children.Add(BookButton($"安装全部 · {add.Count}",() => Start(add),true));
@@ -55,20 +58,43 @@ public partial class MainWindow
         Dialog.Children.Add(Para($"{source.Root.IdnHost}   ·   可用 {rows.Count} 条" +
             (skipped == 0 ? "" : $"，跳过 {skipped} 条无效或冲突记录"),13).Gap(b:10));
         var list = new StackPanel();
+        var statusTabs = BookBar();
+        Dialog.Children.Add(statusTabs);
+        void Tabs()
+        {
+            statusTabs.Children.Clear();
+            foreach (var (id, text) in new[] { (0,"全部"), (1,$"未安装 {add.Count}"), (2,$"可更新 {update.Count}"), (3,"已安装") })
+                statusTabs.Children.Add(BookButton(text, () => { filter = id; Tabs(); Filter(); }, filter == id));
+        }
+        Tabs();
         Dialog.Children.Add(list);
         search.TextChanged += (_,_) => Filter();
         Filter();
+        if (offset > 0) SheetScroll.ScrollToVerticalOffset(offset);
 
         void Filter()
         {
             list.Children.Clear();
-            var found = rows.Where(row => row.Name.Contains(search.Text.Trim(),StringComparison.OrdinalIgnoreCase)).ToList();
+            var found = rows.Where(row => row.Name.Contains(search.Text.Trim(),StringComparison.OrdinalIgnoreCase))
+                .Where(r => filter switch { 1 => add.Contains(r), 2 => update.Contains(r), 3 => loaded.ContainsKey(r.Name), _ => true }).ToList();
             foreach (var row in found.Take(150))
             {
                 var current = loaded.GetValueOrDefault(row.Name);
-                string status = current == null ? "查看与安装" : row.IsNewerThan(current.Version)
-                    ? "可更新 · 已装 v" + current.Version : "已装 v" + current.Version;
-                list.Children.Add(Choice("file",row.Name,$"v{row.Version}   ·   {status}",() => Preview(row)));
+                var installed = Book.Find(row.Name);
+                bool newer = current != null && row.IsNewerThan(current.Version);
+                string status = installed == null ? "未安装" : installed.Enabled ? "已启用" : "已停用";
+                var container = new DockPanel();
+                var label = installed == null ? "安装" : newer ? "更新" : "管理";
+                var action = BookButton(label, () =>
+                {
+                    if (installed == null || newer) Preview(row);
+                    else InspectRule(installed,Reload);
+                }, installed == null || newer);
+                AutomationProperties.SetName(action, label + " " + row.Name);
+                DockPanel.SetDock(action,Dock.Right);
+                container.Children.Add(action);
+                container.Children.Add(Choice("file", row.Name, $"v{row.Version}   ·   {status}", () => Preview(row)).Gap(r:6,b:6));
+                list.Children.Add(container);
             }
             if (found.Count > 150) list.Children.Add(Para("显示前 150 条，请按名称搜索其余规则。"));
             if (found.Count == 0) list.Children.Add(Para("没有匹配的规则。"));
@@ -80,8 +106,10 @@ public partial class MainWindow
 
         async void Preview(RuleVersion row)
         {
+            double before = SheetScroll.VerticalOffset;
+            void RestoreList() => BrowseRules(source,rows,skipped,back,search.Text,filter,before);
             var token = ShowSheet("核对 " + row.Name);
-            Dialog.Children.Add(BookButton("取消",Reload));
+            Dialog.Children.Add(BookButton("取消",RestoreList));
             try
             {
                 var draft = await source.DownloadAsync(row,token);
@@ -93,19 +121,40 @@ public partial class MainWindow
                     var current = loaded.GetValueOrDefault(row.Name);
                     if (current != null && current.Targets != draft.Targets)
                         Dialog.Children.Add(Para("与已安装版本的域名不同，更新后需要重新启用。原站点为 " + current.Targets,13,Amber).Gap(b:10));
-                    var bar = BookBar(BookButton("返回仓库",Reload),BookButton("离线测试",() => TestRuleLocal(draft,Review)));
-                    if (current == null || row.IsNewerThan(current.Version))
-                        bar.Children.Add(BookButton(current == null ? "安装" : "更新",() =>
+                    void Apply(bool enable)
+                    {
+                        var saved = Book.Install(draft,source.Root.AbsoluteUri);
+                        if (enable) Book.SetEnabled(saved, true);
+                        Save();
+                        if (writeFailed) return;
+                        RestoreList();
+                        Notify(saved.Enabled ? $"{row.Name} 已启用" : $"{row.Name} 已保存，当前停用");
+                    }
+                    var bar = BookBar();
+                    if (Book.Find(row.Name) == null)
+                    {
+                        if (draft.CanEnable)
                         {
-                            var saved = Book.Install(draft,source.Root.AbsoluteUri);
-                            Save();
-                            InspectRule(saved,Reload);
-                        },true));
-                    else bar.Children.Add(Text("已安装当前或更新版本",13,Muted));
+                            Dialog.Children.Add(Para("启用后，搜索词与公开片名将发送到上述站点。请确认有权访问。",13).Gap(b:14));
+                            bar.Children.Add(BookButton("安装并启用", () => Apply(true), true));
+                        }
+                        bar.Children.Add(BookButton("仅安装", () => Apply(false)));
+                    }
+                    else if (current != null && row.IsNewerThan(current.Version))
+                        bar.Children.Add(BookButton("更新", () => Apply(false), true));
+                    else bar.Children.Add(Text("已安装",13,Muted).Gap(r:12));
+                    bar.Children.Add(BookButton("返回仓库",RestoreList));
                     Dialog.Children.Add(bar);
-                    var box = RuleBox("规则 JSON",draft.Json,222);
-                    box.IsReadOnly = true;
-                    Dialog.Children.Add(box);
+                    var details = BookBar(BookButton("离线测试", () => TestRuleLocal(draft,Review)),
+                        BookButton("查看 JSON", () =>
+                        {
+                            ShowSheet(row.Name);
+                            var box = RuleBox("规则 JSON",draft.Json,222);
+                            box.IsReadOnly = true;
+                            Dialog.Children.Add(box);
+                            Dialog.Children.Add(BookButton("返回",Review));
+                        }));
+                    Dialog.Children.Add(details.Gap(t:8));
                 }
                 Review();
             }
@@ -114,7 +163,7 @@ public partial class MainWindow
                 if (token.IsCancellationRequested) return;
                 Dialog.Children.Clear();
                 Dialog.Children.Add(Para(BookError(e)).Gap(b:12));
-                Dialog.Children.Add(BookBar(BookButton("重试",() => Preview(row),true),BookButton("返回",Reload)));
+                Dialog.Children.Add(BookBar(BookButton("重试",() => Preview(row),true),BookButton("返回",RestoreList)));
             }
         }
     }

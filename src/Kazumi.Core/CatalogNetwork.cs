@@ -12,7 +12,20 @@ public enum ImageRoute { Direct, Automatic, RelayFirst }
 public sealed partial class Library
 {
     public CatalogProxy? PublicProxy { get; set; }
-    public ImageRoute Images { get; set; } = ImageRoute.Direct;
+    public ImageRoute Images { get; set; } = ImageRoute.Automatic;
+    public bool? PublicFallback { get; set; }
+
+    public void ApplyNetwork()
+    {
+        // 1.0.2 persisted Direct even when no choice had ever been made. Migrate
+        // once on default connections. Explicit selections in this version stick.
+        if (PublicFallback == null)
+        {
+            PublicFallback = true;
+            if (PublicProxy == null && Images == ImageRoute.Direct) Images = ImageRoute.Automatic;
+        }
+        CatalogNetwork.Configure(PublicProxy, Images, PublicFallback == true);
+    }
 }
 
 /// <summary>A user-supplied, unauthenticated proxy. Never a PAC file, a URI with credentials or a fallback list.</summary>
@@ -55,6 +68,9 @@ public static partial class CatalogNetwork
     private static bool blocked;
     public static ImageRoute Images { get; private set; }
     private static long preferRelayUntil;
+    private static bool autoFallback;
+    public static bool Automatic { get { lock (Gate) return autoFallback && current == null && !blocked; } }
+    internal static readonly RoutePreference DirectoryRoutes = new(), RuleRoutes = new();
 
     private sealed class Route(Uri endpoint) : IDisposable
     {
@@ -84,7 +100,7 @@ public static partial class CatalogNetwork
         return client;
     }
 
-    public static void Configure(CatalogProxy? proxy, ImageRoute images)
+    public static void Configure(CatalogProxy? proxy, ImageRoute images, bool fallback = true)
     {
         Route? replacement = null;
         bool invalid = false;
@@ -95,6 +111,9 @@ public static partial class CatalogNetwork
             var old = current;
             current = replacement;
             blocked = invalid;
+            autoFallback = fallback;
+            DirectoryRoutes.Reset();
+            RuleRoutes.Reset();
             Images = Enum.IsDefined(images) ? images : ImageRoute.Direct;
             Interlocked.Exchange(ref preferRelayUntil, 0);
             if (old != null)
@@ -167,20 +186,57 @@ public static partial class CatalogNetwork
             throw new InvalidDataException("已连接，但收到的不是 Bangumi 公开时间表。");
     }
 
-    [GeneratedRegex(@"^/pic/(?:cover|crt|mono|person|chara|subject)/[A-Za-z0-9_/-]+\.(?:png|jpg|jpeg|webp)$",
+    [GeneratedRegex(@"^/(?:r/[0-9]{1,4}(?:x[0-9]{1,4})?/)?pic/(?:cover|crt|mono|person|chara|subject)/[A-Za-z0-9_/-]+\.(?:png|jpg|jpeg|webp)$",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex PublicPicture();
 
+    [GeneratedRegex(@"^/v0/(?:subjects|characters|persons)/[1-9][0-9]{0,8}/image\?type=(?:large|medium|small|grid|common)$", RegexOptions.CultureInvariant)]
+    private static partial Regex ApiPicture();
+
+    internal static bool IsPublicPicture(Uri uri)
+    {
+        if (!uri.IsAbsoluteUri || uri.Scheme != "https" || !uri.IsDefaultPort ||
+            uri.UserInfo.Length + uri.Fragment.Length != 0 || uri.OriginalString.Contains("..") ||
+            uri.OriginalString.Contains('\\') || uri.OriginalString.Contains('%')) return false;
+        if (uri.IdnHost == "api.bgm.tv") return ApiPicture().IsMatch(uri.PathAndQuery);
+        return uri.IdnHost is "lain.bgm.tv" or "lain.bangumi.tv" && PublicPicture().IsMatch(uri.AbsolutePath) &&
+            (uri.Query.Length == 0 || uri.Query.StartsWith("?r=", StringComparison.Ordinal) &&
+             uri.Query.Length is > 3 and <= 16 && uri.Query[3..].All(char.IsAsciiDigit));
+    }
+
+    public static Uri? CoverThumbnail(Uri url)
+    {
+        if (!IsPublicPicture(url)) return null;
+        if (url.IdnHost == "api.bgm.tv")
+            return url.AbsolutePath.StartsWith("/v0/subjects/", StringComparison.Ordinal) && url.Query == "?type=large"
+                ? new UriBuilder(url) { Query = "type=common" }.Uri : null;
+        return url.AbsolutePath.StartsWith("/pic/cover/l/", StringComparison.Ordinal)
+            ? new UriBuilder(url) { Path = "/r/400" + url.AbsolutePath }.Uri : null;
+    }
+
     public static Uri[] ArtCandidates(Uri url, ImageRoute mode)
     {
-        if (mode is not (ImageRoute.Automatic or ImageRoute.RelayFirst) || url.Scheme != "https" || !url.IsDefaultPort ||
-            url.IdnHost != "lain.bgm.tv" || url.UserInfo.Length + url.Query.Length + url.Fragment.Length != 0 ||
-            url.OriginalString.Contains("..") || !PublicPicture().IsMatch(url.AbsolutePath)) return [url];
-        var relay = new Uri("https://wsrv.nl/?url=" + Uri.EscapeDataString("lain.bgm.tv" + url.AbsolutePath));
+        if (mode is not (ImageRoute.Automatic or ImageRoute.RelayFirst) || !IsPublicPicture(url)) return [url];
+        // Only the named public size parameter can leave the API. Drop cache busters.
+        string path = url.IdnHost == "api.bgm.tv" ? url.PathAndQuery : url.AbsolutePath;
+        var relay = new Uri("https://wsrv.nl/?url=" + Uri.EscapeDataString(url.IdnHost + path));
         return mode == ImageRoute.RelayFirst || Environment.TickCount64 < Interlocked.Read(ref preferRelayUntil)
             ? [relay, url] : [url, relay];
     }
 
-    public static void PreferRelayTemporarily() =>
-        Interlocked.Exchange(ref preferRelayUntil, Environment.TickCount64 + 15 * 60 * 1000);
+    public static void ArtworkSucceeded(bool relay) =>
+        Interlocked.Exchange(ref preferRelayUntil, relay ? Environment.TickCount64 + 5 * 60 * 1000 : 0);
+}
+
+// Prefer a working fallback for a few minutes, then give the original host another chance.
+internal sealed class RoutePreference
+{
+    private long until;
+    internal bool AlternateFirst => Environment.TickCount64 < Interlocked.Read(ref until);
+    internal void Reset() => Interlocked.Exchange(ref until, 0);
+    internal void Recovered(bool alternate)
+    {
+        if (alternate) Interlocked.Exchange(ref until, Environment.TickCount64 + 5 * 60 * 1000);
+        else Reset();
+    }
 }

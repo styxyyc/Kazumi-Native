@@ -173,7 +173,7 @@ public sealed partial class RuleClient
         {
             Dictionary<string, string> headers = new(StringComparer.OrdinalIgnoreCase)
             {
-                ["User-Agent"] = UserAgent.Length > 0 ? UserAgent : "Kazumi-Windows/0.2",
+                ["User-Agent"] = UserAgent.Length > 0 ? UserAgent : BuildInfo.UserAgent,
                 ["Cache-Control"] = "no-store",
                 ["Accept"] = api ? "application/json" : "text/html"
             };

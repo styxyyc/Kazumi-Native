@@ -30,6 +30,7 @@ internal static class Program
             var path = Path.GetFullPath(source);
             var msi = path.EndsWith(".msi",StringComparison.OrdinalIgnoreCase) ? path : path+".msi";
             WindowsInstallation.CheckPackage(msi,current);
+            if (Directory.Exists(path)) IconSmoke.CheckExecutable(Path.Combine(path, "Kazumi.exe"));
             if (Directory.Exists(path) && WindowsInstallation.ValidateTarget(path,current))
                 throw new Exception("Portable package misidentified");
             if (File.Exists(msi+".sha256"))
@@ -61,20 +62,23 @@ internal static class Program
             SystemTransferSmoke.RunAsync().GetAwaiter().GetResult();
             return 0;
         }
+        bool directHome = args.Contains("--direct-home");
+        bool direct = directHome || args.Contains("--direct") || args.Contains("--rules-online");
+        if (direct) System.Net.Http.HttpClient.DefaultProxy = new System.Net.WebProxy(); // This test process only
         bool live = args.Contains("--online");
         string output = Path.GetFullPath(".builds/screens");
-        string root = Path.GetFullPath(live ? ".builds/live" : ".builds/offline");
+        string root = Path.GetFullPath(directHome ? ".builds/home-" + Guid.NewGuid().ToString("N") : live ? ".builds/live" : ".builds/offline");
         Directory.CreateDirectory(output);
         var store = new LibraryStore(root);
         bool wheel = args.Contains("--wheel");
         bool settings = args.Contains("--settings");
-        store.Save(wheel || settings ? HomeWheelSmoke.Sample() : new Library { Online = live, Theme = "Light", RotateFeatured = false });
+        store.Save(wheel || settings ? HomeWheelSmoke.Sample() : new Library { Online = live || directHome, Theme = "Light", RotateFeatured = false });
         WindowsCredentialStore.UseTemporaryNamespace();
         var app = new App();
         app.InitializeComponent();
         var sample = Path.Combine(AppContext.BaseDirectory,"Assets","Dusk.mp4");
-        bool empty = live || wheel || settings ||
-            args.Any(arg => arg is "--edges" or "--stress" or "--frame" or "--media" or "--transfers" or "--player" or "--probes");
+        bool empty = live || wheel || settings || direct ||
+            args.Any(arg => arg is "--icons" or "--resize" or "--selection" or "--quick-rules" or "--edges" or "--stress" or "--frame" or "--media" or "--transfers" or "--player" or "--probes");
         var w = new MainWindow(root, empty ? [] : [sample])
             { Width = 1180, Height = 780, ShowActivated = false, ShowInTaskbar = false };
         Window scope = w;
@@ -89,6 +93,83 @@ internal static class Program
             try
             {
                 if (app.Windows.Count != 1 || app.MainWindow != w) throw new Exception("Unexpected window outside isolated smoke");
+                if (args.Contains("--icons"))
+                {
+                    await IconSmoke.Run(w, output);
+                    status = 0;
+                    return;
+                }
+                if (args.Contains("--resize"))
+                {
+                    await ResizeSmoke.Run(w, root, sample);
+                    status = 0;
+                    return;
+                }
+                if (args.Contains("--selection"))
+                {
+                    await RouteSelectionSmoke.Run(w, root, sample);
+                    status = 0;
+                    return;
+                }
+                if (args.Contains("--quick-rules"))
+                {
+                    DirectSmoke.CheckPortrait();
+                    Click("设置");
+                    await Task.Delay(240);
+                    Click("视频源规则");
+                    Click("直连规则");
+                    await Shot("rules-direct",180);
+                    if (store.Load().Rules.Items.Count != 0) throw new Exception("Opening the list should not grant access");
+                    Click("guangsu 安装并启用");
+                    if (store.Load().Rules.Items.Single() is not { Name:"guangsu", Enabled:true })
+                        throw new Exception("Single install");
+                    Click("安装并启用 2 条");
+                    Click("完成");
+                    var saved = store.Load();
+                    if (!saved.Rules.Items.Select(x=>x.Name).SequenceEqual(["guangsu","mdzy","lzizy"]) ||
+                        SourceDiscovery.Enabled(saved).Count()!=3 || w.Shade.IsVisible || !w.SettingsHost.IsVisible)
+                        throw new Exception("Quick rule persistence or return");
+                    Console.WriteLine("Three opt-in rules installed from local data and restored.");
+                    status = 0;
+                    return;
+                }
+                if (directHome)
+                {
+                    await Shot("direct-home-first",6000);
+                    await Shot("direct-home",9500);
+                    if (!Tree(w.Page).OfType<Border>().Any(b => b.ActualWidth > 500 && b.Background is ImageBrush))
+                        throw new Exception("Direct home backdrop did not load.");
+                    Console.WriteLine($"Visible covers loaded: {Tree(w.Page).OfType<Border>().Count(b=>b.Background is ImageBrush)}");
+                    Click("设置");
+                    Click("视频源规则");
+                    await Shot("sourcePrefs",220);
+                    Click("规则仓库");
+                    await RouteSelectionSmoke.Until(()=>Find("安装 lzizy")!=null,"open catalogue");
+                    await Shot("direct-catalog",200);
+                    Field("按名称搜索").Text="lziz";
+                    w.UpdateLayout();
+                    Click("安装 lzizy");
+                    await RouteSelectionSmoke.Until(()=>Find("安装并启用")!=null,"verify single rule");
+                    await Shot("direct-install",200);
+                    Click("安装并启用");
+                    if (store.Load().Rules.Items.Single() is not { Name:"lzizy", Enabled:true } ||
+                        Field("按名称搜索").Text!="lziz" || Find("管理 lzizy")==null)
+                        throw new Exception("Installation or list state");
+                    Click("完成");
+                    Click("代理与图片");
+                    await RouteSelectionSmoke.Until(()=>!w.Toast.IsVisible,"rule confirmation dismissed");
+                    await Shot("direct-network",180);
+                    status = 0;
+                    return;
+                }
+                if (direct)
+                {
+                    if (args.Contains("--rules-online"))
+                        await DirectSmoke.CheckRules(root);
+                    else await DirectSmoke.Run(root);
+                    status = 0;
+                    return;
+                }
                 if (args.Contains("--edges"))
                 {
                     await WindowEdgeSmoke.Run(w, Click);

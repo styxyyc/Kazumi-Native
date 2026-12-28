@@ -93,7 +93,7 @@ public sealed partial class Catalog
             if (seconds <= 0 && TimeSpan.TryParseExact(Text(item, "duration"), @"hh\:mm\:ss",
                 CultureInfo.InvariantCulture, out var duration)) seconds = (int)duration.TotalSeconds;
             rows.Add(new(0, ordinal == decimal.MaxValue ? "" : ordinal.ToString("0.###", CultureInfo.InvariantCulture),
-                title, Text(item, "desc"), Text(item, "airdate"), Math.Max(0, seconds), id));
+                title, Text(item, "desc") is { Length: > 0 } description ? description : Text(item, "description"), Text(item, "airdate"), Math.Max(0, seconds), id));
         }
         return new(array.GetArrayLength(), Number(root, "total"), rows);
     }

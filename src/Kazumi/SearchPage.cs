@@ -213,7 +213,10 @@ public partial class MainWindow
         void DisplayHits()
         {
             body.Children.Clear();
-            if (catalog.IsStale(searchCacheKey))
+            if (searchCacheKey == Catalog.LocalTitlesKey)
+                body.Children.Add(Row(Text("原站暂不可用 · 已在备用片名索引中查找", 13, Muted),
+                    ButtonOf(Text("重试原站", 13, Amber, true), "重试原站", () => Draw(false, true)).Gap(l: 12)).Gap(Inset, 12));
+            else if (catalog.IsStale(searchCacheKey))
                 body.Children.Add(Row(Text("正在显示本机缓存", 13, Muted),
                     ButtonOf(Text("刷新", 13, Amber, true), "刷新搜索结果", () => Draw(false, true)).Gap(l: 12)).Gap(Inset, 12));
             if (results.Count > 0) Wall(body, results.Select(library.Resolve));

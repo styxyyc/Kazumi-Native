@@ -29,6 +29,7 @@
     <PackageReference Include="LibVLCSharp.WPF" Version="3.10.2" />
     <PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.24" />
     <ProjectReference Include="../Kazumi.Core/Kazumi.Core.csproj" />
+    <Resource Include="Assets/Kazumi.ico" />
     <Content Include="Assets/*.png;Assets/Dusk.mp4;../../LICENSE;../../docs/NOTICE.md;../../docs/LGPL-2.1.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <!-- The .NET wrapper only uses the native DLLs. Do not redistribute the unrelated CLI. -->

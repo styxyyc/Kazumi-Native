@@ -1,6 +1,6 @@
 param(
     [switch]$Offline, [switch]$Online, [switch]$Recovery, [switch]$Package, [switch]$Background,
-    [switch]$Installer, [switch]$Stress,
+    [switch]$Installer, [switch]$Stress, [switch]$Resize, [switch]$Direct, [switch]$OnlineRules,
     [switch]$RequireSignature,
     [string]$SigningThumbprint,
     [string]$TimestampServer
@@ -22,6 +22,14 @@ try {
     if ($LASTEXITCODE) { throw 'Home wheel routing failed' }
     dotnet run --project tests/Kazumi.Smoke --no-build -c Release -- --settings
     if ($LASTEXITCODE) { throw 'Inline settings navigation failed' }
+    $extra = @('--icons','--selection','--quick-rules')
+    if ($Resize) { $extra += '--resize' }
+    if ($Direct) { $extra += '--direct','--direct-home' }
+    if ($OnlineRules) { $extra += '--rules-online' }
+    foreach ($scenario in $extra) {
+        dotnet run --project tests/Kazumi.Smoke --no-build -c Release -- $scenario
+        if ($LASTEXITCODE) { throw "Desktop verification failed for $scenario" }
+    }
     if ($Stress) {
         dotnet run --project tests/Kazumi.Tests --no-build -c Release -- --stress
         if ($LASTEXITCODE) { throw 'Media library stress test failed' }

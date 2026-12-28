@@ -187,8 +187,10 @@ public partial class MainWindow
             var manage = Link("管理规则", count, () => main.ManageRules());
             // The sheet may finish through Done, Escape or a click outside it.
             manage.IsEnabledChanged += (_, e) => { if (e.NewValue is true) count.Text = Summary(); };
-            Group("视频源", manage);
-            Note("导入或编辑规则、调整搜索顺序，也可以从仓库安装和更新。");
+            Group("视频源",
+                Link("直连规则", "安装并启用", () => main.QuickRules(main.Dismiss)),
+                Link("规则仓库", "在线安装与更新", () => main.OpenRuleCatalog(main.Dismiss)), manage);
+            Note("直连规则可离线安装。已安装的规则可在管理规则中停用、移除或调整优先顺序。");
             Group("自动匹配",
                 Switch("播放公开条目时自动匹配来源", Settings.AutoMatch, v => { Settings.AutoMatch = v; main.activePlayer?.StopTrials(); }),
                 Switch("比较候选线路及卡顿时尝试切换", Settings.ProbeSources, v => { Settings.ProbeSources = v; main.activePlayer?.StopTrials(); }));

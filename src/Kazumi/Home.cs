@@ -264,7 +264,7 @@ public partial class MainWindow
         box.Background = Fade(true, (0,"#17171F"), (1,"#3C3442"));
         var artPanel = new Border();
         box.Children.Add(artPanel);
-        LoadCover(artPanel, show, true);
+        LoadCover(artPanel, show, true, backdrop: true);
         // Scale the dark section with the text column, even with the sidebar collapsed.
         var shade = textEdge > 0
             ? Fade(true, (0,"#B808080B"), (textEdge * .55,"#9E09090C"), (textEdge,"#81090A0D"),
@@ -275,19 +275,19 @@ public partial class MainWindow
             (0,"#0D080910"), (.50,"#0A0D0E13"), (.74,"#47101114"), (1,"#ED030305")) });
     }
 
-    private async void LoadCover(Border panel, Show s, bool wide)
+    private async void LoadCover(Border panel, Show s, bool wide, bool backdrop = false, bool tile = false)
     {
         var url = wide ? Banner(s) : "";
-        var width = wide ? 2300 : 490;
+        var width = backdrop ? 2300 : wide ? 720 : tile ? 400 : 490;
         var result = library.Online || s.Id == 0
-            ? await art.GetAsync(url.Length > 0 ? url : s.Image, width) : null;
-        if (result == null && url.Length != 0 && library.Online) result = await art.GetAsync(s.Image, width);
+            ? await art.GetAsync(url.Length > 0 ? url : s.Image, width, backdrop) : null;
+        if (result == null && url.Length != 0 && library.Online) result = await art.GetAsync(s.Image, width, backdrop);
         if (result == null && s.Id != 0 && library.Resolve(s).Current is { Online:false, HasSource:true } file)
             result = await LocalThumbnail.LoadAsync(file.Source);
         if (result == null) return;
         var brush = new ImageBrush(result) { Stretch = Stretch.UniformToFill };
         if (wide && result.PixelHeight > result.PixelWidth)
-            brush.Viewbox = new Rect(0,.09,1,.55);
+            brush.AlignmentY = AlignmentY.Top;
         if (wide && result.PixelWidth > 3 * result.PixelHeight && s.Id == 160209)
             brush.Viewbox = new Rect(.22,.1,.78,.90);
         if (wide && s.Id is 265 or 10380)
@@ -344,9 +344,12 @@ public partial class MainWindow
         var strip = new ShelfScroller { Content = items, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, PanningMode = PanningMode.HorizontalOnly };
         strip.Focusable = false;
+        // A cold start can contain dozens of covers. Queue only visible cards and a
+        // small margin ahead, so hidden rows cannot starve the first screen.
+        var pending = new List<(Border Panel, Show Show)>();
         foreach (var e in entries)
         {
-            var tile = Card(e,width,wide,captions?.GetValueOrDefault(e.Show.Id)).Gap(l:items.Children.Count == 0 ? inset : spacing);
+            var tile = Card(e,width,wide,captions?.GetValueOrDefault(e.Show.Id),pending).Gap(l:items.Children.Count == 0 ? inset : spacing);
             tile.VerticalAlignment = VerticalAlignment.Top;
             items.Children.Add(tile);
         }
@@ -398,7 +401,32 @@ public partial class MainWindow
             offsetsByShelf[title] = strip.HorizontalOffset;
             UpdateArrows();
         };
-        strip.Loaded += (_, _) => UpdateArrows();
+        void LoadNearby()
+        {
+            if (pending.Count == 0 || !strip.IsLoaded || !Scroll.IsAncestorOf(strip)) return;
+            double top = strip.TranslatePoint(default, Scroll).Y;
+            if (top > Scroll.ActualHeight + 140 || top + strip.ActualHeight < -140) return;
+            for (int i = 0; i < pending.Count;)
+            {
+                var (panel, show) = pending[i];
+                double x = panel.TranslatePoint(default, strip).X;
+                if (x > strip.ActualWidth + width || x < -2 * width) { i++; continue; }
+                pending.RemoveAt(i);
+                LoadCover(panel,show,wide,tile:true);
+            }
+            if (pending.Count == 0) Scroll.ScrollChanged -= OnScrolled;
+        }
+        void OnScrolled(object sender, ScrollChangedEventArgs args)
+        {
+            if (args.OriginalSource == Scroll || args.OriginalSource == strip) LoadNearby();
+        }
+        strip.Loaded += (_, _) =>
+        {
+            UpdateArrows();
+            if (pending.Count != 0) Scroll.ScrollChanged += OnScrolled;
+            LoadNearby();
+        };
+        strip.Unloaded += (_, _) => Scroll.ScrollChanged -= OnScrolled;
         block.PreviewKeyDown += (_, e) =>
         {
             if (Keyboard.Modifiers != ModifierKeys.None || Shade.IsVisible) return;
@@ -422,7 +450,8 @@ public partial class MainWindow
 
     private int Columns() => Math.Clamp((int)Math.Round((Interior+16)/172), 3, 10);
 
-    private Button Card(Entry entry, double width, bool wide = false, string? caption = null)
+    private Button Card(Entry entry, double width, bool wide = false, string? caption = null,
+        List<(Border Panel, Show Show)>? pending = null)
     {
         var s = entry.Show;
         var h = Math.Round(width * (wide ? .5625 : 1.43));
@@ -432,7 +461,8 @@ public partial class MainWindow
         var image = new Border { Background = Fade(false, (0,tint),(1,"#22222B")),
             Child = IconOf("screen", 40, "#8AFFFFFF") };
         poster.Children.Add(image);
-        LoadCover(image,s,wide);
+        if (pending != null && s.Id > 0) pending.Add((image, s));
+        else LoadCover(image,s,wide);
         if (s.Rating > 0 && !wide)
         {
             var rating = Row(IconOf("star",10,"#FFD400"), Text(s.Rating.ToString("0.0"),11,"#FFFFFF",true).Gap(4));

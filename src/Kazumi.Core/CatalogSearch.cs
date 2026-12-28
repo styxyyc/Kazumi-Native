@@ -28,6 +28,12 @@ public sealed partial class Catalog
             return await ReadAsync(key, TimeSpan.FromHours(1), request,
                 root => ParseSearchPage(root, offset, limit, key), ct).ConfigureAwait(false);
         }
+        catch (HttpRequestException) when (transport == null && CatalogNetwork.Automatic && word.Length > 0 &&
+             query.Order == SearchOrder.Match && query.Tag == null)
+        {
+            ct.ThrowIfCancellationRequested();
+            return await TitleSearchAsync(word, query.Year, offset, limit, ct).ConfigureAwait(false);
+        }
         catch (HttpRequestException ex) when (word.Length > 0 && word is not ("." or "..")
             && query.Order == SearchOrder.Match && query.Tag == null && query.Year == null
             && Temporary(ex))
@@ -113,7 +119,9 @@ public sealed partial class Catalog
         {
             var page = await ReadAsync(key, TimeSpan.FromHours(4),
                 FilteredRequest("", null, SearchOrder.Heat, start, start.AddMonths(3), 0, 100),
-                root => ParseSearchPage(root, 0, 100, key), ct).ConfigureAwait(false);
+                root => Field(root, "1").ValueKind == JsonValueKind.Array
+                    ? new CatalogPage(SeasonMatches(ReadCalendar(root).Values.SelectMany(x => x), start), CacheKey: key)
+                    : ParseSearchPage(root, 0, 100, key), ct).ConfigureAwait(false);
             if (page.Items.Count != 0) return page;
         }
         catch (HttpRequestException) { ct.ThrowIfCancellationRequested(); }

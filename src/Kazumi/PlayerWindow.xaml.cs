@@ -70,9 +70,20 @@ public partial class PlayerWindow : Window
         {
             if (PresentationSource.FromVisual(Overlay) is HwndSource { CompositionTarget: { } target } host &&
                 host != PresentationSource.FromVisual(this))
+            {
                 target.RenderMode = RenderMode.SoftwareOnly;
+                desktop.AttachVideo(host);
+            }
         };
-        Video.SizeChanged += (_, _) => UpdateCrop();
+        Video.SizeChanged += (_, _) =>
+        {
+            onlineSlot?.Fit();
+            if (!desktop.Interactive) UpdateCrop();
+        };
+        desktop.InteractiveChanged += resizing =>
+        {
+            if (!resizing) { onlineSlot?.Fit(); UpdateCrop(); }
+        };
     }
 
     private void WindowLoaded(object sender, RoutedEventArgs e)
@@ -147,7 +158,10 @@ public partial class PlayerWindow : Window
     private async void Advance(CandidateRun pending, string? failure = null)
     {
         ReleasePlayer();
+        stopped = false;
+        chosen = null;
         ResetWait();
+        Finding.Visibility = Preparing.Visibility = Visibility.Visible;
         Message.Text = failure == null ? "正在打开视频" : "正在尝试其他来源";
         Status.Visibility = Visibility.Visible;
         ChooseSource.Visibility = entry.Show.Id == 0 ? Visibility.Collapsed : Visibility.Visible;
@@ -157,9 +171,7 @@ public partial class PlayerWindow : Window
             if (pending != run || closing) return;
             if (option == null || (triedAgain && (!ForegroundTrials || !sources.AllowProbe(option.Source))))
             {
-                stopped = true;
-                if (!episode.HasSource && !switching) { Manual(); return; }
-                ShowRestart(failure ?? "没有可用的来源，请重新选择。", "重试");
+                EndSearch(failure ?? "没有找到可播放的线路，请切换来源或重试。");
                 return;
             }
             chosen = option;
@@ -168,9 +180,19 @@ public partial class PlayerWindow : Window
         catch (Exception e) when (SourceDiscovery.Recoverable(e) || e is InvalidOperationException or NotSupportedException)
         {
             if (pending != run || closing) return;
-            stopped = true;
-            ShowRestart("未能打开这个来源，请重新选择。", "重试");
+            EndSearch(e is TimeoutException ? "选源超时，请切换来源或重试。" : "未能打开这个来源，请重新选择。");
         }
+    }
+
+    private void EndSearch(string message)
+    {
+        var pending = run;
+        run = null;
+        pending?.Cancel();
+        stopped = true;
+        if (switching) retryPlayback = true;
+        ReleasePlayer();
+        ShowRestart(message, "重试");
     }
 
     private async Task StartMediaAsync(StreamChoice choice, CandidateRun pending)
@@ -229,7 +251,17 @@ public partial class PlayerWindow : Window
         RefreshSystemMedia();
         if (Now >= toastUntil) Toast.Visibility = Visibility.Collapsed;
         if (stopped || closing || RendererActive || ExternalActive) return;
-        if (!ready) ShowWait();
+        if (!ready)
+        {
+            // The decoder does not exist during discovery. Its first-frame watchdog
+            // alone cannot bound a blocked address, a slow DNS answer or VLC startup.
+            if (run is { Remaining: <= 0 })
+            {
+                EndSearch("等待播放超时，请切换来源或重试。");
+                return;
+            }
+            ShowWait();
+        }
         if (player == null) return;
         if (CheckEnhancedVideo()) return;
         var state = player.State;
@@ -272,6 +304,9 @@ public partial class PlayerWindow : Window
             episode = sources.Commit(episode, chosen);
             RefreshEpisodeControls();
             ready = true;
+            run?.Cancel();
+            run = null;
+            Preparing.Visibility = Finding.Visibility = WaitDetail.Visibility = Visibility.Collapsed;
             lastAdvance = Now;
             if (entry.Show.Id != 0) save();
             Status.Visibility = WaitLonger.Visibility = Visibility.Collapsed;
@@ -387,6 +422,7 @@ public partial class PlayerWindow : Window
         SetPlaying(false);
         PlayButton.IsEnabled = true;
         Message.Text = text;
+        Finding.Visibility = WaitDetail.Visibility = Visibility.Collapsed;
         Retry.Content = button;
         Retry.Visibility = Status.Visibility = Visibility.Visible;
     }
@@ -425,7 +461,11 @@ public partial class PlayerWindow : Window
         Close();
     }
 
-    private void ChooseClick(object sender, RoutedEventArgs e) => ShowSources();
+    private void ChooseClick(object sender, RoutedEventArgs e)
+    {
+        if (!episode.HasSource && !ready) { Manual(); return; }
+        ShowSources();
+    }
 
     protected override void OnClosing(CancelEventArgs e)
     {
@@ -680,7 +720,6 @@ public partial class PlayerWindow : Window
         }
         fullscreen = !fullscreen;
         desktop.ApplyFrame(fullscreen);
-        Frame.Padding = fullscreen ? new Thickness(0) : new Thickness(5, 3, 5, 3);
         MinimizeButton.Visibility = MaximizeButton.Visibility = fullscreen ? Visibility.Collapsed : Visibility.Visible;
         FullSymbol.Data = (System.Windows.Media.Geometry)Resources[fullscreen ? "ExitFull" : "EnterFull"];
         FullButton.ToolTip = fullscreen ? "退出全屏  Esc" : "全屏  F";

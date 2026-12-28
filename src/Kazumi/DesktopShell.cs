@@ -57,7 +57,6 @@ public partial class MainWindow
         library.SidebarWidth = Math.Clamp(Rail.ActualWidth - 8 + e.HorizontalChange, 178, 286);
         Rail.Width = new(library.SidebarWidth + 8);
         reflow.Stop();
-        reflow.Start();
     }
 
     private void RailResized(object sender, DragCompletedEventArgs e)
@@ -75,7 +74,7 @@ public partial class MainWindow
         Divider.Visibility = small ? Visibility.Collapsed : Visibility.Visible;
         RailContent.Margin = new Thickness(small ? 11 : 12, 0, small ? 11 : 12, 0);
         Mark.HorizontalAlignment = small ? HorizontalAlignment.Center : HorizontalAlignment.Left;
-        Mark.Margin = small ? new Thickness(0) : new Thickness(7,0,0,0);
+        Mark.Margin = small ? new Thickness(0) : new Thickness(3,0,0,0);
         RailActions.HorizontalAlignment = small ? HorizontalAlignment.Center : HorizontalAlignment.Right;
         RailActions.Children.Clear();
         Mark.Visibility = small && !narrow ? Visibility.Collapsed : Visibility.Visible;

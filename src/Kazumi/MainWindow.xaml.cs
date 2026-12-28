@@ -45,7 +45,7 @@ public partial class MainWindow : Window
         dataRoot = root;
         storage = new LibraryStore(root);
         library = storage.Load();
-        CatalogNetwork.Configure(library.PublicProxy, library.Images);
+        library.ApplyNetwork();
         catalog = new Catalog(root);
         art = new ArtworkCache(root);
         demo = new Entry(new Show(0, "暮色湖畔", Image: Asset("Dusk.png"), Banner: Asset("Dusk.png"),
@@ -61,13 +61,26 @@ public partial class MainWindow : Window
         Scroll.PreviewTouchDown += (_, _) => ForgetPendingScroll();
         Scroll.PreviewKeyDown += (_, _) => ForgetPendingScroll();
         SystemEvents.UserPreferenceChanged += ThemeChanged;
-        Icon = new System.Windows.Media.Imaging.BitmapImage(new Uri(Asset("AppIcon.png")));
         Mark.Source = Icon;
         Width = Math.Min(Width, SystemParameters.WorkArea.Width * .94);
         Height = Math.Min(Height, SystemParameters.WorkArea.Height * .94);
         toastTimer.Tick += (_, _) => { Toast.Visibility = Visibility.Collapsed; toastTimer.Stop(); };
         Shade.MouseLeftButtonDown += (_, e) => { if (e.OriginalSource == Shade) Dismiss(); };
-        reflow.Tick += (_, _) => { reflow.Stop(); Refresh(); };
+        // Replacing the page for each pause during an edge drag repeatedly drops
+        // the image surfaces. Leave WPF in charge of layout until the drag ends.
+        bool needsLayout = false;
+        reflow.Tick += (_, _) =>
+        {
+            reflow.Stop();
+            if (Desktop.Interactive || !needsLayout) return;
+            needsLayout = false;
+            if (preferences == null) Refresh();
+        };
+        Desktop.InteractiveChanged += resizing =>
+        {
+            reflow.Stop();
+            if (!resizing && needsLayout) reflow.Start();
+        };
         SizeChanged += (_, _) =>
         {
             Sheet.MaxHeight = Math.Max(320, ActualHeight - 68);
@@ -77,7 +90,12 @@ public partial class MainWindow : Window
                 shortWindow = ActualHeight < 620;
                 BuildRail();
             }
-            if (ready) { reflow.Stop(); reflow.Start(); }
+            if (ready && WindowState != WindowState.Minimized)
+            {
+                needsLayout = true;
+                reflow.Stop();
+                if (!Desktop.Interactive) reflow.Start();
+            }
         };
         StateChanged += (_, _) =>
         {

@@ -23,7 +23,7 @@ internal static class PlayerSmoke
         Console.WriteLine("Credential Manager temporary local fixture passed.");
     }
 
-    private static void Capture(FrameworkElement element, string name)
+    internal static void Capture(FrameworkElement element, string name)
     {
         element.UpdateLayout();
         if (!element.IsVisible || PresentationSource.FromVisual(element) == null)

@@ -8,7 +8,7 @@ public readonly record struct CacheRemoval(int Removed, long Bytes, int Skipped)
 /// <summary>Only the application's known, flat cache entries. No traversal of arbitrary child folders or links.</summary>
 public sealed partial class CacheInventory
 {
-    [GeneratedRegex(@"\A(?:ranking|popular|calendar|(?:subject|persons|characters|related)-[0-9]+|episodes-[0-9]+-(?:[0-9]+|legacy)|season-(?:month-)?[0-9]{4}-[0-9]{1,2}|banner-[0-9]+)\.json\z", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\A(?:public-titles|ranking|popular|calendar|(?:subject|persons|characters|related)-[0-9]+|episodes-[0-9]+-(?:[0-9]+|legacy)|season-(?:month-)?[0-9]{4}-[0-9]{1,2}|banner-[0-9]+)\.json\z", RegexOptions.CultureInvariant)]
     private static partial Regex MetadataName();
     [GeneratedRegex(@"\Asearch-[A-F0-9]{64}(?:-[A-F0-9]{64})?(?:-legacy)?\.json\z", RegexOptions.CultureInvariant)]
     private static partial Regex SearchName();

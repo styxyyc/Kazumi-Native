@@ -46,8 +46,9 @@ public sealed partial class Catalog
     private static string CreditImage(string url)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || !uri.IsDefaultPort ||
-            uri.Scheme is not ("http" or "https") || uri.UserInfo.Length != 0 ||
-            uri.IdnHost is not ("lain.bgm.tv" or "lain.bangumi.tv")) return "";
+            uri.Scheme is not ("http" or "https") || uri.UserInfo.Length != 0) return "";
+        if (uri.IdnHost == "api.bgm.tv") return CatalogNetwork.IsPublicPicture(uri) ? uri.AbsoluteUri : "";
+        if (uri.IdnHost is not ("lain.bgm.tv" or "lain.bangumi.tv")) return "";
         return "https://" + uri.IdnHost + uri.AbsolutePath;
     }
 

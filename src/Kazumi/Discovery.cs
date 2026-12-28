@@ -9,6 +9,7 @@ public partial class MainWindow
     private List<Show> season = [], ranking = [];
     private readonly Dictionary<int, List<CatalogEpisode>> recentDirectories = [];
     private readonly Dictionary<string, string> homeIssues = [];
+    private bool localRanking;
     private DateTime lastBatch, lastDay;
     private static string ShelfTitle(ShelfKind shelf) => shelf switch
     {
@@ -86,6 +87,7 @@ public partial class MainWindow
         int quarter = (DateTime.Today.Month - 1) / 3 + 1;
         int year = DateTime.Today.Year;
         List<Task> jobs = [];
+        bool rankingFailed = false;
         if (only == null) homeIssues.Clear();
         else homeIssues.Remove(only);
 
@@ -116,6 +118,7 @@ public partial class MainWindow
             var value = await catalog.RankingAsync(token);
             token.ThrowIfCancellationRequested();
             ranking = value;
+            localRanking = false;
             return catalog.IsStale("ranking");
         });
         Add("recent", visible.Contains(ShelfKind.Recent), async () =>
@@ -145,6 +148,14 @@ public partial class MainWindow
 
         await Task.WhenAll(jobs);
         if (token.IsCancellationRequested) return;
+        if (rankingFailed && CatalogNetwork.Automatic && (localRanking || ranking.Count == 0) && visible.Contains(ShelfKind.Ranking))
+        {
+            // Keep a real (including stale) leaderboard when present. Never store a
+            // filtered selection under the global ranking cache key.
+            ranking = HomeLayout.TopRated(popular, season);
+            localRanking = ranking.Count > 0;
+            if (localRanking) homeIssues["ranking"] = "暂按人气与当季作品的评分排列";
+        }
         busy = false;
         if (details == null && place is Place.Home or Place.Calendar or Place.Popular) Refresh();
 
@@ -161,7 +172,9 @@ public partial class MainWindow
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { }
                 catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or InvalidDataException)
                 {
-                    if (!token.IsCancellationRequested) homeIssues[name] = "暂时无法更新";
+                    if (token.IsCancellationRequested) return;
+                    if (name == "ranking") rankingFailed = true;
+                    homeIssues[name] = "暂时无法更新";
                 }
                 if (!token.IsCancellationRequested && name == "popular" && details == null && place == Place.Home) Refresh();
             }
@@ -176,6 +189,7 @@ public partial class MainWindow
         popular.Clear();
         calendar.Clear();
         ranking.Clear();
+        localRanking = false;
         season.Clear();
         fullShelf.Clear();
         results.Clear();
