@@ -2,8 +2,8 @@
   <img src="docs/screenshots/icon.png" width="86" alt="Kazumi 暖霞琥珀图标">
   <h1>Kazumi for Windows</h1>
   <p>在 Windows 上整理动画、匹配分集，接着上次的进度看。</p>
-  <p><strong>1.0.6 未签名预发行版 · Windows 10 / 11 x64 · 简体中文</strong></p>
-  <p><a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.6/Kazumi-1.0.6-win-x64.msi"><strong>下载 Windows x64 安装包</strong></a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.6/Kazumi-1.0.6-win-x64.zip">便携 ZIP</a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v1.0.6">校验值与版本说明</a></p>
+  <p><strong>1.0.7 未签名预发行版 · Windows 10 / 11 x64 · 简体中文</strong></p>
+  <p><a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.7/Kazumi-1.0.7-win-x64.msi"><strong>下载 Windows x64 安装包</strong></a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.7/Kazumi-1.0.7-win-x64.zip">便携 ZIP</a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v1.0.7">校验值与版本说明</a></p>
   <p><a href="https://github.com/styxyyc/Kazumi-Native/tree/main">iPhone 和 iPad</a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/tree/macos">Mac</a>　·　<a href="CHANGELOG.md">Windows 版本记录</a></p>
 </div>
 
@@ -14,11 +14,13 @@
 
 [首页与片库](docs/LIBRARY.md) · [播放指南](docs/PLAYER.md) · [画面增强、投屏与一起看](docs/ADVANCED.md) · [下载与同步](docs/SYNC.md) · [软件更新](docs/UPDATES.md) · [来源与隐私](docs/SOURCES.md) · [Windows 11 适配与跨端差异](docs/WINDOWS11.md) · [开发计划](docs/PLAN.md) · [76 项功能对照](docs/STATUS.md) · [验收记录](docs/VERIFICATION.md) · [许可](docs/NOTICE.md)
 
-## 1.0.6 直连与线路恢复
+## 1.0.7 安装与直连
+
+安装前检查目标盘回滚目录。遇到错误 1926 风险时，请改用默认目录或便携版。详见[安装说明](docs/UPDATES.md)。
 
 「设置 → 代理与图片」中的「仅直连」让公开资料和海报停用系统 HTTP 代理。自动模式会在原站响应慢时提前尝试备用线路，封面实际解码后才写入缓存。默认规则仓库新增 GitCode，显示实际索引来源，断网时仍可浏览上次保存的有效索引。
 
-本次使用真实规则获取节目并检查音视频解码。部分站点会返回只有几秒的提示片，自动选源会核对时长并继续试下一路。请查看[在线验证与未通过项目](docs/VERIFICATION.md)、[跨平台网络规范](docs/NETWORK-POLICY.md)和[版本说明](docs/releases/windows-v1.0.6.md)。
+本次使用真实规则获取节目并检查音视频解码。部分站点会返回只有几秒的提示片，自动选源会核对时长并继续试下一路。请查看[在线验证与未通过项目](docs/VERIFICATION.md)、[跨平台网络规范](docs/NETWORK-POLICY.md)和[版本说明](docs/releases/windows-v1.0.7.md)。
 
 ## 自动选源与网页播放
 
@@ -80,8 +82,8 @@
 
 | 包类型 | 下载与校验 | 如何使用 |
 | --- | --- | --- |
-| 安装版 | [MSI](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.6/Kazumi-1.0.6-win-x64.msi) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.6/Kazumi-1.0.6-win-x64.msi.sha256) | 双击安装包，在「安装位置」选择可写的新目录或空文件夹，完成后打开 Kazumi。 |
-| 便携版 | [ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.6/Kazumi-1.0.6-win-x64.zip) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.6/Kazumi-1.0.6-win-x64.zip.sha256) | 完整解压到独立可写目录，运行 `Kazumi.exe`。请保留同目录的运行时和资源。 |
+| 安装版 | [MSI](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.7/Kazumi-1.0.7-win-x64.msi) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.7/Kazumi-1.0.7-win-x64.msi.sha256) | 双击安装包，在「安装位置」选择可写的新目录或空文件夹，完成后打开 Kazumi。 |
+| 便携版 | [ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.7/Kazumi-1.0.7-win-x64.zip) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.7/Kazumi-1.0.7-win-x64.zip.sha256) | 完整解压到独立可写目录，运行 `Kazumi.exe`。请保留同目录的运行时和资源。 |
 
 1. 如要从便携版切换至安装版，请先退出 Kazumi 并备份用户数据，再运行 MSI。两者共用本机媒体库。详见[安装、更新与回退](docs/UPDATES.md)。
 2. 从右上角「打开视频」旁的下拉菜单选「播放测试片」试播 40 秒静音短片《暮色湖畔》。也可将视频或单季文件夹拖入窗口，核对顺序和字幕后入库。仅扫描目录第一层。默认引用原视频，也可选[复制到媒体库](docs/screenshots/windows-copy-import.png)。

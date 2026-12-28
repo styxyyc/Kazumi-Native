@@ -5,7 +5,8 @@ param(
     [string]$OutputFile,
     [string]$SigningThumbprint,
     [string]$TimestampServer,
-    [Guid]$TestIdentity = [Guid]::Empty
+    [Guid]$TestIdentity = [Guid]::Empty,
+    [switch]$TestInLocalAppData
 )
 $ErrorActionPreference = 'Stop'
 $repository = Split-Path -Parent $PSScriptRoot
@@ -28,6 +29,9 @@ $registry = 'Software\styxyyc\KazumiNative\Installer'
 if ($TestIdentity -ne [Guid]::Empty) {
     $upgrade = $TestIdentity
     $testRoot = Join-Path $repository ('.builds/msi/test-' + $upgrade.ToString('N'))
+    if ($TestInLocalAppData) {
+        $testRoot = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) ('KazumiInstallerTest-' + $upgrade.ToString('N'))
+    }
     $name = 'Kazumi Test ' + $upgrade.ToString('N')
     $registry = 'Software\KazumiTest' + $upgrade.ToString('N')
 }

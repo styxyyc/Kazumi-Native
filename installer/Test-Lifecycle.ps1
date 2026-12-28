@@ -28,6 +28,9 @@ function Invoke-KazumiMsiTest([string]$Action,[string]$Package,[string]$Step,[bo
     if ($process.ExitCode -ne $(if ($ShouldFail) { 1603 } else { 0 })) {
         throw "$Step failed with exit code $($process.ExitCode). See $log"
     }
+    if (Select-String -LiteralPath $log -Pattern '1: 1926 2:|Setting File Security failed for .*\.rbf' -Quiet) {
+        throw "Windows Installer rollback security error during $Step. See $log"
+    }
     Write-Output "Isolated Windows Installer $Step returned $($process.ExitCode) as expected."
 }
 function Assert-KazumiTestProduct([string]$Version) {

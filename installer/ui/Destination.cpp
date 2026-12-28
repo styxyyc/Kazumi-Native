@@ -111,6 +111,25 @@ static bool BadPart(const wstring& part) {
          && wcschr(L"0123456789¹²³", stem[3]) != nullptr);
 }
 
+// MSI moves removed files to a protected, volume-local rollback directory.
+// A stale inaccessible directory can cause 1926 for every file, even on exit 0.
+// Inspect only. Never create this directory, follow links or modify its ACL.
+static bool RollbackConflict(const wstring& drive) {
+    const auto folder = drive + L"Config.Msi";
+    const DWORD flags = GetFileAttributesW(folder.c_str());
+    if (flags == INVALID_FILE_ATTRIBUTES) {
+        const DWORD error = GetLastError();
+        return error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND;
+    }
+    if (!(flags & FILE_ATTRIBUTE_DIRECTORY) || (flags & FILE_ATTRIBUTE_REPARSE_POINT)) return true;
+    HANDLE handle = CreateFileW(folder.c_str(), READ_CONTROL | FILE_ADD_FILE,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+        FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) return true;
+    CloseHandle(handle);
+    return false;
+}
+
 // The UI uses this before confirmation. The MSI execute sequence repeats it
 // for quiet installs and to catch a destination changed since confirmation.
 wstring Setup::Check(const wstring& text, unsigned long long& freeBytes) const {
@@ -128,6 +147,8 @@ wstring Setup::Check(const wstring& text, unsigned long long& freeBytes) const {
     const auto drive = path.substr(0, 3);
     UINT type = GetDriveTypeW(drive.c_str());
     if (type != DRIVE_FIXED && type != DRIVE_REMOVABLE) return L"请选择可用的本地磁盘。";
+    if (!Upgrade() && RollbackConflict(drive))
+        return drive.substr(0, 2) + L" 的安装回滚目录不可用，卸载时可能报错 1926。请选择其他磁盘或使用便携版。";
 
     wstring parent = drive;
     bool found = true;
