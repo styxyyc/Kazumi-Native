@@ -1,14 +1,16 @@
 using System.Diagnostics;
-using System.Net;
 using System.Runtime.CompilerServices;
 using LibVLCSharp.Shared;
 
 namespace Kazumi;
 
-internal sealed record StreamChoice(PlaySource Source, string Playable, List<Episode>? Pending = null);
+internal sealed record StreamChoice(PlaySource Source, ResolvedMedia Media, List<Episode>? Pending = null, PlaybackHeaders Headers = default)
+{
+    internal string Playable => Media.Url;
+}
 
 // The player owns a single enumerator per requested episode. Nothing is committed until the first picture.
-internal class SourcePlayback(Library library, Entry entry, string root)
+internal partial class SourcePlayback(Library library, Entry entry, string root)
 {
     public readonly List<RuleHit> Suggestions = [];
     internal readonly List<TrialReport> Trials = [];
@@ -35,46 +37,53 @@ internal class SourcePlayback(Library library, Entry entry, string root)
     internal virtual Task<List<SourceLine>> FetchLines(RuleClient client, string key, CancellationToken ct) =>
         client.EpisodesAsync(key, ct);
 
-    private async Task<List<StreamChoice>> Compare(List<StreamChoice> options, double speed,
-        Action<string> status, long point, long length, CancellationToken ct, Func<bool>? visible)
-    {
-        if (options.Count < 2 || point is < 0 or > 999_999_999_999L || !library.ProbeSources || visible?.Invoke() == false) return options;
-        status(point > 0 ? "正在续播位置比较候选线路" : "正在比较首帧和传输速度");
-        using var work = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        comparison = work;
-        try
-        {
-            return await StreamProbe.OrderAsync(options, speed, work.Token, (item, score) =>
-            {
-                string message = score == null ? point > 0 ? "续播点未确认" : "未能出画" :
-                    score.Shortfall(speed) ? "带宽可能不足" : "已出画";
-                if (point > 0) message += " · " + TimeSpan.FromMilliseconds(point).ToString(@"hh\:mm\:ss");
-                AddTrial(item.Source, score, message);
-            }, point, length, library.MaxStreamHeight);
-        }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return options; }
-        finally { if (comparison == work) comparison = null; }
-    }
-
-    public async IAsyncEnumerable<StreamChoice> Options(Episode ep, double speed, Action<string> status, PlaySource? preferred,
+    public async IAsyncEnumerable<StreamChoice> Options(Episode ep, Action<string> status, PlaySource? preferred,
         [EnumeratorCancellation] CancellationToken ct, IReadOnlyList<PlaySource>? excluded = null,
-        long point = 0, long previousDuration = 0, Func<bool>? visible = null)
+        long point = 0, long previousDuration = 0, Func<bool>? visible = null, StreamChoice? verified = null)
     {
-        bool recovery = excluded != null;
-        bool compare = preferred == null && Automatic && library.ProbeSources &&
-            (ep.Primary == null || ep.Primary.CanProbe);
-        if (recovery && !compare) yield break;
+        bool recovery = excluded != null, raced = false;
+        if (recovery && (preferred != null || !Automatic || !library.ProbeSources ||
+            ep.Primary is { CanProbe: false })) yield break;
         bool Protected(PlaySource source) => ep.Sources.Any(e => !e.CanProbe && RecoveryGate.SameRoute(e, source));
         bool Skip(PlaySource source) => recovery && (!AllowProbe(source) || Protected(source) ||
             excluded!.Any(e => RecoveryGate.SameRoute(e, source)));
-        if (!recovery) { Suggestions.Clear(); Trials.Clear(); }
+        if (!recovery) { Suggestions.Clear(); Trials.Clear(); FailureHint = null; }
+        if (verified != null && !recovery)
+        {
+            ct.ThrowIfCancellationRequested();
+            yield return verified;
+        }
+        else if (!recovery && preferred == null && Automatic && library.FastStart &&
+            (ep.Primary == null || ep.Primary.CanProbe) && visible?.Invoke() != false)
+        {
+            using var active = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            comparison = active;
+            try
+            {
+                await using var race = Reachable(ep, point, previousDuration, null, false, status, active.Token)
+                    .GetAsyncEnumerator();
+                while (!active.IsCancellationRequested && visible?.Invoke() != false)
+                {
+                    bool found;
+                    try { found = await race.MoveNextAsync(); }
+                    catch (OperationCanceledException) when (!ct.IsCancellationRequested) { break; }
+                    if (!found) { raced = true; break; }
+                    yield return race.Current.Choice;
+                }
+            }
+            finally { if (comparison == active) comparison = null; }
+            ct.ThrowIfCancellationRequested();
+        }
         var clients = SourceDiscovery.Enabled(library, true).ToList();
         var used = new HashSet<string>();
         var alternate = new List<PlaySource>();
         var lookups = new Dictionary<(string Name, string Key), List<SourceLine>>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        var ordered = ep.Sources.ToList();
-        if (preferred != null)
+        // A completed race already checked every automatic route. An explicit file
+        // or link saved as a fallback is opened only when the automatic routes fail.
+        var ordered = ep.Sources.Where(s => !raced || !s.CanProbe).ToList();
+        if (verified != null) seen.Add(verified.Source.Address);
+        if (preferred != null && verified == null)
         {
             ordered.RemoveAll(preferred.SameAs);
             ordered.Insert(0, preferred);
@@ -111,30 +120,10 @@ internal class SourcePlayback(Library library, Entry entry, string root)
                 }
             }
             if (source == null || Skip(source) || !seen.Add(source.Address)) continue;
-            string? address = await ResolveAddress(source, ct);
+            var address = await ResolveAddress(source, ct);
             ct.ThrowIfCancellationRequested();
             if (address == null) continue;
-            var savedChoice = new StreamChoice(source, address);
-            if (recovery || !compare || !AllowProbe(source) || visible?.Invoke() == false || alternate.Count == 0)
-            {
-                yield return savedChoice;
-                continue;
-            }
-            var group = new List<StreamChoice> { savedChoice };
-            foreach (var other in alternate.Where(a => a.Rule?.Name == source.Rule?.Name &&
-                a.Rule?.Key == source.Rule?.Key && !seen.Contains(a.Address)).Take(2))
-            {
-                if (visible?.Invoke() == false || !AllowProbe(other)) break;
-                if (!seen.Add(other.Address)) continue;
-                string? playable = await ResolveAddress(other, ct);
-                ct.ThrowIfCancellationRequested();
-                if (playable != null) group.Add(new(other, playable));
-            }
-            foreach (var choice in await Compare(group, speed, status, point, previousDuration, ct, visible))
-            {
-                ct.ThrowIfCancellationRequested();
-                yield return choice;
-            }
+            yield return Choice(source, address);
         }
         // Try other unambiguous lines for the same title before searching another provider.
         foreach (var backup in alternate)
@@ -144,22 +133,23 @@ internal class SourcePlayback(Library library, Entry entry, string root)
             status($"正在尝试 {backup.Description}");
             var address = await ResolveAddress(backup, ct);
             ct.ThrowIfCancellationRequested();
-            if (address != null) yield return new(backup, address);
+            if (address != null) yield return Choice(backup, address);
         }
-        if (!Automatic) yield break;
+        if (!Automatic || raced) yield break;
         status($"正在匹配第 {ep.Number} 集 · 仅查询已启用的来源");
         var remaining = clients.Where(c => !used.Contains(c.Name));
-        await foreach (var choices in ResolveMatches(ep.Number, remaining, recovery,
-            source => !Skip(source) && !Protected(source) && seen.Add(source.Address), compare, status, ct))
+        int checkedCount = 0;
+        await foreach (var item in Race<StreamChoice>(token => SearchBatches(ep.Number, remaining, hit =>
         {
-            var orderedChoices = !recovery && compare && choices.All(x => AllowProbe(x.Source))
-                ? await Compare(choices, speed, status, point, previousDuration, ct, visible)
-                : choices;
-            foreach (var item in orderedChoices)
-            {
-                ct.ThrowIfCancellationRequested();
-                yield return item;
-            }
+            if (!recovery && !token.IsCancellationRequested && Suggestions.Count < 8) Suggestions.Add(hit);
+        }, token), source => !Skip(source) && !Protected(source) && seen.Add(source.Address), Resolve, ct))
+            yield return item;
+
+        async Task<StreamChoice?> Resolve(Candidate item, CancellationToken token)
+        {
+            status($"正在检查第 {++checkedCount} 条线路 · {item.Source.Description}");
+            var media = await ResolveAddress(item.Source, token);
+            return media == null ? null : Choice(item.Source, media, item.Group);
         }
     }
 
@@ -167,96 +157,11 @@ internal class SourcePlayback(Library library, Entry entry, string root)
         Action<RuleHit> collect, CancellationToken token) =>
         SourceDiscovery.MatchAsync(entry.Show, episode, clients, collect, token);
 
-    // A provider can list many variations of the same slow page. Keep one slot for the
-    // next provider and consume completed pages rather than blocking on a whole batch.
-    private async IAsyncEnumerable<List<StreamChoice>> ResolveMatches(int episode, IEnumerable<RuleClient> remaining,
-        bool recovery, Func<PlaySource, bool> accept, bool compare, Action<string> status,
-        [EnumeratorCancellation] CancellationToken ct)
-    {
-        using var work = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var token = work.Token;
-        var pending = new List<Task<StreamChoice?>>();
-        var primary = new Queue<(PlaySource Source, List<Episode> Group)>();
-        var extra = new Queue<(PlaySource Source, List<Episode> Group)>();
-        await using var batches = Matches(episode, remaining, hit =>
-        {
-            if (!recovery && !token.IsCancellationRequested && Suggestions.Count < 8) Suggestions.Add(hit);
-        }, token).GetAsyncEnumerator(token);
-        Task<bool>? next = null;
-        bool more = true;
-        int checkedCount = 0;
-        try
-        {
-            while (more || pending.Count > 0 || primary.Count + extra.Count > 0)
-            {
-                token.ThrowIfCancellationRequested();
-                if (more && next == null && primary.Count < 3)
-                    next = batches.MoveNextAsync().AsTask();
-                if (next?.IsCompleted == true)
-                {
-                    more = await next;
-                    next = null;
-                    if (more)
-                    {
-                        int rank = 0;
-                        foreach (var line in batches.Current)
-                        {
-                            var group = line.Episodes(automatic: true);
-                            var source = group.Single(e => e.Number == episode).Primary!;
-                            if (!accept(source)) continue;
-                            (rank++ == 0 ? primary : extra).Enqueue((source, group));
-                        }
-                    }
-                    continue;
-                }
-                while (pending.Count < 3 && (primary.Count > 0 || extra.Count > 0 && (!more || pending.Count < 2)))
-                {
-                    var item = (primary.Count > 0 ? primary : extra).Dequeue();
-                    status($"正在检查第 {++checkedCount} 条线路 · {item.Source.Description}");
-                    pending.Add(Resolve(item.Source, item.Group));
-                }
-                if (pending.Count == 0 && next == null) break;
-                if (!pending.Any(t => t.IsCompleted))
-                {
-                    var waits = pending.Cast<Task>();
-                    await Task.WhenAny(next == null ? waits : waits.Append(next)).WaitAsync(token);
-                }
-                // Only explicitly enabled comparisons get a short coalescing window.
-                if (compare && !recovery && pending.Count > 1 &&
-                    pending.Any(t => t.IsCompletedSuccessfully && t.Result != null) && pending.Any(t => !t.IsCompleted))
-                {
-                    await Task.WhenAny(Task.WhenAll(pending), Task.Delay(350, token));
-                    token.ThrowIfCancellationRequested();
-                }
-                var ready = new List<StreamChoice>();
-                foreach (var done in pending.Where(t => t.IsCompleted).ToArray())
-                {
-                    pending.Remove(done);
-                    if (await done is { } choice) ready.Add(choice);
-                }
-                if (ready.Count > 0) yield return ready;
-            }
-        }
-        finally
-        {
-            work.Cancel();
-            // Only dispose the enumerator after any in-flight MoveNext has finished.
-            if (next != null)
-                try { await next; } catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        }
-
-        async Task<StreamChoice?> Resolve(PlaySource source, List<Episode> group)
-        {
-            string? media = await ResolveAddress(source, token);
-            return media == null ? null : new(source, media, group);
-        }
-    }
-
-    private async Task<string?> ResolveAddress(PlaySource source, CancellationToken ct)
+    private async Task<ResolvedMedia?> ResolveAddress(PlaySource source, CancellationToken ct)
     {
         if (source.Rule == null) return await Address(source, ct);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limit.CancelAfter(TimeSpan.FromSeconds(source.CanProbe ? 7 : 12));
+        limit.CancelAfter(TimeSpan.FromSeconds(source.Rule.WebPage ? 16 : source.CanProbe ? 7 : 12));
         try { return await Address(source, limit.Token).WaitAsync(limit.Token); }
         catch (Exception ex) when (SourceDiscovery.Recoverable(ex))
         {
@@ -265,16 +170,16 @@ internal class SourcePlayback(Library library, Entry entry, string root)
         }
     }
 
-    internal virtual async Task<string?> Address(PlaySource source, CancellationToken ct)
+    internal virtual async Task<ResolvedMedia?> Address(PlaySource source, CancellationToken ct)
     {
-        if (source.Rule == null) return source.Address;
+        if (source.Rule == null) return new(source.Address);
         try
         {
-            var url = source.Rule.WebPage ? await WebMediaResolver.ResolveAsync(source.Address, root, ct)
-                : await WebMediaResolver.DirectAsync(source.Address, ct);
-            if (!RuleClient.PublicHttps(url, out var uri) || uri == null) return null;
-            var addresses = await Dns.GetHostAddressesAsync(uri.IdnHost, ct);
-            return addresses.Length > 0 && addresses.All(RuleClient.PublicAddress) ? uri.AbsoluteUri : null;
+            var headers = HeadersFor(source);
+            var response = source.Rule.WebPage
+                ? await WebMediaResolver.ResolveAsync(source.Address, root, headers, library.MaxStreamHeight, ct)
+                : new ResolvedMedia(await WebMediaResolver.DirectAsync(source.Address, ct, headers: headers));
+            return await response.PublicAsync(ct) ? response : null;
         }
         catch (Exception ex) when (SourceDiscovery.Recoverable(ex) || ex is InvalidOperationException
             or System.Net.Sockets.SocketException or PlatformNotSupportedException or System.Runtime.InteropServices.COMException)
@@ -294,34 +199,21 @@ internal class SourcePlayback(Library library, Entry entry, string root)
 
 internal static class StreamProbe
 {
-    public static async Task<List<StreamChoice>> OrderAsync(List<StreamChoice> candidates, double speed, CancellationToken ct,
-        Action<StreamChoice, SourcePerformance?>? report = null, long point = 0, long previousDuration = 0, int maxHeight = 0)
-    {
-        // A fresh extraction can spend several seconds loading native plugins. Measure()
-        // starts each six-second sample only once its decoder is ready. A user cancellation
-        // still prevents opening the input, even if it happened during initialization.
-        ct.ThrowIfCancellationRequested();
-        var samples = await Task.WhenAll(candidates.Select(async item => (item, score:
-            await Task.Run(() => Measure(item.Playable, ct, point, previousDuration, maxHeight), CancellationToken.None))));
-        ct.ThrowIfCancellationRequested();
-        foreach (var (item, score) in samples) report?.Invoke(item, score);
-        return samples.OrderBy(x => x.score == null)
-            .ThenBy(x => x.score?.Shortfall(speed)).ThenBy(x => x.score?.Cost(speed)).Select(x => x.item).ToList();
-    }
+    internal static Task<SourcePerformance?> Measure(string path, CancellationToken ct) => Measure(new ResolvedMedia(path), ct);
 
     // A dummy output counts decoded frames without displaying a second window or emitting audio.
-    internal static async Task<SourcePerformance?> Measure(string url, CancellationToken ct,
-        long point = 0, long previousDuration = 0, int maxHeight = 0)
+    internal static async Task<SourcePerformance?> Measure(ResolvedMedia location, CancellationToken ct,
+        long point = 0, long previousDuration = 0, int maxHeight = 0, PlaybackHeaders headers = default, bool highest = false)
     {
         try
         {
             ct.ThrowIfCancellationRequested();
             using var engine = new LibVLC("--vout=dummy", "--no-audio", "--no-osd", "--no-sub-autodetect-file",
                 "--no-video-title-show", "--network-caching=500", "--no-spu", "--avcodec-hw=none");
-            using var media = new Media(engine, new Uri(url, UriKind.Absolute));
+            using var media = location.Open(engine);
             if (point < 0 || point > 999_999_999_999L) return null;
             if (point > 0) media.AddOption(FormattableString.Invariant($":start-time={point / 1000d:F3}"));
-            if (maxHeight > 0) media.AddOption($":adaptive-maxheight={maxHeight}");
+            headers.Apply(media, maxHeight, highest);
             using var probe = new MediaPlayer(engine);
             bool sought = false;
             int beforeSeek = 0;
@@ -336,6 +228,10 @@ internal static class StreamProbe
                 if (stats.DecodedVideo > beforeSeek)
                 {
                     long time = probe.Time;
+                    // Short warning clips sometimes decode before VLC reports duration.
+                    // Wait briefly when a catalogue length is available to compare.
+                    if (point == 0 && previousDuration >= 120000 && probe.Length <= 0 &&
+                        clock.Elapsed.TotalSeconds < 1.2) continue;
                     if (point > 0)
                     {
                         if (!probe.IsSeekable || probe.Length <= 0) continue;
@@ -350,9 +246,14 @@ internal static class StreamProbe
                         if (time < Math.Max(1, point - 350) || time > point + 1600) continue;
                     }
                     double seconds = clock.Elapsed.TotalSeconds;
-                    var expected = media.Tracks.Where(x => x.TrackType == TrackType.Video).Select(x => (double)x.Bitrate).FirstOrDefault();
+                    var tracks = media.Tracks.Where(x => x.TrackType == TrackType.Video).ToArray();
+                    var track = tracks.Length == 1 ? tracks[0] : tracks.FirstOrDefault(x => x.Id == probe.VideoTrack);
+                    var expected = (double)track.Bitrate;
                     return new(seconds, Math.Max(stats.ReadBytes, stats.DemuxReadBytes) * 8.0 / seconds, expected)
-                    { MeasuredPosition = Math.Max(0, time) };
+                    {
+                        MeasuredPosition = Math.Max(0, time), MediaDuration = probe.Length,
+                        VideoWidth = (int)track.Data.Video.Width, VideoHeight = (int)track.Data.Video.Height
+                    };
                 }
             }
         }
@@ -373,16 +274,16 @@ internal sealed class CandidateRun
     internal long Remaining => deadline - Environment.TickCount64;
     internal void Extend() => deadline = Environment.TickCount64 + 30000;
 
-    public CandidateRun(SourcePlayback sources, Episode episode, double speed, Action<string> status, PlaySource? preferred = null,
+    public CandidateRun(SourcePlayback sources, Episode episode, Action<string> status, PlaySource? preferred = null,
         long point = 0, long previousDuration = 0, Func<bool>? visible = null,
-        IReadOnlyList<PlaySource>? excluded = null, int timeoutMs = 30000)
+        IReadOnlyList<PlaySource>? excluded = null, int timeoutMs = 30000, StreamChoice? verified = null)
     {
         deadline = Environment.TickCount64 + timeoutMs;
         var token = stop.Token;
-        stream = sources.Options(episode, speed, text =>
+        stream = sources.Options(episode, text =>
         {
             if (!token.IsCancellationRequested) status(text);
-        }, preferred, token, excluded, point, previousDuration, visible).GetAsyncEnumerator();
+        }, preferred, token, excluded, point, previousDuration, visible, verified).GetAsyncEnumerator();
     }
 
     public async Task<StreamChoice?> NextAsync()

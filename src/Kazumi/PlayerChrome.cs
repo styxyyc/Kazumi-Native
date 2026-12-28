@@ -93,8 +93,9 @@ public partial class PlayerWindow
 
     private void PositionMenu()
     {
+        MenuPanel.Width = openMenu == SourceButton ? Math.Max(220, Math.Min(352, Overlay.ActualWidth - 40)) : 252;
         bool left = openMenu == SpeedButton || openMenu == TracksButton;
-        bool above = openMenu == MoreButton;
+        bool above = openMenu == MoreButton || openMenu == SourceButton;
         double inset = Math.Max(18, (Overlay.ActualWidth - BottomBar.ActualWidth) / 2);
         MenuPanel.HorizontalAlignment = left ? HorizontalAlignment.Left : HorizontalAlignment.Right;
         MenuPanel.VerticalAlignment = above ? VerticalAlignment.Top : VerticalAlignment.Bottom;
@@ -104,7 +105,7 @@ public partial class PlayerWindow
 
     private void NavigateOptions(bool forward)
     {
-        var buttons = Options.Children.OfType<Button>().Where(b => b.IsEnabled).ToArray();
+        var buttons = Options.Children.OfType<Button>().Where(b => b.IsEnabled && b.IsVisible).ToArray();
         if (buttons.Length == 0) return;
         int index = Array.FindIndex(buttons, b => b.IsKeyboardFocused);
         int next = index < 0 ? (forward ? 0 : buttons.Length - 1) :

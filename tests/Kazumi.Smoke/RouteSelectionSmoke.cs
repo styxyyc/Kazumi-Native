@@ -38,14 +38,14 @@ internal static class RouteSelectionSmoke
             else yield return [Line("slow"), Line("fast")];
         }
 
-        internal override async Task<string?> Address(PlaySource source,CancellationToken ct)
+        internal override async Task<ResolvedMedia?> Address(PlaySource source,CancellationToken ct)
         {
             Started++;
             try
             {
                 if (Block || source.Rule?.Line != "fast") await Task.Delay(Timeout.Infinite,ct);
                 await Task.Delay(50,ct);
-                return sample;
+                return new(sample);
             }
             finally { Finished++; }
         }
@@ -59,7 +59,7 @@ internal static class RouteSelectionSmoke
         foreach (var separate in new[]{false,true})
         {
             var routes = new Routes(config,entry,root,sample){ MultipleBatches=separate };
-            var run = new CandidateRun(routes,item,1,_=>{});
+            var run = new CandidateRun(routes,item,_=>{});
             var timer = Stopwatch.StartNew();
             try
             {
@@ -72,7 +72,7 @@ internal static class RouteSelectionSmoke
             await Until(()=>routes.Started == routes.Finished,"abandoned page");
         }
         var none = new Routes(config,entry,root,sample){ Block=true };
-        var pending = new CandidateRun(none,item,1,_=>{}, timeoutMs:280);
+        var pending = new CandidateRun(none,item,_=>{}, timeoutMs:280);
         try { await pending.NextAsync(); throw new Exception("Candidate deadline ignored"); }
         catch(TimeoutException) { }
         await Until(()=>none.Started > 0 && none.Finished == none.Started,"cancelled candidate work");
@@ -92,6 +92,7 @@ internal static class RouteSelectionSmoke
         }
         finally {player.Close();}
 
+        await SwitchRoutesSmoke.Run(owner, root, sample);
         using var http = new HttpClient(new HeaderSource());
         foreach(var bad in new[]{"html","redirect","redirect-local","loop"})
         {
@@ -129,7 +130,7 @@ internal static class RouteSelectionSmoke
             };
             var response=new HttpResponseMessage(next!=null?HttpStatusCode.Found:HttpStatusCode.OK);
             if(next!=null) response.Headers.Location=new Uri(next,UriKind.RelativeOrAbsolute);
-            response.Content=new ByteArrayContent([]);
+            response.Content=new StringContent(uri.AbsolutePath=="/media" ? "#EXTM3U\n#EXT-X-VERSION:3" : "");
             response.Content.Headers.ContentType=new(uri.AbsolutePath=="/media"?"application/vnd.apple.mpegurl":"text/html");
             return Task.FromResult(response);
         }

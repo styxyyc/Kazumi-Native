@@ -28,13 +28,19 @@ public partial class MainWindow
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Save(); }
     }
 
-    private void Play(Entry entry, Episode? request = null, IEnumerable<Episode>? confirmed = null, bool fromStart = false)
+    private SourcePlayback PlaybackFor(Entry entry) => new(library, entry, dataRoot)
+    {
+        Directory = detailOwner == entry && detailSubject == entry.Show.Id
+            ? CatalogEpisode.DirectoryFor(entry, detailCatalog) : []
+    };
+
+    private void Play(Entry entry, Episode? request = null, IEnumerable<Episode>? confirmed = null, bool fromStart = false, StreamChoice? verified = null)
     {
         var episode = request ?? entry.Suggested ?? new Episode(1, "第 1 集", "");
         fromStart |= playFromStart == (entry, episode.Number);
         playFromStart = null;
-        var sources = new SourcePlayback(library, entry, dataRoot);
-        if (!episode.HasSource && (!sources.Automatic || !SourceDiscovery.Enabled(library).Any()))
+        var sources = PlaybackFor(entry);
+        if (verified == null && !episode.HasSource && (!sources.Automatic || !SourceDiscovery.Enabled(library).Any()))
         {
             Sources(entry, episode.Number);
             if (fromStart) playFromStart = (entry, episode.Number);
@@ -44,11 +50,27 @@ public partial class MainWindow
         Dismiss();
         if (activePlayer is { } previousPlayer)
         {
-            if (previousPlayer.IsPlayingEntry(entry, episode.Number) && confirmed == null && !fromStart) { RevealPlayer(); return; }
+            if (previousPlayer.IsPlayingEntry(entry, episode.Number) && confirmed == null && !fromStart)
+            {
+                if (verified != null) previousPlayer.PlayVerified(verified);
+                RevealPlayer();
+                return;
+            }
             previousPlayer.Close();
             if (activePlayer != null) return;
         }
-        var player = new PlayerWindow(entry, episode, library, Save) { Sources = sources, Checkpoint = SavePlayingPosition, CanLeave = CanLeavePlayer, DataRoot = dataRoot, FromStart = fromStart };
+        var player = new PlayerWindow(entry, episode, library, Save)
+        {
+            Sources = sources, Checkpoint = SavePlayingPosition, CanLeave = CanLeavePlayer, DataRoot = dataRoot,
+            FromStart = fromStart, InitialRoute = verified,
+            MoreSources = current =>
+            {
+                if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+                Activate();
+                SourceTools(entry, current.Number, null, sources.Suggestions);
+                if (activePlayer?.FromStart == true) playFromStart = (entry, current.Number);
+            }
+        };
         activePlayer = player;
         player.Closed += (_,_) =>
         {
@@ -143,44 +165,121 @@ public partial class MainWindow
         return field;
     }
 
-    private void Sources(Entry? entry, int? targetNumber = null, IReadOnlyList<RuleHit>? suggestions = null)
+    internal void Sources(Entry? entry, int? targetNumber = null, IReadOnlyList<RuleHit>? suggestions = null)
     {
-        int n = targetNumber ?? entry?.Suggested?.Number ?? 1;
-        ShowSheet(entry == null ? "添加媒体" : $"选择来源 · {DetailEpisodeLabel(entry, n)}");
-        if (entry != null)
+        if (entry == null)
         {
-            Dialog.Children.Add(Para(entry.Show.Title).Gap(b:12));
-            if (entry.Find(n) is { HasSource:true } ep)
-                Dialog.Children.Add(Choice("repeat", $"本集的 {ep.Sources.Count} 个来源", "切换、重新定位或移除单个来源", () => ManageEpisode(entry, ep)));
-            if (entry.Items.Any(x => x.Sources.Any(s => s.Online)))
-                Dialog.Children.Add(Choice("download", "选集下载", "从已保存的授权直链中选择", () => DownloadEpisodes(entry, n)));
-            var enabled = SourceDiscovery.Enabled(library).ToList();
-            if (enabled.Count != 0)
-            {
-                Dialog.Children.Add(Choice("search", "跨站搜索", $"按顺序检索 {enabled.Count} 个已启用的来源", () => ManualSearch(entry, n, enabled, suggestions)));
-                if (!entry.Private)
-                    Dialog.Children.Add(Choice("play", "尝试自动匹配", "仅使用能唯一确认片名和集号的线路", () =>
-                    {
-                        if (!library.AutoMatch) { Notify("请先在设置中打开自动匹配。"); return; }
-                        Play(entry, new Episode(n, $"第 {n} 集", ""));
-                    }));
-            }
-            void BackToSources() => Sources(entry, n, suggestions);
-            if (!entry.Private)
-            {
-                Action? start = library.AutoMatch && entry.Find(n)?.HasSource != true
-                    ? () => Play(entry, entry.Find(n) ?? new Episode(n, $"第 {n} 集", "")) : null;
-                Dialog.Children.Add(Choice("link", "直连规则", "无需访问 GitHub，可直接安装并启用", () => QuickRules(BackToSources, start)));
-            }
-            Dialog.Children.Add(Choice("folder", "规则仓库", "在线安装或更新", () => OpenRuleCatalog(BackToSources)));
-            Dialog.Children.Add(Choice("setup", "视频源规则", "管理、导入或调整顺序", () => ManageRules(BackToSources)));
+            ShowSheet("添加媒体");
+            Dialog.Children.Add(Choice("file","选择视频","选择单个文件或多集视频",() => PickFiles(null)));
+            Dialog.Children.Add(Choice("folder","导入文件夹","读取这一层的剧集和同名字幕",() => PickFolder(null)));
+            Dialog.Children.Add(Choice("link","播放链接","使用你有权访问的 HTTPS 视频地址",() => Link(null)));
+            Dialog.Children.Add(Choice("play","播放测试片","暮色湖畔  ·  40 秒  ·  静音",() => Play(demo)));
+            return;
         }
-        Dialog.Children.Add(Choice("file","选择视频","选择单个文件或多集视频",() => PickFiles(entry,targetNumber)));
-        Dialog.Children.Add(Choice("folder","导入文件夹","读取这一层的剧集和同名字幕",() => PickFolder(entry)));
-        Dialog.Children.Add(Choice("link","播放链接","使用你有权访问的 HTTPS 视频地址",() => Link(entry,n)));
-        if (entry == null) Dialog.Children.Add(Choice("play","播放测试片","暮色湖畔  ·  40 秒  ·  静音",() => Play(demo)));
-        if (entry != null && targetNumber == null && entry.Items.Count > 1)
-            Dialog.Children.Add(Choice("repeat", "管理其他集", "逐集调整来源和首选项", () => PickEpisodeSource(entry)));
+        int number = targetNumber ?? entry.Suggested?.Number ?? 1;
+        if (activePlayer?.IsPlayingEntry(entry, number) == true)
+        {
+            Dismiss();
+            RevealPlayer();
+            activePlayer?.OpenSources();
+            return;
+        }
+        if (!entry.Private && library.AutoMatch && SourceDiscovery.Enabled(library).Any() ||
+            entry.Find(number)?.HasSource == true)
+            SourceList(entry, number, targetNumber, suggestions);
+        else SourceTools(entry, number, targetNumber, suggestions);
+    }
+
+    private async void SourceList(Entry entry, int number, int? targetNumber, IReadOnlyList<RuleHit>? suggestions)
+    {
+        var ct = ShowSheet($"切换来源 · {DetailEpisodeLabel(entry, number)}");
+        var target = entry.Find(number) ?? new Episode(number, $"第 {number} 集", "");
+        var sources = PlaybackFor(entry);
+        var summary = Text("正在检测可用来源…", 13, Muted);
+        var heading = new DockPanel();
+        var refresh = Tool("repeat", "重新检测", () => SourceList(entry, number, targetNumber, suggestions), 30, 15);
+        DockPanel.SetDock(refresh, Dock.Right);
+        heading.Children.Add(refresh);
+        DockPanel.SetDock(summary, Dock.Right);
+        heading.Children.Add(summary.Gap(8,0,6));
+        heading.Children.Add(Text(entry.Show.Title, 14, Muted));
+        Dialog.Children.Add(heading.Gap(b:10));
+        var rows = new StackPanel();
+        Dialog.Children.Add(rows);
+        var tools = Pill("更多来源", null, () => SourceTools(entry, number, targetNumber, suggestions));
+        Dialog.Children.Add(tools.Gap(t:14));
+        int count = 0;
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(35));
+        try
+        {
+            long point = library.Resume && playFromStart != (entry, number) ? target.Resume : 0;
+            await foreach (var route in sources.Reachable(target, point, point > 0 ? target.Duration : 0,
+                null, true, _ => { }, limit.Token))
+            {
+                if (limit.IsCancellationRequested) return;
+                var selected = route.Choice.Source with { AutoMatched = false };
+                var body = new DockPanel();
+                var timing = Text(route.Timing, 13, Muted).Gap(14);
+                DockPanel.SetDock(timing, Dock.Right);
+                body.Children.Add(timing);
+                var size = Text(route.Quality, 13, Muted).Gap(10);
+                DockPanel.SetDock(size, Dock.Right);
+                body.Children.Add(size);
+                body.Children.Add(IconOf("play", 15, Amber).Gap(r:12));
+                body.Children.Add(Text(selected.Description, 14, bold:true));
+                var option = ButtonOf(body, $"播放 {selected.Description}  {route.Quality}  {route.Timing}",
+                    () => Play(entry, target, verified: route.Choice with { Source = selected }));
+                option.ToolTip = selected.Description;
+                option.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+                option.Padding = new Thickness(10, 12, 12, 12);
+                rows.Children.Add(option);
+                summary.Text = $"已找到 {++count} 个 · 检测中";
+            }
+        }
+        catch (Exception ex) when (SourceDiscovery.Recoverable(ex)) { }
+        finally
+        {
+            if (!ct.IsCancellationRequested)
+            {
+                summary.Text = $"{count} 个可用";
+                if (count == 0)
+                {
+                    rows.Children.Add(Para("暂时没有能出画的来源。可以手动搜索或添加本地视频。"));
+                    var clients = SourceDiscovery.Enabled(library).ToList();
+                    if (clients.Count > 0)
+                        rows.Children.Add(Pill("手动搜索", "search", () => ManualSearch(entry, number, clients, suggestions), true).Gap(t:14));
+                }
+            }
+        }
+    }
+
+    private void SourceTools(Entry entry, int n, int? targetNumber, IReadOnlyList<RuleHit>? suggestions)
+    {
+        ShowSheet($"更多来源 · {DetailEpisodeLabel(entry, n)}");
+        var enabled = SourceDiscovery.Enabled(library).ToList();
+        void Back() => SourceTools(entry, n, targetNumber, suggestions);
+        if (enabled.Count != 0)
+            Dialog.Children.Add(Choice("search", "手动搜索", "", () => ManualSearch(entry, n, enabled, suggestions)));
+        if (!entry.Private && enabled.Count == 0)
+        {
+            Action? play = library.AutoMatch && entry.Find(n)?.HasSource != true
+                ? () => Play(entry, entry.Find(n) ?? new Episode(n, $"第 {n} 集", "")) : null;
+            Dialog.Children.Add(Choice("link", "直连规则", "安装后即可自动选源", () => QuickRules(Back, play)));
+            Dialog.Children.Add(Choice("folder", "规则仓库", "浏览在线规则", () => OpenRuleCatalog(Back)));
+        }
+        Dialog.Children.Add(Choice("file", "选择视频", "", () => PickFiles(entry, targetNumber)));
+        Dialog.Children.Add(Choice("folder", "导入文件夹", "", () => PickFolder(entry)));
+        Dialog.Children.Add(Choice("link", "播放链接", "", () => Link(entry, n)));
+        if (entry.Find(n) is { HasSource: true } ep)
+            Dialog.Children.Add(Choice("repeat", "管理本集来源", "调整首选、重新定位或移除", () => ManageEpisode(entry, ep)));
+        if (targetNumber == null && entry.Items.Count > 1)
+            Dialog.Children.Add(Choice("repeat", "管理其他集", "", () => PickEpisodeSource(entry)));
+        if (entry.Items.Any(x => x.Sources.Any(s => s.Online)))
+            Dialog.Children.Add(Choice("download", "选集下载", "", () => DownloadEpisodes(entry, n)));
+        Dialog.Children.Add(Choice("setup", "视频源规则", "", () => ManageRules(Back)));
+        if (entry.Find(n)?.HasSource == true || enabled.Count > 0 && !entry.Private && library.AutoMatch)
+            Dialog.Children.Add(Pill("返回选源", "back", () => Sources(entry, n, suggestions)).Gap(t:8));
     }
 
     private void PickFiles(Entry? target, int? targetNumber = null)

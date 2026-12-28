@@ -13,7 +13,7 @@ public partial class PlayerWindow
     private int retiringSlots;
     private readonly List<PlaySource> blockedRoutes = [];
     internal bool IsRecovering => recoveryWork != null;
-    private bool CanRecover => ForegroundTrials && sources.AllowProbe(chosen?.Source) &&
+    private bool CanRecover => openMenu != SourceButton && ForegroundTrials && sources.AllowProbe(chosen?.Source) &&
         !stopped && ready && onlineSlot != null && !pausedIntent && !dragging && !TouchSeeking &&
         Now >= seekUntil && Now >= extendUntil && player?.IsSeekable == true && position >= 0 && duration - position > 2200;
 
@@ -71,7 +71,7 @@ public partial class PlayerWindow
         int attempt = 0;
         try
         {
-            await foreach (var backup in sources.Options(episode, speed, _ => { }, null, work.Token, excluded))
+            await foreach (var backup in sources.Options(episode, _ => { }, null, work.Token, excluded))
             {
                 if (!StillStalled(work, original, target) || attempt >= 3 || retiringSlots >= 3) break;
                 if (!sources.AllowProbe(backup.Source) || backup.Playable == original.Playable || excluded.Any(s => RecoveryGate.SameRoute(s, backup.Source))) continue;
@@ -112,8 +112,8 @@ public partial class PlayerWindow
             var options = PlaybackEngineOptions();
             owner = await Task.Run(() => new LibVLC(options), work.Token);
             work.Token.ThrowIfCancellationRequested();
-            media = new Media(owner, new Uri(backup.Playable, UriKind.Absolute));
-            if (library.MaxStreamHeight > 0) media.AddOption($":adaptive-maxheight={library.MaxStreamHeight}");
+            media = backup.Media.Open(owner);
+            backup.Headers.Apply(media, library.MaxStreamHeight, library.PreferHighest);
             bool subtitles = AttachSavedSubtitle(media, episode);
             long start = RecoveryGate.StartAt(target);
             if (start > 0) media.AddOption(":start-time=" + (start / 1000d).ToString("F3", CultureInfo.InvariantCulture));

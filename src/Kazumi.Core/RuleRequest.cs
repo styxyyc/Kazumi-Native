@@ -5,6 +5,8 @@ using System.Text.RegularExpressions;
 
 namespace Kazumi.Core;
 
+public sealed class RuleVerificationException() : IOException("此来源需要网页验证，请完成验证或改用其他来源。");
+
 public sealed partial class RuleClient
 {
     private static readonly Regex Tokens = new(@"@([a-zA-Z_][a-zA-Z0-9_]*)", RegexOptions.NonBacktracking);
@@ -175,9 +177,10 @@ public sealed partial class RuleClient
             {
                 ["User-Agent"] = UserAgent.Length > 0 ? UserAgent : BuildInfo.UserAgent,
                 ["Cache-Control"] = "no-store",
+                ["Accept-Language"] = "zh-CN,zh;q=0.9,en;q=0.6",
                 ["Accept"] = api ? "application/json" : "text/html"
             };
-            if (Referer.Length > 0) headers["Referer"] = Referer;
+            headers["Referer"] = Referer.Length > 0 ? Referer : origin.GetLeftPart(UriPartial.Authority) + "/";
             foreach (var pair in Properties(Field(req, "headers")))
                 headers[pair.Name] = HeaderValue(Expand(Scalar(pair.Value), vars));
             foreach (var (name, val) in headers)
@@ -203,10 +206,20 @@ public sealed partial class RuleClient
             using var response = ReferenceEquals(http, SharedClient)
                 ? await CatalogNetwork.SendAsync(http, request, PublicRequest.Rule, ct).ConfigureAwait(false)
                 : await http.SendAsync(request, ct).ConfigureAwait(false);
-            response.EnsureSuccessStatusCode();
+            if (response.Headers.TryGetValues("cf-mitigated", out var flags) &&
+                flags.Any(value => value.Equals("challenge", StringComparison.OrdinalIgnoreCase)))
+                throw new RuleVerificationException();
             var bytes = await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
             if (bytes.Length > MaxResponse) throw new InvalidDataException("响应超过 2 MiB。");
-            return Encoding.UTF8.GetString(bytes).TrimStart('\uFEFF');
+            var body = Encoding.UTF8.GetString(bytes).TrimStart('\uFEFF');
+            if (!response.IsSuccessStatusCode && finding && !apiSearch && body.Length > 0 &&
+                response.Content.Headers.ContentType?.MediaType == "text/html")
+            {
+                try { CheckVerification(body, new Sample(body, ct).Root); }
+                catch (InvalidDataException) { /* Keep the server's HTTP failure for malformed HTML. */ }
+            }
+            response.EnsureSuccessStatusCode();
+            return body;
         }
         catch (OperationCanceledException e) when (!ct.IsCancellationRequested)
         { throw new TimeoutException("规则请求超时，请稍后重试。", e); }

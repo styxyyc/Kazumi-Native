@@ -144,7 +144,7 @@ public partial class PlayerWindow
         }
     }
 
-    private Uri? RendererSource() => ready && !stopped && !closing && chosen != null && player?.CanPause == true &&
+    private Uri? RendererSource() => ready && !stopped && !closing && chosen is { Media.Playlist: null } && player?.CanPause == true &&
         entry.Show.Id != 0 && entry.Find(episode.Number) == episode && episode.Sources.Contains(chosen.Source)
         ? RendererClient.DirectMedia(library, chosen.Source, chosen.Playable) : null;
 

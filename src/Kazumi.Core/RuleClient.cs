@@ -205,7 +205,7 @@ public sealed partial class RuleClient
     private List<SourceLine> ParseEpisodes(string response, string key, CancellationToken ct) => Parse(response, ct, () =>
     {
         if (key.Length > 8192) throw new InvalidDataException("来源标识过长。");
-        var roads = apiChapter ? JsonRoads(response, key, ct) : HtmlRoads(response, ct);
+        var roads = apiChapter ? JsonRoads(response, key, ct) : HtmlRoads(response, key, ct);
         return roads.Where(r => r.Episodes.Count > 0).Take(MaxRoads).ToList();
     });
 
@@ -227,23 +227,42 @@ public sealed partial class RuleClient
 
     private static readonly HttpClient SharedClient = CreatePublicClient();
 
-    public static HttpClient CreatePublicClient() => new(new PublicTransport(new SocketsHttpHandler
+    public static HttpClient CreatePublicClient() => CreateClient(false);
+    public static HttpClient CreatePlaybackClient() => CreateClient(true);
+
+    // A user can explicitly open a challenge for a declared HTML search. Never
+    // synthesize a POST, run rule-supplied verification code or change origin.
+    public Uri? VerificationPage(string query)
+    {
+        var guard = Field(rule, "antiCrawlerConfig");
+        if (!CanExecute || apiSearch || !Flag(guard, "enabled") || Flag(rule, "usePost") ||
+            Text(guard, "captchaType") is not ("1" or "2") || Detection(guard).Length == 0) return null;
+        using var request = Request(true, query);
+        return request.RequestUri is { } uri && uri.IdnHost == Host ? uri : null;
+    }
+
+    // The cookie container lives only as long as the visible verification sheet.
+    // It cannot be shared with another origin, the video player or the normal client.
+    public HttpClient CreateVerificationClient() => CreateClient(false, Host);
+
+    private static HttpClient CreateClient(bool player, string? verificationHost = null) => new(new PublicTransport(new SocketsHttpHandler
     {
         AllowAutoRedirect = false,
-        UseCookies = false,
+        UseCookies = verificationHost != null,
         UseProxy = false,
         ConnectTimeout = TimeSpan.FromSeconds(6),
         PooledConnectionLifetime = TimeSpan.FromMinutes(5),
         AutomaticDecompression = DecompressionMethods.All,
-        ConnectCallback = ConnectPublicAsync
-    }))
+        ConnectCallback = (context, ct) => ConnectPublicAsync(context, player, ct)
+    }, player, verificationHost))
     { Timeout = TimeSpan.FromSeconds(15), MaxResponseContentBufferSize = MaxResponse };
 
-    private sealed class PublicTransport(HttpMessageHandler handler) : DelegatingHandler(handler)
+    private sealed class PublicTransport(HttpMessageHandler handler, bool player, string? verificationHost) : DelegatingHandler(handler)
     {
-        private static void Validate(HttpRequestMessage request)
+        private void Validate(HttpRequestMessage request)
         {
-            if (!PublicHttps(request.RequestUri?.AbsoluteUri ?? "", out var uri) ||
+            if (!ValidTarget(request.RequestUri?.AbsoluteUri ?? "", player, out var uri) ||
+                verificationHost != null && uri.IdnHost != verificationHost ||
                 uri.IdnHost.TrimEnd('.').EndsWith(".invalid", StringComparison.OrdinalIgnoreCase))
                 throw new HttpRequestException("仅允许公网 HTTPS 请求。");
         }
@@ -262,10 +281,10 @@ public sealed partial class RuleClient
     }
 
     // Resolve once and connect to the checked address, never to a second DNS lookup.
-    private static async ValueTask<Stream> ConnectPublicAsync(SocketsHttpConnectionContext context, CancellationToken ct)
+    private static async ValueTask<Stream> ConnectPublicAsync(SocketsHttpConnectionContext context, bool player, CancellationToken ct)
     {
         var endpoint = context.DnsEndPoint;
-        if (endpoint.Port != 443 || endpoint.Host.TrimEnd('.').EndsWith(".invalid", StringComparison.OrdinalIgnoreCase))
+        if (endpoint.Port != 443 && !(player && endpoint.Port == 8443) || endpoint.Host.TrimEnd('.').EndsWith(".invalid", StringComparison.OrdinalIgnoreCase))
             throw new HttpRequestException("规则只允许公网 HTTPS 地址。");
         var addresses = await Dns.GetHostAddressesAsync(endpoint.Host, ct).ConfigureAwait(false);
         if (addresses.Length == 0 || addresses.Any(address => !PublicAddress(address)))
@@ -284,11 +303,19 @@ public sealed partial class RuleClient
     }
 
     /// <summary>Checks an address before DNS. CreatePublicClient also checks every resolved IP at connect time.</summary>
-    public static bool PublicHttps(string value, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Uri? uri)
+    public static bool PublicHttps(string value, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Uri? uri) =>
+        ValidTarget(value, false, out uri);
+
+    // Some embedded media players have a separate TLS listener. This exception does
+    // not apply to rule imports, public catalogues, library links or downloads.
+    public static bool PlaybackHttps(string value, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Uri? uri) =>
+        ValidTarget(value, true, out uri);
+
+    private static bool ValidTarget(string value, bool player, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Uri? uri)
     {
         uri = null;
         if (string.IsNullOrWhiteSpace(value) || value.Length > 16384 || !Uri.TryCreate(value, UriKind.Absolute, out uri) ||
-            uri.Scheme != Uri.UriSchemeHttps || !uri.IsDefaultPort || uri.UserInfo.Length != 0 ||
+            uri.Scheme != Uri.UriSchemeHttps || !uri.IsDefaultPort && !(player && uri.Port == 8443) || uri.UserInfo.Length != 0 ||
             uri.Fragment.Length != 0 || uri.IsLoopback || value.Contains('\\') || value.Any(char.IsControl))
             return false;
         string host;

@@ -41,14 +41,14 @@ internal static class DirectSmoke
     {
         foreach (var rule in StarterRule.All)
         {
-            var config = new Library();
+            var config = new Library { FastStart = false };
             config.ApplyNetwork();
             rule.AddTo(config.Rules);
             var entry = new Entry(new Show(328313, "世界顶尖的暗杀者转生为异世界贵族"));
             var sources = new SourcePlayback(config,entry,root);
             var ep = new Episode(1,"第 1 集","");
             var clock = Stopwatch.StartNew();
-            var run = new CandidateRun(sources,ep,1,_=>{});
+            var run = new CandidateRun(sources,ep,_=>{});
             try
             {
                 var result = await run.NextAsync();

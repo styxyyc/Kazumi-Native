@@ -43,6 +43,7 @@ public partial class MainWindow
     {
         InvalidDataException => ex.Message,
         HttpRequestException or TimeoutException or OperationCanceledException => "请求失败或超时，请检查域名与网络。",
+        RuleVerificationException => ex.Message,
         IOException or UnauthorizedAccessException => "无法读写文件，请检查路径和权限。",
         COMException => "系统剪贴板暂不可用，请稍后重试。",
         _ => "无法处理规则或样本，请检查内容。"

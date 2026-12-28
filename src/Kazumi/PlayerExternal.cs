@@ -14,7 +14,7 @@ public partial class PlayerWindow
 
     private bool CanHandoff => !closing && !ExternalActive && !AwayFromPlayer && !transportLocked && !SyncplayActive &&
         ready && !stopped && !dragging && player is { CanPause: true, IsSeekable: true } && duration > 0 &&
-        chosen != null && ExternalPlayback.CanPassVideo(chosen.Source, chosen.Playable);
+        chosen is { Media.Playlist: null } && ExternalPlayback.CanPassVideo(chosen.Source, chosen.Playable);
 
     private void AddExternalOption() => Option("交给 mpv 播放…", false, () =>
     {

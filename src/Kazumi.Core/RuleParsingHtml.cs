@@ -119,9 +119,10 @@ public sealed partial class RuleClient
         return WebUtility.HtmlDecode(value ?? "").Trim();
     }
 
-    private IEnumerable<MatchResult> HtmlSearch(string body, CancellationToken ct)
+    private void CheckVerification(string body, XPathNavigator root)
     {
-        var root = new Sample(body, ct).Root;
+        if (Regex.IsMatch(body, @"<title[^>]*>\s*(?:搜索验证|安全验证|人机验证|驗證碼|人機驗證)", RegexOptions.IgnoreCase | RegexOptions.NonBacktracking))
+            throw new RuleVerificationException();
         var guard = Field(rule, "antiCrawlerConfig");
         if (Flag(guard, "enabled") && Detection(guard) is { Length: > 0 } detect)
         {
@@ -131,19 +132,48 @@ public sealed partial class RuleClient
                 "3" => false, // No third-party regex or challenge scripts.
                 _ => Select(root, selectors["captcha"], 1).Any()
             };
-            if (blocked) throw new InvalidDataException("此来源需要网页验证，请改用其他来源。");
+            if (blocked) throw new RuleVerificationException();
         }
+    }
+
+    private IEnumerable<MatchResult> HtmlSearch(string body, CancellationToken ct)
+    {
+        var root = new Sample(body, ct).Root;
+        CheckVerification(body, root);
+        bool found = false;
         foreach (var row in Select(root, selectors["searchList"], MaxResults))
         {
             ct.ThrowIfCancellationRequested();
             var title = ReadNode(Select(row, selectors["searchName"], 1).FirstOrDefault());
             var href = ReadNode(Select(row, selectors["searchResult"], 1).FirstOrDefault(), true);
             if (title.Length == 0 || href.Length == 0 || (!apiChapter && Resolve(href) == null)) continue;
+            found = true;
             yield return new(Short(title), href);
+        }
+        if (found || !LegacyVod) yield break;
+        // Some older positional selectors lose a wrapper when a site's layout changes.
+        // Accept only same-site detail links with an explicit poster title, never arbitrary links.
+        foreach (var link in Select(root, XPathExpression.Compile("//a[@href][img[@alt]]"), MaxResults))
+        {
+            ct.ThrowIfCancellationRequested();
+            string href = ReadNode(link, true);
+            if (VodId(href) == null) continue;
+            var title = ReadNode(Select(link, XPathExpression.Compile("./img/@alt"), 1).FirstOrDefault());
+            if (title.Length > 0) yield return new(Short(title), href);
         }
     }
 
-    private IEnumerable<SourceLine> HtmlRoads(string body, CancellationToken ct)
+    private bool LegacyVod => !apiChapter && Text(rule, "searchURL").Contains("/vodsearch/") &&
+        Text(rule, "searchList").Contains("/div[") && Text(rule, "chapterRoads").Contains("/div[");
+
+    private string? VodId(string key)
+    {
+        if (Resolve(key) is not { } uri || uri.IdnHost != Host || uri.Query.Length != 0) return null;
+        var id = Regex.Match(uri.AbsolutePath, @"^/voddetail/([0-9]{1,12})\.html$", RegexOptions.NonBacktracking);
+        return id.Success ? id.Groups[1].Value : null;
+    }
+
+    private IEnumerable<SourceLine> HtmlRoads(string body, string key, CancellationToken ct)
     {
         var root = new Sample(body, ct).Root;
         int budget = 4 * 1024 * 1024, position = 0;
@@ -162,5 +192,25 @@ public sealed partial class RuleClient
             }
             if (episodes.Count > 0) yield return new($"线路 {++position}", episodes);
         }
+        if (position > 0 || !LegacyVod || VodId(key) is not { } id) yield break;
+        var pattern = new Regex(@"^/vodplay/" + id + @"-([0-9]{1,4})-([0-9]{1,6})\.html$", RegexOptions.NonBacktracking);
+        Dictionary<string,List<SourceEpisode>> roads = [];
+        HashSet<string> seen = new(StringComparer.Ordinal);
+        foreach (var node in Select(root, XPathExpression.Compile("//a[contains(@href, '/vodplay/')]"), MaxEpisodes))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (Resolve(ReadNode(node, true)) is not { } url || url.IdnHost != Host || url.Query.Length != 0 ||
+                !seen.Add(url.AbsoluteUri)) continue;
+            var match = pattern.Match(url.AbsolutePath);
+            if (!match.Success) continue;
+            string name = match.Groups[1].Value;
+            if (!roads.TryGetValue(name, out var list))
+            {
+                if (roads.Count >= MaxRoads) continue;
+                roads.Add(name, list = []);
+            }
+            list.Add(Episode(ReadNode(node), url.AbsoluteUri, list.Count));
+        }
+        foreach (var road in roads) yield return new("线路 " + road.Key, road.Value);
     }
 }

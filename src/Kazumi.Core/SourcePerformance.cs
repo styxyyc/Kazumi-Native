@@ -2,6 +2,15 @@ namespace Kazumi.Core;
 
 public sealed record SourcePerformance(double FirstFrameSeconds, double DownloadBps, double VideoBps)
 {
+    public long MediaDuration { get; init; }
+
+    // A small placeholder clip can start much faster than the episode. Only rule out
+    // large mismatches with a known programme length, never guess from file size.
+    public bool IsPlaceholder(long expectedMs) => expectedMs >= 120000 && MediaDuration > 0 &&
+        MediaDuration < expectedMs / 4;
+
+    public int VideoWidth { get; init; }
+    public int VideoHeight { get; init; }
     public long MeasuredPosition { get; init; }
     public bool HasSample => DownloadBps > 0 && double.IsFinite(DownloadBps);
     public bool Shortfall(double speed) => HasSample && VideoBps > 0 && VideoBps * speed > DownloadBps;

@@ -205,6 +205,7 @@ public sealed partial class Library
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Rule { get; set; }
     public RuleBook Rules { get; set; } = new();
     public bool AutoMatch { get; set; } = true;
+    public bool FastStart { get; set; } = true;
     public bool ProbeSources { get; set; }
     public string? LastGoodRule { get; set; }
     [JsonIgnore] public IEnumerable<Entry> History =>

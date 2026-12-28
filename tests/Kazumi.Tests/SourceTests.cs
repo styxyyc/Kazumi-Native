@@ -99,6 +99,10 @@ internal static class SourceTests
         await foreach (var matches in SourceDiscovery.MatchAsync(new(9,"暮色湖畔"),2,[client,client]))
             options.AddRange(matches);
         Assert(options.Count == 2 && handler.Calls == 2 && options.All(o => o.Episodes().Count == 2), "auto match and dedupe");
+        options.Clear();
+        await foreach (var matches in SourceDiscovery.MatchAsync(new(9, "Other", "暮色湖畔"), 2, [client]))
+            options.AddRange(matches);
+        Assert(options.Count == 2 && handler.Calls == 5, "empty translation should retry the exact original title once");
         var named = new Library { LastGoodRule = "B" };
         foreach (string name in new[] { "A", "B", "C" })
             named.Rules.Items.Add(new InstalledRule { Name = name, Enabled = name != "C", Json = raw.Replace("本地练习",name) });
@@ -113,8 +117,10 @@ internal static class SourceTests
         {
             ct.ThrowIfCancellationRequested();
             Calls++;
+            string response = req.RequestUri!.AbsolutePath != "/search" ? RuleBookSamples.Episodes :
+                req.RequestUri.Query == "?q=Other" ? "<body>无结果</body>" : RuleBookSamples.Search;
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-                { Content = new StringContent(Calls == 1 ? RuleBookSamples.Search : RuleBookSamples.Episodes, Encoding.UTF8) });
+                { Content = new StringContent(response, Encoding.UTF8) });
         }
     }
 }

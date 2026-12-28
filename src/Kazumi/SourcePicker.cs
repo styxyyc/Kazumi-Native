@@ -30,7 +30,7 @@ public partial class MainWindow
 
     private void ManageEpisode(Entry entry, Episode ep)
     {
-        ShowSheet($"第 {ep.Number} 集 · 可用来源");
+        ShowSheet($"第 {ep.Number} 集 · 已保存来源");
         Dialog.Children.Add(Para("点击来源立即切换。首选来源失败时会尝试下一项，切换不清除进度。").Gap(b:12));
         foreach (var source in ep.Sources)
         {
@@ -70,133 +70,216 @@ public partial class MainWindow
             row.Children.Add(choice);
             Dialog.Children.Add(row);
         }
+        if (!entry.Private && entry.Show.Id > 0 && library.AutoMatch &&
+            ep.Primary is { Online: true, Rule: { Manual: false, Number: > 0, Offset: 0 } } current)
+        {
+            var toggle = current.CanProbe ? "本集优先使用当前线路" : "本集恢复自动选源";
+            Dialog.Children.Add(Pill(toggle, null, () =>
+            {
+                if (ep.Primary == current)
+                {
+                    var updated = current with { AutoMatched = !current.CanProbe };
+                    ep.Add(updated, true);
+                    activePlayer?.UpdateRoutePolicy(ep, current, updated);
+                    Save();
+                }
+                ManageEpisode(entry, ep);
+            }).Gap(t:10));
+        }
         Dialog.Children.Add(Pill("返回选源", "back", () => Sources(entry, ep.Number)).Gap(t:10));
     }
 
-    private sealed class SearchRound(string keyword, List<RuleClient> providers)
+    private sealed class SearchRound(string keyword)
     {
         internal string Keyword { get; } = keyword;
-        internal List<RuleClient> Providers { get; } = providers;
         internal Dictionary<string, RuleSearchResult> Results { get; } = [];
         internal HashSet<string> Expanded { get; } = [];
+        internal HashSet<string> Full { get; } = [];
+        internal bool Previewed { get; set; }
     }
 
     private void ManualSearch(Entry entry, int number, List<RuleClient> providers,
         IReadOnlyList<RuleHit>? suggestions = null, SearchRound? round = null)
     {
-        var ct = ShowSheet($"跨站搜索 · 第 {number} 集");
+        var ct = ShowSheet($"手动搜索 · 第 {number} 集");
         var initial = round?.Keyword ?? (entry.Private ? "" : entry.Show.Title);
-        var field = Field("确认要发往已启用网站的片名", initial, round == null);
-        field.MaxLength = 160;
-        var action = Pill("搜索", "search", Start, true);
-        Dialog.Children.Add(Row(action, Pill("返回选源", "back", () => Sources(entry, number)).Gap(10)).Gap(b:14));
+        var search = new DockPanel();
+        var field = new TextBox { Text = initial, MaxLength = 160 };
+        var submit = Pill("搜索", null, Start, true);
+        DockPanel.SetDock(submit, Dock.Right);
+        search.Children.Add(submit.Gap(10));
+        System.Windows.Automation.AutomationProperties.SetName(field, "搜索片名");
+        search.Children.Add(field);
+        Dialog.Children.Add(search.Gap(b:10));
+        var status = Text($"只发送给已启用的 {providers.Count} 个来源",13,Muted);
+        Dialog.Children.Add(status.Gap(b:8));
         var content = new StackPanel();
         Dialog.Children.Add(content);
-        bool querying = false;
-        field.KeyDown += (_, e) => { if (e.Key == Key.Enter) Start(); };
-        field.TextChanged += (_, _) => Draw();
-        Draw();
+        Dialog.Children.Add(Pill("返回", "back", () => SourceTools(entry, number, number, suggestions)).Gap(t:14));
+        field.KeyDown += (_, e) => { if (e.Key == Key.Enter) { Start(); e.Handled = true; } };
+        if (round == null) field.Loaded += (_,_) => { field.Focus(); field.SelectAll(); };
 
         void Start()
         {
             var term = field.Text.Trim();
             if (term.Length == 0) { Notify("请输入片名。"); return; }
-            // A fresh sheet cancels outstanding requests and owns this search's UI.
-            ManualSearch(entry, number, providers, null, new SearchRound(term, providers));
+            ManualSearch(entry, number, providers, null, new SearchRound(term));
         }
 
-        void Draw()
+        void Result(Panel panel, RuleHit hit, bool showSource = false)
         {
-            content.Children.Clear();
-            if (field.Text.Trim() != initial) return;
-            if (round == null)
+            var row = new DockPanel();
+            row.Children.Add(IconOf("play", 13, Amber).Gap(r:10));
+            var title = hit.Match.Title + (showSource ? "  ·  " + hit.Client.Name : "");
+            row.Children.Add(Text(title, 14));
+            var pick = ButtonOf(row, "播放 " + title, () => Lines(entry, number, hit,
+                () => ManualSearch(entry, number, providers, suggestions, round)));
+            pick.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            pick.Padding = new Thickness(13, 9, 8, 9);
+            pick.ToolTip = title;
+            panel.Children.Add(pick);
+        }
+
+        if (round == null)
+        {
+            foreach (var hit in suggestions?.Take(8) ?? [])
+                if (providers.Any(p => p.Name == hit.Client.Name && p.Host == hit.Client.Host)) Result(content, hit, true);
+            return;
+        }
+
+        var slots = new SemaphoreSlim(3);
+        var groups = new Dictionary<string,StackPanel>();
+        foreach (var client in providers)
+        {
+            var panel = new StackPanel();
+            groups.Add(client.Name, panel);
+            content.Children.Add(panel);
+            Draw(client);
+        }
+        foreach (var client in providers.Where(c => !round.Results.ContainsKey(c.Name))) Search(client);
+
+        void Draw(RuleClient client)
+        {
+            var panel = groups[client.Name];
+            panel.Children.Clear();
+            string key = client.Name;
+            var result = round.Results.GetValueOrDefault(key);
+            bool expanded = round.Expanded.Contains(key);
+            string info = result == null ? "搜索中…" : result.VerificationRequired ? "需要网页验证" :
+                result.Error is { } error ? error.Split('，', '。')[0] :
+                result.Hits.Count > 0 ? $"{result.Hits.Count} 个结果" : "无结果";
+            var group = new DockPanel();
+            var label = Text(info, 13, Muted);
+            DockPanel.SetDock(label, Dock.Right);
+            group.Children.Add(label.Gap(8));
+            group.Children.Add(IconOf(expanded ? "down" : "right", 12, Muted).Gap(r:10));
+            group.Children.Add(Text(key, 14, bold:true));
+            var toggle = ButtonOf(group, $"{key} · {info}", () =>
             {
-                if (suggestions?.Count > 0)
-                {
-                    content.Children.Add(Text("上次匹配的候选",14,Muted).Gap(b:10));
-                    foreach (var hit in suggestions.Take(8))
-                        content.Children.Add(Choice("screen", hit.Match.Title, hit.Client.Name,
-                            () => Lines(entry, number, hit, () => ManualSearch(entry, number, providers, suggestions))));
-                }
-                content.Children.Add(Para("每轮查询最多三个来源，可单独重试失败的站点。").Gap(t:8));
+                if (!round.Expanded.Add(key)) round.Expanded.Remove(key);
+                Draw(client);
+            });
+            toggle.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            toggle.Padding = new Thickness(6,10,8,10);
+            panel.Children.Add(toggle);
+            status.Text = round.Results.Count < providers.Count
+                ? $"已返回 {round.Results.Count} / {providers.Count} 个来源"
+                : $"共 {round.Results.Values.Sum(r => r.Hits.Count)} 个结果";
+            if (!expanded || result == null) return;
+            if (result.Hits.Count == 0)
+            {
+                panel.Children.Add(Para(result.Error ?? "试试原名或简称。",13).Gap(9,3,8,7));
+                if (result.VerificationRequired && client.VerificationPage(round.Keyword) is { } page)
+                    panel.Children.Add(Pill("打开站内验证", null, () =>
+                        VerifySearch(client, page, client.CreateVerificationClient(), hits =>
+                        {
+                            if (hits != null) round.Results[key] = new(client, hits);
+                            ManualSearch(entry, number, providers, suggestions, round);
+                        }), true).Gap(9,2,0,8));
+                panel.Children.Add(Pill("重试", "repeat", () => Search(client)).Gap(9,2,0,8));
                 return;
             }
-            var pending = round.Providers.Where(c => !round.Results.ContainsKey(c.Name)).ToList();
-            if (querying)
-                content.Children.Add(Para($"正在查询 · 已返回 {round.Results.Count} / {round.Providers.Count} 个来源").Gap(b:12));
-            else if (pending.Count > 0)
-                content.Children.Add(Pill($"继续搜索 · 剩余 {pending.Count} 个", "search", () => Search(pending.Take(3))).Gap(b:10));
-
-            foreach (var client in round.Providers)
-            {
-                if (!round.Results.TryGetValue(client.Name, out var result)) continue;
-                content.Children.Add(Text($"{client.Name}    ·    {result.Hits.Count} 条结果", 14, Muted, true).Gap(0,9,0,9));
-                if (result.Error != null)
-                {
-                    var retry = Choice("repeat","重试这个来源",result.Error,() => Search([client]));
-                    retry.IsEnabled = !querying;
-                    content.Children.Add(retry);
-                    continue;
-                }
-                var limit = round.Expanded.Contains(client.Name) ? 200 : 6;
-                foreach (var hit in result.Hits.Take(limit))
-                    content.Children.Add(Choice("screen", hit.Title, "", () => Lines(entry, number, new(client,hit),
-                        () => ManualSearch(entry,number,providers,null,round))));
-                if (result.Hits.Count > limit)
-                    content.Children.Add(Pill("显示其余结果",null,() => { round.Expanded.Add(client.Name); Draw(); }));
-            }
+            foreach (var match in result.Hits.Take(round.Full.Contains(key) ? 200 : 5))
+                Result(panel, new(client, match));
+            if (result.Hits.Count > 5 && !round.Full.Contains(key))
+                panel.Children.Add(Pill("展开更多", "down", () => { round.Full.Add(key); Draw(client); }).Gap(10,4,0,10));
         }
 
-        async void Search(IEnumerable<RuleClient> clients)
+        async void Search(RuleClient client)
         {
-            if (querying || round == null || ct.IsCancellationRequested) return;
-            querying = true;
-            Draw();
+            if (ct.IsCancellationRequested) return;
+            round.Results.Remove(client.Name);
+            Draw(client);
             try
             {
-                await Task.WhenAll(clients.Select(async client =>
+                await slots.WaitAsync(ct);
+                RuleSearchResult result;
+                try { result = await SourceDiscovery.SearchAsync(client, round.Keyword, ct); }
+                finally { slots.Release(); }
+                if (ct.IsCancellationRequested) return;
+                round.Results[client.Name] = result;
+                if (!round.Previewed && result.Hits.Count != 0)
                 {
-                    var result = await SourceDiscovery.SearchAsync(client, round.Keyword, ct);
-                    if (ct.IsCancellationRequested) return;
-                    round.Results[client.Name] = result;
-                    Draw();
-                }));
+                    round.Previewed = true;
+                    round.Expanded.Add(client.Name);
+                }
+                Draw(client);
             }
-            catch (Exception e) when (SourceDiscovery.Recoverable(e))
-            { if (!ct.IsCancellationRequested) Notify("搜索中断，请重试。"); }
-            finally
-            {
-                querying = false;
-                if (!ct.IsCancellationRequested) Draw();
-            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         }
-        if (round?.Results.Count == 0) Search(providers.Take(3));
     }
 
     private async void Lines(Entry entry, int number, RuleHit hit, Action back)
     {
-        var ct = ShowSheet("选择线路 · " + hit.Match.Title);
-        Dialog.Children.Add(Pill("返回搜索", "back", back).Gap(b:14));
+        var ct = ShowSheet($"第 {number} 集 · {hit.Client.Name}");
+        Dialog.Children.Add(Text(hit.Match.Title,15,bold:true).Gap(b:10));
         var loading = Para("正在读取分集…");
         Dialog.Children.Add(loading);
+        Dialog.Children.Add(Pill("返回搜索", "back", back).Gap(t:14));
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(35));
         try
         {
-            var lines = await hit.Client.EpisodesAsync(hit.Match.Key, ct);
+            var lines = await hit.Client.EpisodesAsync(hit.Match.Key, limit.Token);
             if (ct.IsCancellationRequested) return;
-            Dialog.Children.Remove(loading);
-            if (lines.Count == 0) Dialog.Children.Add(Para("来源未返回可以绑定的剧集。"));
-            foreach (var item in lines)
+            if (lines.Count == 0) { loading.Text = "本站没有返回分集。"; return; }
+
+            void Map()
             {
-                var lineup = new SourceLineup(item);
-                Dialog.Children.Add(Choice("link", item.Title, $"{item.Episodes.Count} 项 · " +
-                    (lineup.Find(number) != null ? $"有第 {number} 集" : "需要核对集号"),
-                    () => AssignLine(entry, number, hit, lineup, () => Lines(entry, number, hit, back))));
+                ShowSheet("手动对应集号");
+                foreach (var item in lines)
+                {
+                    var lineup = new SourceLineup(item);
+                    Dialog.Children.Add(Choice("link", item.Title, $"{item.Episodes.Count} 项",
+                        () => AssignLine(entry, number, hit, lineup, Map)));
+                }
+                Dialog.Children.Add(Pill("返回搜索", "back", back).Gap(t:10));
             }
+            Dialog.Children.Insert(2, Pill("手动对应集号", null, Map).Gap(t:14));
+            var candidates = new List<ResolvedLine>();
+            foreach (var group in lines.GroupBy(l => l.Title).Where(g => g.Count() == 1))
+            {
+                var line = new SourceLineup(group.Single());
+                if (line.Find(number) is { } anchor)
+                    candidates.Add(new(hit, line, line.Select(anchor, number, false)));
+            }
+            if (candidates.Count == 0) { loading.Text = "无法确认集号，请手动对应。"; return; }
+            var target = entry.Find(number) ?? new Episode(number, $"第 {number} 集", "");
+            var sources = PlaybackFor(entry);
+            long point = library.Resume && playFromStart != (entry, number) ? target.Resume : 0;
+            await foreach (var route in sources.Reachable(target, point, target.Duration, null, true,
+                message => { if (!ct.IsCancellationRequested) loading.Text = message; }, limit.Token, candidates))
+            {
+                if (ct.IsCancellationRequested) return;
+                Play(entry, target, verified: route.Choice);
+                return;
+            }
+            if (!ct.IsCancellationRequested) loading.Text = "本集暂时无法播放，请尝试其他来源。";
         }
         catch (Exception ex) when (SourceDiscovery.Recoverable(ex))
         {
             if (ct.IsCancellationRequested) return;
-            loading.Text = "无法读取分集，请稍后重试。";
+            loading.Text = "未能读取可用线路。";
             Dialog.Children.Add(Pill("重试", "repeat", () => Lines(entry, number, hit, back)).Gap(t:12));
         }
     }

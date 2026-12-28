@@ -7,13 +7,15 @@ public partial class PlayerWindow
 {
     // Only the local playback window owns this policy. Do not pause an external player or a TV.
     private bool PauseInBackground => WindowState == WindowState.Minimized && !library.BackgroundAudio && !AwayFromPlayer;
-    private bool ForegroundTrials => !closing && !mini && WindowState != WindowState.Minimized &&
-        !AwayFromPlayer && !SyncplayActive && sources.Automatic && library.ProbeSources;
+    private bool ForegroundSelection => !closing && !mini && WindowState != WindowState.Minimized &&
+        !AwayFromPlayer && !SyncplayActive && sources.Automatic;
+    private bool ForegroundTrials => ForegroundSelection && library.ProbeSources;
     private bool backgroundMuted;
     private long pauseRequested;
 
     internal void StopTrials()
     {
+        if (openMenu == SourceButton) HideMenu();
         sources.StopComparison();
         CancelRecovery();
         stalls = new();

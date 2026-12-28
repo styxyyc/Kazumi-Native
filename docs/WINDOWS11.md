@@ -13,6 +13,10 @@
 
 主窗口按 Ctrl + Shift + P 打开快速命令。播放时支持[触屏操作](PLAYER.md#触屏播放)。迷你窗口在[显示器工作区](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-monitorinfo)内定位，允许显示器位于主屏左侧或上方。位置使用桌面像素，尺寸按[窗口 DPI](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getdpiforwindow)换算。配置改变后重新检查标题栏能否拖动。
 
+## 1.0.5 选源与画质
+
+播放器右上角的[切换来源](screenshots/windows-source-switch.png)保留当前画面，检测到可播放的备选后逐条加入。详情页提供[同样的简洁列表](screenshots/windows-source-list.png)。实际视频像素与窗口的物理像素比较后显示放大倍数。多屏缩放和 Windows 11 的独立实机验证仍待完成。
+
 ## 1.0.4 任务栏与应用图标
 
 任务栏和开始菜单显示透明播放键与 K 形折影。[浅色和深色对比](screenshots/windows-taskbar.png)按各自像素尺寸绘制。主窗口侧栏保留 32 个逻辑像素的布局，安装向导、播放器和主窗口共用同一套轮廓。应用不修改任务栏尺寸或系统图标缓存。

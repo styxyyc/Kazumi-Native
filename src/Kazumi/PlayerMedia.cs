@@ -24,7 +24,7 @@ public partial class PlayerWindow
 
     private void AddMediaOptions()
     {
-        if (entry.Show.Id != 0) Option("切换来源与线路…", false, ShowSources);
+        if (entry.Show.Id != 0) Option("切换来源…", false, ShowSources);
         if (sources.Trials.Count > 0) Option("查看试播结果…", false, ShowTrials);
         Option("弹幕…", false, DanmakuMenu);
         Option($"画面与画质    {VideoSize()}", false, ImageMenu);
@@ -48,7 +48,7 @@ public partial class PlayerWindow
         });
     }
 
-    private string VideoSize()
+    private string VideoSize(bool includeScale = false)
     {
         if (Enhanced is { } scale) return $"{scale.Plan.OutputWidth} × {scale.Plan.OutputHeight}";
         if (!ready || stopped || player == null) return "";
@@ -63,15 +63,23 @@ public partial class PlayerWindow
                 int selected = player.VideoTrack;
                 foreach (var track in tracks)
                     if (selected >= 0 && track.Id == selected)
-                        return $"{track.Data.Video.Width} × {track.Data.Video.Height}";
+                        return Size(track.Data.Video.Width, track.Data.Video.Height);
                 if (tracks.Any(t => t.Data.Video.Width != tracks[0].Data.Video.Width ||
                                     t.Data.Video.Height != tracks[0].Data.Video.Height))
-                    return library.MaxStreamHeight > 0 ? $"自适应 · 上限 {library.MaxStreamHeight}p" : "自适应 · 自动";
+                    return library.MaxStreamHeight > 0 ? $"自适应 · 上限 {library.MaxStreamHeight}p" : "自适应 · " + PlaybackImage.HeightLabel(library.StreamPreference);
             }
         }
         uint w = 0, h = 0;
         player.Size(0, ref w, ref h);
-        return w > 0 && h > 0 ? $"{w} × {h}" : "";
+        return w > 0 && h > 0 ? Size(w, h) : "";
+
+        string Size(uint width, uint height)
+        {
+            var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(Video);
+            var scale = PlaybackImage.Scale(Video.ActualWidth * dpi.DpiScaleX, Video.ActualHeight * dpi.DpiScaleY,
+                (int)width, (int)height, library.FillVideo);
+            return $"{width} × {height}" + (includeScale && scale > 1.05 ? $"  ·  放大 {scale:0.#}×" : "");
+        }
     }
 
     private void UpdateCrop()
@@ -85,7 +93,7 @@ public partial class PlayerWindow
             player.CropGeometry = PlaybackImage.Crop(library.FillVideo, Video.ActualWidth, Video.ActualHeight) ?? "";
     }
 
-    private void ImageMenu() => MediaMenu($"当前画面    {VideoSize()}", () =>
+    private void ImageMenu() => MediaMenu($"当前画面    {VideoSize(true)}", () =>
     {
         foreach (var fill in new[] { false, true })
             Option(fill ? "铺满窗口 · 裁剪边缘" : "适应窗口 · 保留全画面", library.FillVideo == fill, () =>
@@ -97,18 +105,24 @@ public partial class PlayerWindow
         if (chosen?.Source.Online == false && !Path.GetExtension(chosen.Playable).Equals(".m3u8", StringComparison.OrdinalIgnoreCase))
             AddEnhancementOptions();
         if (chosen?.Source.Online != true) return;
-        Heading("自适应流画质上限");
-        foreach (int height in PlaybackImage.Heights)
-            Option(PlaybackImage.HeightLabel(height), library.MaxStreamHeight == height, () =>
+        Heading("多档流画质");
+        foreach (int height in PlaybackImage.Preferences)
+            Option(PlaybackImage.HeightLabel(height) + (height > 0 ? "  上限" : ""), library.StreamPreference == height, () =>
             {
-                if (library.MaxStreamHeight == height) return;
+                if (library.StreamPreference == height) return;
                 if (SyncplayActive) { Notify("请先退出一起看，再切换清晰度"); return; }
-                library.MaxStreamHeight = height;
+                library.StreamPreference = height;
                 save();
                 if (ready && !stopped && chosen is { Source.Online: true } selected && player?.IsSeekable == true)
-                    PlayEpisode(episode, selected.Source);
+                {
+                    // A static <video> can list different files for each quality.
+                    // Re-select its source after changing the height cap. Adaptive
+                    // playlists can reuse their already verified master URL.
+                    PlayEpisode(episode, selected.Source, verified: selected.Media.MultipleFiles ? null : selected with { Pending = null });
+                }
                 else Notify("已保存，下次打开自适应流生效");
             });
+        Heading("单档视频请切换到分辨率更高的来源");
     });
 
     private void ShowTrials() => MediaMenu("本集试播结果", () =>
@@ -130,7 +144,7 @@ public partial class PlayerWindow
         }
         Options.Children.Add(new TextBlock
         {
-            Text = "按出画耗时和试播期间的估算带宽比较。实际播放速度会随网络变化。",
+            Text = "自动播放先选出画的线路。这里显示的是解码首帧耗时，试播带宽仅供参考。",
             Foreground = System.Windows.Media.Brushes.LightGray, TextWrapping = TextWrapping.Wrap, FontSize = 12,
             Margin = new Thickness(10,10,10,8)
         });
@@ -150,70 +164,6 @@ public partial class PlayerWindow
             return;
         }
         PlayEpisode(episode, selected);
-    }
-
-    private void ShowSources()
-    {
-        CancelRecovery();
-        if (openMenu == SourceButton) { HideMenu(); return; }
-        if (!ToggleMenu(SourceButton)) return;
-        Heading($"第 {episode.Number} 集 · 保留当前进度");
-        if (chosen?.Source is { Online: true, Rule: { Manual: false, Number: > 0 } } selectedRoute &&
-            ready && !stopped && sources.Automatic && library.ProbeSources)
-        {
-            Option(selectedRoute.CanProbe ? "保留当前线路，关闭本集试播" : "允许本集自动试播和换线", false, () =>
-            {
-                if (chosen == null || chosen.Source != selectedRoute) return;
-                StopTrials();
-                var updated = selectedRoute with { AutoMatched = !selectedRoute.CanProbe };
-                episode.Add(updated, true);
-                chosen = chosen with { Source = updated };
-                save();
-                Notify(updated.CanProbe ? "本集允许自动试播" : "本集保留指定线路");
-            });
-        }
-        foreach (var source in episode.Sources)
-        {
-            bool selected = ready && !stopped && chosen?.Source.SameAs(source) == true;
-            Option((selected ? "正在使用 · " : "") + source.Description, selected, () =>
-            {
-                if (!selected) ChooseSourceManually(source);
-            });
-        }
-        foreach (var source in episode.Sources.Where(x => x.Rule != null).DistinctBy(x => (x.Rule!.Name, x.Rule.Key)))
-            Option($"查找 {source.Rule!.Name} 的其他线路…", false, () => LoadLines(source));
-        Option("回到详情添加来源…", false, Manual);
-        Reveal();
-    }
-
-    private async void LoadLines(PlaySource source)
-    {
-        if (source.Rule is not { } rule) return;
-        var client = SourceDiscovery.Enabled(library).FirstOrDefault(x => x.Name == rule.Name && x.Host == rule.Host);
-        if (client == null) { Notify("对应规则已停用或变更"); return; }
-        var current = episode;
-        MediaMenu("正在核对线路…", () => Option("返回来源", false, ShowSources));
-        using var lookup = new CancellationTokenSource();
-        lineLookup = lookup;
-        try
-        {
-            var lines = await client.EpisodesAsync(rule.Key, lookup.Token);
-            if (closing || lineLookup != lookup || episode != current) return;
-            var variants = PlaybackImage.OtherLines(source, lines, current.Number)
-                .Where(s => !episode.Sources.Any(s.SameAs)).DistinctBy(s => s.Address).ToList();
-            MediaMenu(variants.Count == 0 ? "没有其他可确认集号的线路" : $"可用线路 · 第 {current.Number} 集", () =>
-            {
-                foreach (var variant in variants)
-                    Option(variant.Description, false, () => ChooseSourceManually(variant));
-                Option("返回来源", false, ShowSources);
-            });
-        }
-        catch (Exception e) when (SourceDiscovery.Recoverable(e))
-        {
-            if (!closing && lineLookup == lookup)
-                MediaMenu("未能获取线路", () => Option("返回来源", false, ShowSources));
-        }
-        finally { if (lineLookup == lookup) lineLookup = null; }
     }
 
     private void ResetWait()

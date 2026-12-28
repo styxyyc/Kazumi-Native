@@ -15,11 +15,11 @@ internal static class AudioSwitchSmoke
     private sealed class Routes(Library library, Entry entry, string root, Uri uri)
         : SourcePlayback(library, entry, root)
     {
-        internal override Task<string?> Address(PlaySource source, CancellationToken ct)
+        internal override Task<ResolvedMedia?> Address(PlaySource source, CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
             if (source.Address != Source || !uri.IsLoopback) throw new Exception("Unexpected audio fixture source");
-            return Task.FromResult<string?>(uri.AbsoluteUri);
+            return Task.FromResult<ResolvedMedia?>(new(uri.AbsoluteUri));
         }
     }
 
@@ -116,7 +116,7 @@ internal static class AudioSwitchSmoke
             var player = window.CurrentPlayer!;
             using var media = player.Media!;
             int start = media.Statistics.PlayedAudioBuffers;
-            var expected = library.MaxStreamHeight;
+            var expected = library.PreferHighest ? 720 : library.MaxStreamHeight;
             uint Height() => media.Tracks.Where(t => t.TrackType == TrackType.Video)
                 .Select(t => t.Data.Video.Height).DefaultIfEmpty().Max();
             if (expected != 0) await Until(() => Height() == expected, $"actual {expected}p stream");
@@ -147,13 +147,15 @@ internal static class AudioSwitchSmoke
             Choose("画面与画质");
             string caption = window.Options.Children.OfType<TextBlock>().First().Text;
             Console.WriteLine($"Audio menu: {caption}");
+            if (caption.Contains("640 × 360") && !legacyMute)
+                SwitchRoutesSmoke.CapturePanel(window.MenuPanel, "source-quality");
             if (library.MaxStreamHeight == 720 && caption.Contains("640 × 360"))
                 throw new Exception("Stale HLS first-segment resolution");
             Choose(PlaybackImage.HeightLabel(height));
             await Until(() => !ReferenceEquals(previous, window.CurrentPlayer) && window.PlayButton.IsEnabled &&
                 window.CurrentPlayer?.State == (paused ? VLCState.Paused : VLCState.Playing) &&
                 window.CurrentPlayer.Time >= time - 1200, $"switch {height}");
-            if (library.MaxStreamHeight != height) throw new Exception("Quality setting not committed");
+            if (library.StreamPreference != height) throw new Exception("Quality setting not committed");
         }
         try
         {
@@ -191,6 +193,8 @@ internal static class AudioSwitchSmoke
             Click(window.PlayButton);
             await Until(() => window.CurrentPlayer?.IsPlaying == true, "resume");
             await Check("auto after pause");
+            await Switch(PlaybackImage.Highest);
+            await Check("highest variant");
         }
         finally { window.Close(); }
     }

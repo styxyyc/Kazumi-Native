@@ -63,7 +63,7 @@ internal static class Program
             return 0;
         }
         bool directHome = args.Contains("--direct-home");
-        bool direct = directHome || args.Contains("--direct") || args.Contains("--rules-online");
+        bool direct = directHome || args.Contains("--web-pages") || args.Contains("--direct") || args.Contains("--rules-online");
         if (direct) System.Net.Http.HttpClient.DefaultProxy = new System.Net.WebProxy(); // This test process only
         bool live = args.Contains("--online");
         string output = Path.GetFullPath(".builds/screens");
@@ -78,7 +78,7 @@ internal static class Program
         app.InitializeComponent();
         var sample = Path.Combine(AppContext.BaseDirectory,"Assets","Dusk.mp4");
         bool empty = live || wheel || settings || direct ||
-            args.Any(arg => arg is "--audio" or "--icons" or "--resize" or "--selection" or "--quick-rules" or "--edges" or "--stress" or "--frame" or "--media" or "--transfers" or "--player" or "--probes");
+            args.Any(arg => arg is "--web" or "--audio" or "--icons" or "--resize" or "--selection" or "--quick-rules" or "--edges" or "--stress" or "--frame" or "--media" or "--transfers" or "--player" or "--probes");
         var w = new MainWindow(root, empty ? [] : [sample])
             { Width = 1180, Height = 780, ShowActivated = false, ShowInTaskbar = false };
         Window scope = w;
@@ -93,6 +93,15 @@ internal static class Program
             try
             {
                 if (app.Windows.Count != 1 || app.MainWindow != w) throw new Exception("Unexpected window outside isolated smoke");
+                if (args.Contains("--web") || args.Contains("--web-pages"))
+                {
+                    await WebMediaSmoke.RunAsync(root);
+                    await WebFixtures.VerifyVisibleSearch(w);
+                    if (args.Contains("--web")) await WebFixtures.MemoryPlaylist(root);
+                    if (args.Contains("--web-pages")) await WebMediaSmoke.Pages(root, args.Skip(1).ToArray());
+                    status = 0;
+                    return;
+                }
                 if (args.Contains("--audio"))
                 {
                     await AudioSwitchSmoke.Run(w, sample, args.Contains("--legacy-muted"));
@@ -395,7 +404,14 @@ internal static class Program
                     Click("播放");
                     Click("提高步长");
                     if (store.Load().SkipSeconds != 15) throw new Exception("Skip preference");
+                    Click("下一个画质选项");
+                    w.UpdateLayout();
+                    var high = Tree(w).OfType<TextBlock>().Single(t => t.IsVisible && t.Text == "优先最高画质");
+                    if (store.Load().StreamPreference != PlaybackImage.Highest || high.ActualWidth < 84)
+                        throw new Exception("Highest quality value truncated or not saved");
                     await Shot("playbackPrefs", 150);
+                    Click("上一个画质选项");
+                    if (store.Load().StreamPreference != 0) throw new Exception("Could not restore adaptive default");
                     Click("最小化播放器后继续播放");
                     if (store.Load().BackgroundAudio) throw new Exception("Background audio preference");
                     Click("最小化播放器后继续播放");

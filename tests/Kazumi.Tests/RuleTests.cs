@@ -76,6 +76,26 @@ public static class RuleTests
         Throws<OperationCanceledException>(() => client.SearchAsync("x", new CancellationToken(true)).GetAwaiter().GetResult());
         Check(transport.CallCount == 7);
         TestHtml();
+        var legacy = new RuleClient(RuleBookSamples.Template.Replace(".invalid", ".test")
+            .Replace("/search?", "/vodsearch/?").Replace("//article", "//div[2]/div").Replace("//ul", "//div[2]/ul"));
+        var rows = legacy.ParseSearch("""
+            <a href="/voddetail/42.html"><img alt="歌曲与风"></a>
+            <a href="https://other.example.test/voddetail/88.html"><img alt="错站"></a>
+            <a href="/elsewhere"><img alt="其他内容"></a>
+            """);
+        Check(rows is [{ Title: "歌曲与风", Key: "/voddetail/42.html" }]);
+        var roads = legacy.ParseEpisodes("""
+            <a href="/vodplay/42-1-1.html">第01集</a><a href="/vodplay/42-1-2.html">02</a>
+            <a href="/vodplay/42-1-2.html">重复</a><a href="/vodplay/421-1-3.html">错片</a>
+            <a href="https://other.example.test/vodplay/42-3-2.html">错站</a><a href="/vodplay/42-2-2.html">02</a>
+            """, rows[0].Key);
+        Check(roads is [{ Episodes.Count: 2 }, { Episodes.Count: 1 }]);
+        Throws<RuleVerificationException>(() => legacy.ParseSearch("<title>搜索验证</title>"));
+        transport.TimeOut = false;
+        transport.Status = HttpStatusCode.Forbidden;
+        Check(SourceDiscovery.SearchAsync(client, "x", default).Result is { VerificationRequired: false, Error: not null });
+        transport.Challenge = true;
+        Check(SourceDiscovery.SearchAsync(client, "x", default).Result is { VerificationRequired: true, Hits.Count: 0 });
         TestApiAndMixed();
         TestValidation();
     }
@@ -128,7 +148,7 @@ public static class RuleTests
         { Episodes: [{ Title: "第1集", Inferred: false }, { Url: "https://cdn.example.test/2", Inferred: true }] },
         { Episodes: [{ Title: "4", Url: "https://video.example.test/4" }] }
         ]);
-        Throws<InvalidDataException>(() => client.ParseSearch("<form id='gate'></form>"));
+        Throws<RuleVerificationException>(() => client.ParseSearch("<form id='gate'></form>"));
         var shorthand = new RuleClient(HtmlRule.Replace("//section", "//").Replace("//div[@class*='item']", "//div/a")
             .Replace("//a/@title", "@title").Replace("\"//a\"", "\"\""), http);
         Check(shorthand.ParseSearch(HtmlSearch).SequenceEqual(hits));
@@ -233,6 +253,11 @@ public static class RuleTests
         Check(RuleClient.PublicAddress(IPAddress.Parse("8.8.8.8")));
         Check(!RuleClient.PublicAddress(IPAddress.Parse("::ffff:192.168.1.2")));
         Check(!RuleClient.PublicAddress(IPAddress.Parse("2001:db8::1")));
+        Check(!RuleClient.PublicHttps("https://example.test:8443/player", out _));
+        Check(RuleClient.PlaybackHttps("https://example.test:8443/player", out _));
+        foreach (var url in new[] { "https://localhost:8443/", "https://10.1.1.1:8443/", "http://example.test:8443/",
+            "https://example.test:9999/", "https://[::1]:8443/", "https://user@example.test:8443/" })
+            Check(!RuleClient.PlaybackHttps(url, out _));
         Check(!RuleClient.PublicHttps("https://[fe80::1]/", out _));
         Check(!RuleClient.PublicHttps("https://site.local./", out _));
         Check(RuleClient.PublicHttps("https://example.test/path", out var address) && address.IdnHost == "example.test");
@@ -257,6 +282,7 @@ public static class RuleTests
     {
         public string Body { get; set; } = "";
         public bool TimeOut { get; set; }
+        public bool Challenge { get; set; }
         public HttpStatusCode Status { get; set; } = HttpStatusCode.OK;
         public string? LastUrl { get; private set; }
         public string? LastReferer { get; private set; }
@@ -276,7 +302,9 @@ public static class RuleTests
             LastReferer = request.Headers.Referrer?.AbsoluteUri;
             CallCount++;
             if (TimeOut) throw new TaskCanceledException();
-            return Task.FromResult(new HttpResponseMessage(Status) { Content = new StringContent(Body) });
+            var response = new HttpResponseMessage(Status) { Content = new StringContent(Body) };
+            if (Challenge) response.Headers.Add("cf-mitigated", "challenge");
+            return Task.FromResult(response);
         }
     }
 }

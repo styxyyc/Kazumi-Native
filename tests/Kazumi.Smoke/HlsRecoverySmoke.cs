@@ -99,7 +99,7 @@ internal static class HlsRecoverySmoke
             return Task.FromResult<List<SourceLine>>([new(key, [new("第 1 集", key == "A" ? Primary : Backup)])]);
         }
 
-        internal override Task<string?> Address(PlaySource source, CancellationToken ct)
+        internal override Task<ResolvedMedia?> Address(PlaySource source, CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
             if (source.Address == Backup) BackupAttempts++;
@@ -110,7 +110,7 @@ internal static class HlsRecoverySmoke
                 _ => throw new Failure("Unexpected media source.")
             };
             if (!target.IsLoopback) throw new Failure("Fixture must stay on loopback.");
-            return Task.FromResult<string?>(target.AbsoluteUri);
+            return Task.FromResult<ResolvedMedia?>(new(target.AbsoluteUri));
         }
     }
 
@@ -141,7 +141,7 @@ internal static class HlsRecoverySmoke
             store = new(data);
             var library = new Library
             {
-                Online = false, ProbeSources = true, AutoMatch = true, AutoNext = false,
+                Online = false, FastStart = false, ProbeSources = true, AutoMatch = true, AutoNext = false,
                 DefaultSpeed = 1, Volume = audible ? 62 : 0, Resume = false, SystemMediaControls = false
             };
             var fixtureRule = RuleBookSamples.Template.Replace("video.example.invalid", "video.example.com");

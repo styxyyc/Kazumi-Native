@@ -106,10 +106,13 @@ public partial class PlayerWindow : Window
             System.Windows.Automation.AutomationProperties.SetName(MaximizeButton, max ? "还原" : "最大化");
         };
         timer.Start();
-        PlayEpisode(episode);
+        PlayEpisode(episode, InitialRoute?.Source, verified: InitialRoute);
+        InitialRoute = null;
     }
 
-    private void PlayEpisode(Episode target, PlaySource? preferred = null, ScalePlan? enhancement = null)
+    internal StreamChoice? InitialRoute { get; set; }
+
+    private void PlayEpisode(Episode target, PlaySource? preferred = null, ScalePlan? enhancement = null, StreamChoice? verified = null)
     {
         CancelRecovery();
         blockedRoutes.Clear();
@@ -150,8 +153,8 @@ public partial class PlayerWindow : Window
         Message.Text = "正在打开视频";
         Status.Visibility = Visibility.Visible;
         ChooseSource.Visibility = entry.Show.Id == 0 ? Visibility.Collapsed : Visibility.Visible;
-        run = new CandidateRun(sources, target, speed, text => { if (!closing) Message.Text = text; },
-            preferred, resumeAt, resumeDuration, () => ForegroundTrials);
+        run = new CandidateRun(sources, target, text => { if (!closing) Message.Text = text; },
+            preferred, resumeAt, resumeDuration, () => ForegroundSelection, verified: verified);
         Advance(run);
     }
 
@@ -171,7 +174,7 @@ public partial class PlayerWindow : Window
             if (pending != run || closing) return;
             if (option == null || (triedAgain && (!ForegroundTrials || !sources.AllowProbe(option.Source))))
             {
-                EndSearch(failure ?? "没有找到可播放的线路，请切换来源或重试。");
+                EndSearch(failure ?? sources.FailureHint ?? "没有找到可播放的线路，请切换来源或重试。");
                 return;
             }
             chosen = option;
@@ -224,8 +227,8 @@ public partial class PlayerWindow : Window
                 ResetWait();
             }
             player = new MediaPlayer(engine) { EnableKeyInput = false, EnableMouseInput = false };
-            activeMedia = new Media(engine, new Uri(choice.Playable, UriKind.Absolute));
-            if (library.MaxStreamHeight > 0) activeMedia.AddOption($":adaptive-maxheight={library.MaxStreamHeight}");
+            activeMedia = choice.Media.Open(engine);
+            choice.Headers.Apply(activeMedia, library.MaxStreamHeight, library.PreferHighest);
             PrepareSubtitles(activeMedia, target);
             ConnectVideo(player, activeMedia, choice);
             if (choice.Source.Online && player.Hwnd != 0)
@@ -409,7 +412,7 @@ public partial class PlayerWindow : Window
             triedAgain = true;
             run?.Cancel();
             // Never consume an already-queued explicit source after an automatic route fails mid-episode.
-            run = new CandidateRun(sources, episode, speed, text => { if (!closing) Message.Text = text; },
+            run = new CandidateRun(sources, episode, text => { if (!closing) Message.Text = text; },
                 excluded: blockedRoutes.Append(chosen!.Source).ToArray());
         }
         if (run != null && (!hadPlayback || retryAutomatic))
@@ -475,7 +478,6 @@ public partial class PlayerWindow : Window
 
     private void ChooseClick(object sender, RoutedEventArgs e)
     {
-        if (!episode.HasSource && !ready) { Manual(); return; }
         ShowSources();
     }
 
@@ -603,7 +605,7 @@ public partial class PlayerWindow : Window
 
     private void Heading(string title) => Options.Children.Add(new TextBlock
     {
-        Text = title, Foreground = Brushes.LightGray, FontSize = 12, Margin = new Thickness(10, 8, 0, 7)
+        Text = title, Foreground = Brushes.LightGray, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(10, 8, 0, 7)
     });
 
     private Button Option(string text, bool selected, Action action)

@@ -1,7 +1,7 @@
 param(
     [switch]$Offline, [switch]$Online, [switch]$Recovery, [switch]$Package, [switch]$Background,
     [switch]$Installer, [switch]$Stress, [switch]$Resize, [switch]$Audio, [switch]$Direct, [switch]$OnlineRules,
-    [switch]$RequireSignature,
+    [switch]$WebPages, [switch]$RuleCatalog, [switch]$RequireSignature,
     [string]$SigningThumbprint,
     [string]$TimestampServer
 )
@@ -22,7 +22,7 @@ try {
     if ($LASTEXITCODE) { throw 'Home wheel routing failed' }
     dotnet run --project tests/Kazumi.Smoke --no-build -c Release -- --settings
     if ($LASTEXITCODE) { throw 'Inline settings navigation failed' }
-    $extra = @('--icons','--selection','--quick-rules')
+    $extra = @('--icons','--web','--selection','--quick-rules')
     if ($Audio) { $extra += '--audio' }
     if ($Resize) { $extra += '--resize' }
     if ($Direct) { $extra += '--direct','--direct-home' }
@@ -30,6 +30,16 @@ try {
     foreach ($scenario in $extra) {
         dotnet run --project tests/Kazumi.Smoke --no-build -c Release -- $scenario
         if ($LASTEXITCODE) { throw "Desktop verification failed for $scenario" }
+    }
+    # Network diagnostics are opt-in. These inspect public manifests and response
+    # headers only, without downloading playback segments or using a personal account.
+    if ($WebPages) {
+        dotnet run --project tests/Kazumi.Smoke --no-build -c Release -- --web-pages
+        if ($LASTEXITCODE) { throw 'Episode 1/2 public metadata check failed' }
+    }
+    if ($RuleCatalog) {
+        dotnet run --project tests/Kazumi.Smoke --no-build -c Release -- --web-pages --catalog
+        if ($LASTEXITCODE) { throw 'Could not run public rule diagnostics' }
     }
     if ($Stress) {
         dotnet run --project tests/Kazumi.Tests --no-build -c Release -- --stress
@@ -105,6 +115,13 @@ try {
             }
             & (Join-Path $bundle 'Kazumi.Smoke.exe') --probes
             if ($LASTEXITCODE) { throw 'Cold-start resume samples failed in portable runtime' }
+            $portableScenarios = @('--web', '--selection')
+            if ($Audio) { $portableScenarios += '--audio' }
+            foreach ($scenario in $portableScenarios) {
+                Write-Host "Portable runtime check $scenario"
+                & (Join-Path $bundle 'Kazumi.Smoke.exe') $scenario
+                if ($LASTEXITCODE) { throw "Portable playback verification failed for $scenario" }
+            }
         } finally {
             if (Test-Path -LiteralPath $temporary) {
                 $actual = (Resolve-Path -LiteralPath $temporary).Path

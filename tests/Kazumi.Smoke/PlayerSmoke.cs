@@ -108,6 +108,10 @@ internal static class PlayerSmoke
             if (work.Current.Updated != pausedAt) throw new Exception("Repeated pause write");
             var before = window.Video.MediaPlayer!.Time;
             Click(window.SourceButton);
+            await Until(() => window.Options.Children.OfType<Button>().Any(b => b.IsVisible &&
+                (b.ToolTip as string)?.StartsWith("alternate.mp4") == true), "decodable local alternative");
+            if (window.Video.MediaPlayer?.State != VLCState.Paused || work.Current!.Source != sample)
+                throw new Exception("Checking a local alternative interrupted the original session");
             Choose("alternate.mp4");
             await Until(() => work.Current!.Source == copy && window.Video.MediaPlayer?.State == VLCState.Paused, "reopen paused");
             await Task.Delay(900);

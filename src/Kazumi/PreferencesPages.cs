@@ -135,10 +135,10 @@ public partial class MainWindow
                     v => $"{v} 秒", v => Settings.SkipSeconds = v, "步长")),
                 Setting("默认倍速", Stepper(PlaybackTiming.Speeds.ToArray(), Settings.DefaultSpeed,
                     v => $"{v:0.##}×", v => Settings.DefaultSpeed = v, "倍速")),
-                Setting("自适应流画质", Stepper(PlaybackImage.Heights.ToArray(), Settings.MaxStreamHeight,
-                    PlaybackImage.HeightLabel, v => Settings.MaxStreamHeight = v, "画质")),
+                Setting("自适应流画质", Stepper(PlaybackImage.Preferences.ToArray(), Settings.StreamPreference,
+                    PlaybackImage.HeightLabel, v => Settings.StreamPreference = v, "画质", ordered: false)),
                 Switch("画面铺满窗口", Settings.FillVideo, v => Settings.FillVideo = v));
-            Note("按住右 Shift 临时加速。画质上限用于支持自适应的多档视频，下次打开视频生效。也可以在播放窗口中即时切换。");
+            Note("按住右 Shift 临时加速。多档流可优先最高画质或限制分辨率。单档视频的清晰度由来源决定。");
             Group("触屏手势",
                 Switch("横向滑动调整进度", Settings.TouchSwipe, v => Settings.TouchSwipe = v),
                 Switch("长按画面临时加速", Settings.TouchHold, v => Settings.TouchHold = v));
@@ -153,14 +153,22 @@ public partial class MainWindow
             Note("静音短片保存在本机，播放不会写入观看历史。");
         }
 
-        private StackPanel Stepper<T>(T[] values, T current, Func<T, string> label, Action<T> apply, string name)
+        private StackPanel Stepper<T>(T[] values, T current, Func<T, string> label, Action<T> apply, string name, bool ordered = true)
         {
             int index = Math.Max(0, Array.IndexOf(values, current));
             var value = Text(label(values[index]), 14, Pale, true);
-            value.Width = 74;
+            double width = 94;
+            foreach (var option in values)
+            {
+                value.Text = label(option);
+                value.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                width = Math.Max(width, Math.Ceiling(value.DesiredSize.Width) + 8);
+            }
+            value.Text = label(values[index]);
+            value.Width = width;
             value.TextAlignment = TextAlignment.Center;
-            var previous = Tool("left", "降低" + name, null, 30, 14);
-            var next = Tool("right", "提高" + name, null, 30, 14);
+            var previous = Tool("left", ordered ? "降低" + name : "上一个" + name + "选项", null, 30, 14);
+            var next = Tool("right", ordered ? "提高" + name : "下一个" + name + "选项", null, 30, 14);
             previous.Click += (_, _) => Change(-1);
             next.Click += (_, _) => Change(1);
             void Change(int step)
@@ -193,8 +201,9 @@ public partial class MainWindow
             Note("直连规则可离线安装。已安装的规则可在管理规则中停用、移除或调整优先顺序。");
             Group("自动匹配",
                 Switch("播放公开条目时自动匹配来源", Settings.AutoMatch, v => { Settings.AutoMatch = v; main.activePlayer?.StopTrials(); }),
-                Switch("比较候选线路及卡顿时尝试切换", Settings.ProbeSources, v => { Settings.ProbeSources = v; main.activePlayer?.StopTrials(); }));
-            Note("自动匹配会将公开片名发给已启用的网站。本地作品不会自动搜索。试播比较会增加流量，默认关闭。仅对自动匹配的线路在续播点试播，手选线路和已存直链不会参与。暂停、拖动、迷你播放或最小化会取消接管。");
+                Switch("优先播放最先出画的来源", Settings.FastStart, v => { Settings.FastStart = v; main.activePlayer?.StopTrials(); }),
+                Switch("播放卡顿时尝试换源", Settings.ProbeSources, v => { Settings.ProbeSources = v; main.activePlayer?.StopTrials(); }));
+            Note("只向已启用的来源发送公开片名。并行试播会额外使用流量，手动指定的来源优先。播放卡顿时仅对自动选择的线路尝试换源。");
         }
 
         private void Network()

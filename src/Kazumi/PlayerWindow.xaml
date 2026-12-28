@@ -301,7 +301,12 @@
                 <Border x:Name="MenuPanel" Background="#F51C2330" Padding="9,8" Margin="18,64,18,100"
                         VerticalAlignment="Bottom" HorizontalAlignment="Right" Width="252" MaxHeight="402"
                         BorderThickness="1" BorderBrush="#22FFFFFF" CornerRadius="17" Visibility="Collapsed">
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" x:Name="MenuScroll" CanContentScroll="False">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" x:Name="MenuScroll" CanContentScroll="False"
+                                  HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+                        <ScrollViewer.Resources>
+                            <SolidColorBrush x:Key="ScrollBrush" Color="#66FFFFFF"/>
+                            <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinBar}"/>
+                        </ScrollViewer.Resources>
                         <StackPanel x:Name="Options"/>
                     </ScrollViewer>
                 </Border>

@@ -9,6 +9,14 @@ internal static class PlayerMediaTests
         static void Check(bool ok) { if (!ok) throw new Exception("Player media assertion"); }
         var limits = new Library { MaxStreamHeight = 720 };
         Check(limits.MaxStreamHeight == 720 && PlaybackImage.HeightLabel(720) == "720p");
+        limits.StreamPreference = PlaybackImage.Highest;
+        Check(limits.MaxStreamHeight == 0 && limits.PreferHighest && limits.StreamPreference == PlaybackImage.Highest);
+        limits.StreamPreference = 480;
+        Check(limits.MaxStreamHeight == 480 && !limits.PreferHighest);
+        Check(PlaybackImage.Scale(1920, 1080, 1080, 608, false) > 1.75 &&
+            PlaybackImage.Scale(1280, 720, 1280, 720, true) == 1);
+        var preview = new SourcePerformance(1, 0, 0) { MediaDuration = 8000 };
+        Check(preview.IsPlaceholder(1420000) && !preview.IsPlaceholder(8000) && !preview.IsPlaceholder(0));
         limits.MaxStreamHeight = -160;
         Check(limits.MaxStreamHeight == 0);
         Check(PlaybackImage.Crop(true, 800.2, 600) == "800:600");

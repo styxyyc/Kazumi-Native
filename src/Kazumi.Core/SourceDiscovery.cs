@@ -2,7 +2,10 @@ using System.Runtime.CompilerServices;
 
 namespace Kazumi.Core;
 
-public sealed record RuleSearchResult(RuleClient Client, List<MatchResult> Hits, string? Error = null);
+public sealed record RuleSearchResult(RuleClient Client, List<MatchResult> Hits, string? Error = null)
+{
+    public bool VerificationRequired { get; init; }
+}
 
 public static class SourceDiscovery
 {
@@ -30,7 +33,20 @@ public static class SourceDiscovery
             return new(client, hits);
         }
         catch (Exception e) when (Recoverable(e) && !ct.IsCancellationRequested)
-        { return new(client, [], "请求失败，请检查来源或稍后重试。"); }
+        {
+            if (e is RuleVerificationException)
+                return new(client, [], "此来源需要先在网页完成验证。") { VerificationRequired = true };
+            string message = e switch
+            {
+                HttpRequestException { StatusCode: System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.Unauthorized }
+                    => "网站拒绝访问，请换一个来源。",
+                HttpRequestException { StatusCode: System.Net.HttpStatusCode.TooManyRequests } => "请求过于频繁，请稍后再试。",
+                TimeoutException or OperationCanceledException => "网站响应超时。",
+                InvalidDataException => "网页内容与规则不匹配。",
+                _ => "请求失败，请检查来源或稍后重试。"
+            };
+            return new(client, [], message);
+        }
     }
 
     public static async IAsyncEnumerable<List<ResolvedLine>> MatchAsync(Show show, int episode,
@@ -73,6 +89,11 @@ public static class SourceDiscovery
                 using var search = CancellationTokenSource.CreateLinkedTokenSource(token);
                 search.CancelAfter(TimeSpan.FromSeconds(6));
                 var results = await client.SearchAsync(show.Title, search.Token).ConfigureAwait(false);
+                // A different public original title can recover a missing translation.
+                // Never override an ambiguous result, a rejection or a challenge.
+                if (results.Count == 0 && !string.IsNullOrWhiteSpace(show.Original) &&
+                    !string.Equals(show.Title.Trim(), show.Original.Trim(), StringComparison.OrdinalIgnoreCase))
+                    results = await client.SearchAsync(show.Original, search.Token).ConfigureAwait(false);
                 search.Token.ThrowIfCancellationRequested();
                 hits.AddRange(results.Take(8).Select(m => new RuleHit(client, m)));
                 var match = SourceLineup.UniqueMatch(show, results);
