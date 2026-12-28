@@ -2,6 +2,44 @@
   {
     "assets": [
       {
+        "browser_download_url": "https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.7/Kazumi-1.0.7-win-x64.msi",
+        "digest": "sha256:d868bbd4a689188f84a89c68099d21a51ee43eaf705fe0efbb2e5fa7f0f0d6fc",
+        "name": "Kazumi-1.0.7-win-x64.msi",
+        "size": 123319388,
+        "state": "uploaded"
+      },
+      {
+        "browser_download_url": "https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.7/Kazumi-1.0.7-win-x64.msi.sha256",
+        "digest": "sha256:e8d7dc0a5d3bb73f296d74c3ad4ca5756371b017ba58e75acd416d8666895660",
+        "name": "Kazumi-1.0.7-win-x64.msi.sha256",
+        "size": 92,
+        "state": "uploaded"
+      },
+      {
+        "browser_download_url": "https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.7/Kazumi-1.0.7-win-x64.zip",
+        "digest": "sha256:eeae3a27fc7c44c0f0cfc8f0bf24e2328a70713bb7d3cede591c5da1d0be60ad",
+        "name": "Kazumi-1.0.7-win-x64.zip",
+        "size": 146514092,
+        "state": "uploaded"
+      },
+      {
+        "browser_download_url": "https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.7/Kazumi-1.0.7-win-x64.zip.sha256",
+        "digest": "sha256:06b43c908ed1b84c4f4ec6131a91cd5354951f4d0b3ae2cd40f5ba86fcb586a5",
+        "name": "Kazumi-1.0.7-win-x64.zip.sha256",
+        "size": 92,
+        "state": "uploaded"
+      }
+    ],
+    "body": "## 1.0.7 · 安装回滚目录检查\n\n首次安装时，向导和静默安装都会检查目标盘已有的 Windows Installer 回滚目录。若当前账户无法访问，安装前会提示更换磁盘，避免卸载时逐个文件弹出错误 1926。该检查不会修改系统权限、关闭回滚或阻止卸载。\n\n建议使用默认的当前用户目录。需要使用受影响的磁盘时，可将便携 ZIP 解压到独立可写目录。旧版已装在该盘时，原有的维修与卸载流程不变。此检查不能预防安装后发生的权限变化。\n\nWindows 10 / 11 x64，未签名预发行版。请核对对应 SHA-256。\r\n",
+    "draft": false,
+    "html_url": "https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v1.0.7",
+    "prerelease": true,
+    "published_at": "2026-12-28T16:03:39Z",
+    "tag_name": "windows-v1.0.7"
+  },
+  {
+    "assets": [
+      {
         "browser_download_url": "https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.6/Kazumi-1.0.6-win-x64.msi",
         "digest": "sha256:037e95a608433f6b8022ab24c1cc979f1369708d81c4edeb370969f9e671b4fd",
         "name": "Kazumi-1.0.6-win-x64.msi",
