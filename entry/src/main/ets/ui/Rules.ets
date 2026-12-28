@@ -232,7 +232,7 @@ export struct Rules {
           Text('支持本地索引、MacCMS 和部分 XPath、JSON 规则。播放时可能在临时 ArkWeb 页面运行来源网站脚本，加载第三方资源。未提供登录或 DRM 解析。请只导入有权使用的可信来源，避免输入令牌和密码。')
             .fontSize(14).fontColor($r('app.color.sub')).lineHeight(22)
           Divider().color($r('app.color.hair')).margin({ top: 12 })
-          Text('Kazumi Native  ·  HarmonyOS 0.1.3').fontSize(15).fontWeight(FontWeight.Bold).fontColor($r('app.color.ink'))
+          Text('Kazumi Native  ·  HarmonyOS 0.1.4').fontSize(15).fontWeight(FontWeight.Bold).fontColor($r('app.color.ink'))
           Text('© 2026 Kazumi Native 贡献者。独立开发的非官方版本，按 GPL v3 分发，不提供担保。资料来自 Bangumi，横幅来自 AniList。\n\ngithub.com/styxyyc/Kazumi-Native')
             .fontSize(13).lineHeight(20).fontColor($r('app.color.sub')).copyOption(CopyOptions.LocalDevice)
         }.width('100%').alignItems(HorizontalAlign.Start).padding({ top: 12, bottom: 60 })

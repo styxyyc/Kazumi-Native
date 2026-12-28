@@ -6,9 +6,9 @@
   在手机上找番，在平板上看剧。收藏、追番、分集进度都留在本机。
 </p>
 <p align="center">
-  <strong><a href="https://github.com/styxyyc/Kazumi-Native/releases/download/harmonyos-v0.1.3/Kazumi-HarmonyOS-0.1.3-release-unsigned.hap">下载 0.1.3 未签名 HAP</a></strong>　·　
-  <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/harmonyos-v0.1.3/Kazumi-HarmonyOS-0.1.3-release-unsigned.hap.sha256">SHA-256</a>　·　
-  <a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/harmonyos-v0.1.3">发布说明</a>
+  <strong><a href="https://github.com/styxyyc/Kazumi-Native/releases/download/harmonyos-v0.1.4/Kazumi-HarmonyOS-0.1.4-release-unsigned.hap">下载 0.1.4 未签名 HAP</a></strong>　·　
+  <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/harmonyos-v0.1.4/Kazumi-HarmonyOS-0.1.4-release-unsigned.hap.sha256">SHA-256</a>　·　
+  <a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/harmonyos-v0.1.4">发布说明</a>
 </p>
 <p align="center">
   <a href="docs/SOURCES.md">配置视频源</a>　·　
@@ -20,7 +20,7 @@
 **这是供自行签名测试的预览版。** 手机和平板共用一个 HAP。安装前请使用与应用匹配的证书和签名配置。已完成主机测试与 SDK 界面预览，真机安装与播放仍待验证。
 
 <p align="center">
-  <img src="docs/screenshots/Phone-Home.jpg" width="31%" alt="浅色首页、推荐和今日放送">
+  <img src="docs/screenshots/Phone-Home-014.jpg" width="31%" alt="浅色首页、推荐和今日放送">
   <img src="docs/screenshots/Phone-Detail.jpg" width="31%" alt="详情、播放按钮和剧集列表">
   <img src="docs/screenshots/Phone-Detail-Dark.jpg" width="31%" alt="同一作品在深色模式下的详情">
 </p>
@@ -38,13 +38,19 @@
 
 Bangumi 提供作品资料与封面。**应用不附带剧集、测试片或预装站点规则**。第一次选集时，如果还没有来源，可以直接选自己的文件，或打开 **齿轮 → 从规则仓库添加 → 读取**。先核对规则与域名，确认导入后再手动启用。也可以从文件导入、粘贴 JSON 或填写 MacCMS 视频接口地址。可用格式、分集偏移和失效处理详见[视频源指南](docs/SOURCES.md)。
 
+## 向下浏览首页
+
+有进度时先显示「继续观看」，推荐大图下是「今日放送」和「正在追番」。继续向下滑动，选择「热门动画」「近期新番」或「高分佳作」。热门和高分按页追加，近期新番按月选取最多 20 部热门作品，过滤未来日期并按开播日倒序显示。
+
+临近列表末尾自动加载下一批。切换栏目会保留本次首页已有的数据，打开详情再返回可接着浏览。网络错误时列表留在原处，可点底部重试。再点一次「首页」回到顶部，下拉可刷新。
+
 ## 平板布局
 
 宽屏时，导航移到顶部中央，左右保留返回与收藏。详情页用两列显示集名与进度，横竖屏根据可用宽度重新排版。设置和选源在居中面板中完成。
 
 [![平板横屏详情，分集列表分成两列](docs/screenshots/Pad-Detail.jpg)](docs/screenshots/Pad-Detail.jpg)
 
-[横屏首页](docs/screenshots/Pad-Home.jpg) · [竖屏深色首页](docs/screenshots/Pad-Home-Portrait-Dark.jpg) · [手机搜索](docs/screenshots/Phone-Search.jpg) · [继续观看](docs/screenshots/Phone-Resume.jpg) · [播放与视频源设置](docs/screenshots/Phone-Settings.jpg)
+[横屏首页](docs/screenshots/Pad-Home-014.jpg) · [竖屏深色首页](docs/screenshots/Pad-Home-Dark-014.jpg) · [手机搜索](docs/screenshots/Phone-Search.jpg) · [继续观看](docs/screenshots/Phone-Resume.jpg) · [播放与视频源设置](docs/screenshots/Phone-Settings.jpg)
 
 ## 播放与续看
 
@@ -56,11 +62,11 @@ Bangumi 提供作品资料与封面。**应用不附带剧集、测试片或预�
 - 开启自动匹配时，规则视频出画后进度停住 5 秒会尝试换源续播。原线路在查找期间恢复时会继续使用。详见[换源条件](docs/SOURCES.md)。
 - 每集单独保存进度。切后台或音频受中断时暂停，回到前台后由你恢复。有相邻下一集可播或可自动匹配时，播完倒数 5 秒。可取消或立即播放。播放器中点「选集」可查集号或集名。自动连播可在齿轮中关闭。
 
-以上配图为 0.1.0 版本，来自华为 SDK Previewer 的隔离回放，使用公开片目快照。播放器画面使用本项目《暮色湖畔》静帧和模拟进度。正式包使用系统 AVPlayer 和 XComponent，未包含这些预览数据。详见[测试分层和限制](docs/TEST_REPORT.md)。
+首页配图来自 0.1.4，其余配图保留 0.1.0 的界面示例。截图来自华为 SDK Previewer 的隔离回放，使用公开片目快照。预览副本未收录的海报显示占位图。播放器画面使用本项目《暮色湖畔》静帧和模拟进度。正式包使用系统 AVPlayer 和 XComponent，未包含这些预览数据。详见[测试分层和限制](docs/TEST_REPORT.md)。
 
 ## 系统与构建信息
 
-应用使用 ArkTS、ArkUI、Stage 模型和系统媒体组件，运行时无需电脑服务。适用于 HarmonyOS 7，编译、目标及最低 SDK 均为 API 26。应用包名 `net.kazumi.harmony`，版本 `0.1.3`，版本号 `4`。
+应用使用 ArkTS、ArkUI、Stage 模型和系统媒体组件，运行时无需电脑服务。适用于 HarmonyOS 7，编译、目标及最低 SDK 均为 API 26。应用包名 `net.kazumi.harmony`，版本 `0.1.4`，版本号 `5`。
 
 本版支持 XPath、JSON 搜索和分集解析。固定索引的 14 条规则通过[离线样本验证](docs/TEST_REPORT.md)，实际网站可用性与真机播放仍待确认。尚未提供自动测速换线、文件夹批量导入、外接字幕与弹幕、下载、投屏、一起看或跨端同步。切换设备后不会自动出现另一台设备的记录。
 
@@ -83,9 +89,9 @@ pwsh -NoProfile -File .\tools\Build.ps1 -Mode release -Clean
 pwsh -NoProfile -File .\tools\Verify.ps1
 ```
 
-将 `D:\HarmonyTools` 换成本机工具链的父目录。需要重建本次发布时，检出 `harmonyos-v0.1.3` 标签。构建脚本将缓存放在 `.local` 中，SDK 路径含中文时会在其中创建目录联接。请勿沿联接清理已安装的工具链。
+将 `D:\HarmonyTools` 换成本机工具链的父目录。需要重建本次发布时，检出 `harmonyos-v0.1.4` 标签。构建脚本将缓存放在 `.local` 中，SDK 路径含中文时会在其中创建目录联接。请勿沿联接清理已安装的工具链。
 
-生成的文件位于 `dist/Kazumi-HarmonyOS-0.1.3-release-unsigned.hap` 及同名 `.hap.sha256`。验证脚本核对包名、版本、API、设备类型、权限、内容清单和签名块。可选的 `tools/Preview.ps1 -Device Phone` 或 `-Device Tablet` 会用 SDK 预览编译入口，详见[验收记录](docs/TEST_REPORT.md)。
+生成的文件位于 `dist/Kazumi-HarmonyOS-0.1.4-release-unsigned.hap` 及同名 `.hap.sha256`。验证脚本核对包名、版本、API、设备类型、权限、内容清单和签名块。可选的 `tools/Preview.ps1 -Device Phone` 或 `-Device Tablet` 会用 SDK 预览编译入口，详见[验收记录](docs/TEST_REPORT.md)。
 
 ## 更多平台与许可
 

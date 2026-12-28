@@ -143,6 +143,7 @@ function pageUrl(page: PageSpec, key: string, raw: string, line: number, index: 
 }
 
 export interface Reader {
+  ready?(link: MediaLink): Promise<boolean>
   post?(url: string, data: string): Promise<string>
   parseRows?(input: HtmlRows): Promise<RowValue[]>
   playbackPage?(url: string): Promise<string>
@@ -179,6 +180,25 @@ export function hostOf(url: string): string {
 
 export function mediaUrl(value: string): boolean {
   return !!hostOf(value) && /\.(mp4|m4v|mov|m3u8|mkv|ts)$/i.test(value.split(/[?#]/)[0]) && !value.includes('#')
+}
+
+// Probe only the prefix. An HTTP success code alone can be an HTML challenge or error page.
+export function mediaPrefix(url: string, data: ArrayBuffer): boolean {
+  const bytes = new Uint8Array(data)
+  let prefix = ''
+  for (let i = 0; i < Math.min(64, bytes.length); i++) {
+    prefix += String.fromCharCode(bytes[i])
+  }
+  if (/\.m3u8(?:\?|$)/i.test(url)) {
+    return prefix.replace(/^\xEF\xBB\xBF/, '').trimStart().startsWith('#EXTM3U')
+  }
+  if (/\.ts(?:\?|$)/i.test(url)) {
+    return bytes.length > 376 && bytes[0] === 0x47 && bytes[188] === 0x47 && bytes[376] === 0x47
+  }
+  if (/\.mkv(?:\?|$)/i.test(url)) {
+    return prefix.startsWith('\x1A\x45\xDF\xA3')
+  }
+  return bytes.length >= 12 && /^(ftyp|moov|mdat|free|wide|skip)$/.test(prefix.slice(4, 8))
 }
 
 export function normalized(text: string): string {

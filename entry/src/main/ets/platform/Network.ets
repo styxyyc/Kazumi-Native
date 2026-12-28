@@ -1,28 +1,66 @@
 import { CatalogHttp } from '../core/Catalog'
 import { http } from '@kit.NetworkKit'
 import { pages } from './RulePages'
-import { hostOf, Reader, HtmlRows, RowValue } from '../core/Sources'
+import { hostOf, Reader, MediaLink, mediaPrefix, HtmlRows, RowValue } from '../core/Sources'
 
-const AGENT: string = 'styxyyc/Kazumi-Native/0.1.3 (HarmonyOS) (https://github.com/styxyyc/Kazumi-Native)'
+const AGENT: string = 'styxyyc/Kazumi-Native/0.1.4 (HarmonyOS) (https://github.com/styxyyc/Kazumi-Native)'
 
 export class Network implements Reader, CatalogHttp {
   private requests: http.HttpRequest[] = []
 
-  private cancelPage: () => void = () => {}
+  private pageCancels: Set<() => void> = new Set<() => void>()
 
   async parseRows(input: HtmlRows): Promise<RowValue[]> {
     return pages.parse(input)
   }
 
   async playbackPage(url: string): Promise<string> {
-    return pages.open(url, (cancel: () => void) => this.cancelPage = cancel)
+    let stop: () => void = () => {}
+    try {
+      return await pages.open(url, (cancel: () => void) => {
+        stop = cancel
+        this.pageCancels.add(cancel)
+      })
+    } finally {
+      this.pageCancels.delete(stop)
+    }
   }
 
   cancel(): void {
-    this.cancelPage()
+    this.pageCancels.forEach((cancel: () => void) => cancel())
+    this.pageCancels.clear()
     const active = this.requests
     this.requests = []
     active.forEach((r: http.HttpRequest) => r.destroy())
+  }
+
+  async ready(link: MediaLink): Promise<boolean> {
+    if (link.local || !hostOf(link.url)) {
+      return false
+    }
+    const request = http.createHttp()
+    this.requests.push(request)
+    const headers: Record<string, string> = { 'Range': 'bytes=0-4095', 'User-Agent': AGENT }
+    if (link.referer) {
+      headers['Referer'] = link.referer
+    }
+    try {
+      const response = await request.request(link.url, {
+        method: http.RequestMethod.GET, header: headers, connectTimeout: 3000, readTimeout: 4000,
+        maxRedirects: 0, usingCache: false, usingProxy: true, maxLimit: 262144,
+        expectDataType: http.HttpDataType.ARRAY_BUFFER
+      })
+      return (response.responseCode === 206 || response.responseCode === 200) &&
+        response.result instanceof ArrayBuffer && mediaPrefix(link.url, response.result)
+    } catch (_) {
+      return false
+    } finally {
+      const index = this.requests.indexOf(request)
+      if (index >= 0) {
+        this.requests.splice(index, 1)
+        request.destroy()
+      }
+    }
   }
 
   async get(url: string, referer: string = ''): Promise<string> {

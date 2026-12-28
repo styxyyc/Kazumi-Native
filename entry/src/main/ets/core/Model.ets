@@ -1,4 +1,5 @@
 export interface Show {
+  premiere?: string
   id: number
   title: string
   original: string

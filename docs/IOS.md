@@ -1,5 +1,7 @@
 # HarmonyOS 与 iOS、iPadOS 0.2.2 的差异
 
+**0.1.4 更新**　[手机首页](screenshots/Phone-Home-014.jpg)与[平板首页](screenshots/Pad-Home-014.jpg)保留横排片架，增加正在追番和三个可连续加载的海报栏目。卡顿时最多同时检查两个候选，先检查媒体头，仍未实现 iOS 的多路完整试播和带宽比较。
+
 **0.1.3 更新**　当前 14 条规则通过离线搜索、分集和地址生成测试。播放页交给临时 ArkWeb 处理，播放仍用 AVPlayer。见[验证范围](TEST_REPORT.md)。
 
 ## 播放器方案对照

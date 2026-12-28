@@ -6,6 +6,44 @@ export interface Candidate {
   link: MediaLink
 }
 
+async function raceProviders(show: Show, n: number, limit: number, choices: RuleItem[],
+  http: Reader, valid: () => boolean, currentUrl: string): Promise<Candidate | undefined> {
+  if (!choices.length) {
+    return undefined
+  }
+  return new Promise<Candidate | undefined>((resolve) => {
+    let index = 0
+    let remaining = Math.min(2, choices.length)
+    let done = false
+    const active = (): boolean => !done && valid()
+    const worker = async (): Promise<void> => {
+      while (active() && index < choices.length) {
+        const rule = choices[index++]
+        try {
+          const result = await match(show, n, limit, [rule], http, active)
+          if (active() && result && result.link.url !== currentUrl &&
+            (!http.ready || await http.ready(result.link)) && active()) {
+            done = true
+            resolve(result)
+            return
+          }
+        } catch (_) {
+          // An unavailable provider must not delay the other request.
+        }
+      }
+      remaining--
+      if (!remaining && !done) {
+        done = true
+        resolve(undefined)
+      }
+    }
+    const count = remaining
+    for (let i = 0; i < count; i++) {
+      worker()
+    }
+  })
+}
+
 export async function backup(show: Show, current: Binding, limit: number, rules: RuleItem[],
   http: Reader, valid: () => boolean, excluded: number[], currentUrl: string): Promise<Candidate | undefined> {
   if (current.kind !== 'rule' || show.id <= 0 || !valid()) {
@@ -17,18 +55,9 @@ export async function backup(show: Show, current: Binding, limit: number, rules:
   }
   // Prefer a different provider. Reject a mirror pointing to the same stalled resource.
   const choices = rules.filter((r: RuleItem) => r.enabled && r.id !== current.ruleId && !excluded.includes(r.id))
-  for (const rule of choices) {
-    if (!valid()) {
-      return undefined
-    }
-    try {
-      const alt = await match(show, current.number, limit, [rule], http, valid)
-      if (alt && valid() && alt.link.url !== currentUrl) {
-        return alt
-      }
-    } catch (_) {
-      // Another enabled rule can still resolve this episode.
-    }
+  const candidate = await raceProviders(show, current.number, limit, choices, http, valid, currentUrl)
+  if (candidate && valid()) {
+    return candidate
   }
   if (!valid() || !current.sourceNumber) {
     return undefined
@@ -45,7 +74,7 @@ export async function backup(show: Show, current: Binding, limit: number, rules:
   }
   const hit: Hit = { title: show.title, key: current.value }
   const link = await source.media(alt, http)
-  if (!valid() || link.url === currentUrl) {
+  if (!valid() || link.url === currentUrl || (http.ready && !await http.ready(link)) || !valid()) {
     return undefined
   }
   return { bindings: mapClips(owner, hit, clips, alt, current.number, limit, true), link: link }

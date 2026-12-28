@@ -172,7 +172,7 @@ function toShow(row: Subject): Show | undefined {
   const kind = typeof platform === 'string' ? platform : (platform?.typeCN || platform?.type || '')
   const score = row.rating?.score ?? 0
   const tag = row.metaTags?.[0] || row.tags?.[0]?.name || ''
-  return { id: row.id, original: original, title: title, kind: text(kind, 16), tag: text(tag, 10),
+  return { id: row.id, premiere: /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : undefined, original: original, title: title, kind: text(kind, 16), tag: text(tag, 10),
     cover: cover, summary: text(row.summary, 2800), year: y ? y[0] : '',
     score: Number.isFinite(score) && score > 0 && score <= 10 ? score.toFixed(1) : '',
     count: Number.isInteger(eps) && eps > 0 && eps <= 5000 ? eps : 0 }

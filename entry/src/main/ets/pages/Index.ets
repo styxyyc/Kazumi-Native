@@ -27,6 +27,7 @@ const TABS: string[] = ['首页', '媒体库', '时间表', '搜索']
 struct Index {
   @State private viewport: number = 400
   @State private tab: number = 0
+  @State private homeTap: number = 0
   @State private shelf: number = 0
   @State private day: number = todayId()
   @State private library: Library = emptyLibrary()
@@ -567,6 +568,10 @@ struct Index {
   }
 
   private switchTab(i: number): void {
+    if (this.tab === 0 && i === 0 && !this.current.id && !this.listTitle) {
+      this.homeTap++
+      return
+    }
     if (this.current.id) {
       this.leaveDetail()
     }
@@ -655,7 +660,7 @@ struct Index {
       }
       Column() {
         if (this.tab === 0) {
-          Home({ viewport: this.viewport, library: this.library, feed: this.feed, loading: this.loading, warning: this.loadError,
+          Home({ jump: this.homeTap, viewport: this.viewport, library: this.library, feed: this.feed, loading: this.loading, warning: this.loadError,
             open: (s: Show) => this.openShow(s), playShow: (s: Show) => this.openAndPlay(s), follow: (s: Show) => this.follow(s),
             more: (title: string, items: Show[]) => {
               this.listTitle = title
