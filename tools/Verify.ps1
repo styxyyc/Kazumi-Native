@@ -23,7 +23,7 @@ function Read-KazumiPart([string]$Name) {
 }
 try {
   $allowed = @('module.json','resources.index','resources/base/media/app_icon.png',
-    'resources/base/profile/main_pages.json','ets/modules.abc','pack.info','pkgContextInfo.json')
+    'resources/base/profile/main_pages.json','resources/rawfile/parser.html','ets/modules.abc','pack.info','pkgContextInfo.json')
   $names = @($package.Entries | ForEach-Object FullName)
   if ($names.Count -ne $allowed.Count -or (Compare-Object $allowed $names)) {
     throw "HAP 文件清单已变化，请复核资源、源码和签名状态。$names"
@@ -42,6 +42,11 @@ try {
   }
   $pages = [Text.Encoding]::UTF8.GetString((Read-KazumiPart 'resources/base/profile/main_pages.json')) | ConvertFrom-Json
   if ($pages.src.Count -ne 1 -or $pages.src[0] -ne 'pages/Index') { throw '不应存在额外页面' }
+  $parser = Read-KazumiPart 'resources/rawfile/parser.html'
+  $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($parser))
+  if ($hash -ne (Get-FileHash 'entry/src/main/resources/rawfile/parser.html').Hash) {
+    throw '包内 XPath 解析页与源码不符'
+  }
   $abc = Read-KazumiPart 'ets/modules.abc'
   $strings = [Text.Encoding]::UTF8.GetString($abc)
   if ($strings -match 'PreviewData|pvEpisodes|v\.example\.org|\.local/visual|Dusk\.mp4|still\.jpg|PreviewRepo|[a-zA-Z]:[\\/](?![\\/])[a-zA-Z0-9_-]{2,}|BEGIN (?:EC |RSA )?PRIVATE KEY') {

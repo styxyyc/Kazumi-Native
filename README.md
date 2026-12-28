@@ -6,9 +6,9 @@
   在手机上找番，在平板上看剧。收藏、追番、分集进度都留在本机。
 </p>
 <p align="center">
-  <strong><a href="https://github.com/styxyyc/Kazumi-Native/releases/download/harmonyos-v0.1.2/Kazumi-HarmonyOS-0.1.2-release-unsigned.hap">下载 0.1.2 未签名 HAP</a></strong>　·　
-  <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/harmonyos-v0.1.2/Kazumi-HarmonyOS-0.1.2-release-unsigned.hap.sha256">SHA-256</a>　·　
-  <a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/harmonyos-v0.1.2">发布说明</a>
+  <strong><a href="https://github.com/styxyyc/Kazumi-Native/releases/download/harmonyos-v0.1.3/Kazumi-HarmonyOS-0.1.3-release-unsigned.hap">下载 0.1.3 未签名 HAP</a></strong>　·　
+  <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/harmonyos-v0.1.3/Kazumi-HarmonyOS-0.1.3-release-unsigned.hap.sha256">SHA-256</a>　·　
+  <a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/harmonyos-v0.1.3">发布说明</a>
 </p>
 <p align="center">
   <a href="docs/SOURCES.md">配置视频源</a>　·　
@@ -60,15 +60,15 @@ Bangumi 提供作品资料与封面。**应用不附带剧集、测试片或预�
 
 ## 系统与构建信息
 
-应用使用 ArkTS、ArkUI、Stage 模型和系统媒体组件，运行时无需电脑服务。适用于 HarmonyOS 7，编译、目标及最低 SDK 均为 API 26。应用包名 `net.kazumi.harmony`，版本 `0.1.2`，版本号 `3`。
+应用使用 ArkTS、ArkUI、Stage 模型和系统媒体组件，运行时无需电脑服务。适用于 HarmonyOS 7，编译、目标及最低 SDK 均为 API 26。应用包名 `net.kazumi.harmony`，版本 `0.1.3`，版本号 `4`。
 
-当前版本聚焦找番、选源、播放和续看。尚未提供网页解析、自动测速换线、文件夹批量导入、外接字幕与弹幕、下载、投屏、一起看或跨端同步。切换设备后不会自动出现另一台设备的记录。
+本版支持 XPath、JSON 搜索和分集解析。固定索引的 14 条规则通过[离线样本验证](docs/TEST_REPORT.md)，实际网站可用性与真机播放仍待确认。尚未提供自动测速换线、文件夹批量导入、外接字幕与弹幕、下载、投屏、一起看或跨端同步。切换设备后不会自动出现另一台设备的记录。
 
 ## 数据与权限
 
 - `ohos.permission.INTERNET` 用于 Bangumi、宽屏横幅服务 AniList、主动读取的 GitHub 规则仓库、已启用的视频源及媒体请求。服务可用性取决于设备网络。
 - `ohos.permission.FILE_ACCESS_PERSIST` 用于尝试长期读取你选取的视频。授权失败、文件被移动或原授权失效时，请重新选择。移除本集来源不会删除原文件。
-- 媒体库、规则内容、直链、最近搜索和历史保存在应用沙箱。保存时保留上一份片库用于故障恢复。请勿填入密码或私人令牌。开启自动匹配后，寻找缺失来源或卡顿换源时会向已启用的在线规则发送公开片名或原名。手动搜源使用输入框中的文字。
+- 媒体库、规则内容、直链、最近搜索和历史保存在应用沙箱。保存时保留上一份片库用于故障恢复。请勿填入密码或私人令牌。开启自动匹配后，寻找缺失来源或卡顿换源时会向已启用的在线规则发送公开片名或原名。手动搜源使用输入框中的文字。需要打开播放页时，临时 ArkWeb 页面会运行网站脚本，可能访问第三方资源。请仅启用可信且有权使用的来源。
 
 ## 在 Windows 构建
 
@@ -83,9 +83,9 @@ pwsh -NoProfile -File .\tools\Build.ps1 -Mode release -Clean
 pwsh -NoProfile -File .\tools\Verify.ps1
 ```
 
-将 `D:\HarmonyTools` 换成本机工具链的父目录。需要重建本次发布时，检出 `harmonyos-v0.1.2` 标签。构建脚本将缓存放在 `.local` 中，SDK 路径含中文时会在其中创建目录联接。请勿沿联接清理已安装的工具链。
+将 `D:\HarmonyTools` 换成本机工具链的父目录。需要重建本次发布时，检出 `harmonyos-v0.1.3` 标签。构建脚本将缓存放在 `.local` 中，SDK 路径含中文时会在其中创建目录联接。请勿沿联接清理已安装的工具链。
 
-生成的文件位于 `dist/Kazumi-HarmonyOS-0.1.2-release-unsigned.hap` 及同名 `.hap.sha256`。验证脚本核对包名、版本、API、设备类型、权限、内容清单和签名块。可选的 `tools/Preview.ps1 -Device Phone` 或 `-Device Tablet` 会用 SDK 预览编译入口，详见[验收记录](docs/TEST_REPORT.md)。
+生成的文件位于 `dist/Kazumi-HarmonyOS-0.1.3-release-unsigned.hap` 及同名 `.hap.sha256`。验证脚本核对包名、版本、API、设备类型、权限、内容清单和签名块。可选的 `tools/Preview.ps1 -Device Phone` 或 `-Device Tablet` 会用 SDK 预览编译入口，详见[验收记录](docs/TEST_REPORT.md)。
 
 ## 更多平台与许可
 

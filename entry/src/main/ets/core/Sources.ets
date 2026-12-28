@@ -6,6 +6,7 @@ export interface Hit {
 }
 
 export interface Clip {
+  page?: string
   road: string
   label: string
   url: string
@@ -18,7 +19,19 @@ interface LocalTitle {
   episodes: string
 }
 
+interface SearchBody {
+  keyword: string
+  sort: string
+  filter: SearchFilter
+}
+
+interface SearchFilter {
+  type: number[]
+}
+
 interface RequestSpec {
+  bodyType?: string
+  body?: SearchBody
   method?: string
   url: string
   query?: Record<string, string | number>
@@ -26,6 +39,7 @@ interface RequestSpec {
 }
 
 interface SearchSpec {
+  sourceTemplate?: string
   request: RequestSpec
   listPath: string
   namePath: string
@@ -33,6 +47,7 @@ interface SearchSpec {
 }
 
 interface PageSpec {
+  query?: Record<string, string>
   url: string
 }
 
@@ -53,6 +68,13 @@ interface ChapterSpec {
 }
 
 interface Config {
+  baseURL?: string
+  searchURL?: string
+  searchList?: string
+  searchName?: string
+  searchResult?: string
+  chapterRoads?: string
+  chapterResult?: string
   name: string
   api?: string
   library?: LocalTitle[]
@@ -65,7 +87,65 @@ interface Config {
   referer?: string
 }
 
+export interface HtmlRows {
+  html: string
+  list: string
+  title: string
+  link: string
+}
+
+export interface RowValue {
+  label: string
+  value: string
+  index: number
+}
+
+function selector(value: string = ''): string {
+  if (!value || value.length > 512 || /[\x00-\x1f;$]/.test(value) ||
+    value.split('|').length > 6 || !/^(?:\.|\/\/)/.test(value)) {
+    throw new Error('网页选择器无效。')
+  }
+  return value
+}
+
+function sameSite(raw: string, base: string, host: string): string {
+  let url = raw.trim()
+  if (/^\/\//.test(url)) {
+    url = 'https:' + url
+  } else if (url.startsWith('/')) {
+    url = 'https://' + host + url
+  } else if (!url.includes(':')) {
+    const path = base.split('?')[0]
+    url = path.substring(0, path.lastIndexOf('/') + 1) + url
+  }
+  return hostOf(url) === host ? url : ''
+}
+
+function pageUrl(page: PageSpec, key: string, raw: string, line: number, index: number): string {
+  const path = page.url.replace(/@source/g, encodeURIComponent(key)).replace(/@roadNumber/g, line.toString())
+    .replace(/@episodeNumber/g, index.toString())
+  const args: string[] = []
+  if (page.query) {
+    for (const k of Object.keys(page.query)) {
+      const v = page.query[k]
+      if (!/^[a-zA-Z0-9_]+$/.test(k) || typeof v !== 'string' ||
+        (v !== '@episodeUrl' && !/^\d+$/.test(v))) {
+        throw new Error('播放页参数不受支持。')
+      }
+      args.push(k + '=' + encodeURIComponent(v === '@episodeUrl' ? raw : v))
+    }
+  }
+  const url = path + (args.length ? '?' + args.join('&') : '')
+  if (!hostOf(url) || hostOf(url) !== hostOf(page.url.split('@')[0]) || /[?#@]/.test(path)) {
+    throw new Error('播放页模板无效。')
+  }
+  return url
+}
+
 export interface Reader {
+  post?(url: string, data: string): Promise<string>
+  parseRows?(input: HtmlRows): Promise<RowValue[]>
+  playbackPage?(url: string): Promise<string>
   get(url: string, referer?: string): Promise<string>
 }
 
@@ -235,6 +315,9 @@ function requestReferer(req: RequestSpec, fallback: string): string {
   if (headers) {
     for (const key of Object.keys(headers)) {
       const value = headers[key]
+      if (req.method === 'POST' && key.toLowerCase() === 'content-type' && value === 'application/json') {
+        continue
+      }
       if (key.toLowerCase() === 'accept' && value === 'application/json') {
         continue
       }
@@ -248,7 +331,12 @@ function requestReferer(req: RequestSpec, fallback: string): string {
 }
 
 function endpoint(req: RequestSpec, variable: string, value: string): string {
-  if (!req || (req.method ?? 'GET').toUpperCase() !== 'GET' || !hostOf(req.url) ||
+  const post = req?.method === 'POST' && variable === '@keyword'
+  if (post && (req.bodyType !== 'json' || req.body?.keyword !== '@keyword' || req.body.sort !== 'match' ||
+    req.body.filter?.type?.length !== 1 || req.body.filter.type[0] !== 2)) {
+    throw new Error('只支持公开动画搜索的 JSON POST 模板。')
+  }
+  if (!req || (!post && (req.method ?? 'GET').toUpperCase() !== 'GET') || !hostOf(req.url) ||
     req.url.includes('#') || req.url.includes('@') || req.url.includes('?')) {
     throw new Error('仅支持 HTTPS GET 地址，查询参数请放到 query。')
   }
@@ -274,7 +362,7 @@ function endpoint(req: RequestSpec, variable: string, value: string): string {
     }
     args.push(encodeURIComponent(key) + '=' + encodeURIComponent(param))
   }
-  if (count !== 1) {
+  if (count !== (post ? 0 : 1)) {
     throw new Error('query 需要一个 ' + variable + '。')
   }
   return req.url + '?' + args.join('&')
@@ -284,19 +372,28 @@ function absolute(value: string, origin: string): string {
   return value.startsWith('/') && !value.startsWith('//') && origin ? 'https://' + origin + value : value
 }
 
-function add(out: Clip[], road: string, label: string, value: string, host: string): void {
-  const url = absolute(value.trim(), host)
-  if (!mediaUrl(url) || !label.trim()) {
+function add(out: Clip[], road: string, label: string, value: string, host: string,
+  page?: PageSpec, key: string = '', line: number = 1, ordinal: number = 1): void {
+  const raw = value.trim()
+  const url = absolute(raw, host)
+  const specific = page && (page.url.includes('@episodeNumber') ||
+    (page.query && Object.keys(page.query).some((k: string) => page.query?.[k] === '@episodeUrl')))
+  const target = page && specific && raw && (mediaUrl(url) || /^\d+$/.test(raw) || hostOf(raw) === host && !!host) ?
+    pageUrl(page, key, raw, line, ordinal) : ''
+  if ((!mediaUrl(url) && !target) || !label.trim()) {
     return
   }
   if (out.length >= 3000 || label.length > 256 || road.length > 96) {
     throw new Error('线路太长，请减少分集或简化名称。')
   }
-  out.push({ road: road, label: label.trim(), number: explicitNumber(label), url: url })
+  out.push({ road: road, label: label.trim(), number: explicitNumber(label), url: mediaUrl(url) ? url : target })
+  if (target) {
+    out[out.length - 1].page = target
+  }
 }
 
 function splitClips(names: string, data: string, host: string, roadSep: string = '$$$',
-  episodeSep: string = '#', fieldSep: string = '$'): Clip[] {
+  episodeSep: string = '#', fieldSep: string = '$', page?: PageSpec, key: string = ''): Clip[] {
   const sep = [roadSep, episodeSep, fieldSep]
   if (new Set<string>(sep).size !== 3 || sep.some((s: string) => typeof s !== 'string' || !s || s.length > 12)) {
     throw new Error('分隔符不能为空或重复。')
@@ -309,10 +406,12 @@ function splitClips(names: string, data: string, host: string, roadSep: string =
   }
   for (let i = 0; i < lines.length; i++) {
     const name = (roads[i] ?? '').trim() || '线路 ' + (i + 1).toString()
+    let ordinal = 0
     for (const segment of lines[i].split(episodeSep, 3001)) {
+      ordinal++
       const index = segment.indexOf(fieldSep)
       if (index > 0) {
-        add(out, name, segment.substring(0, index), segment.substring(index + fieldSep.length), host)
+        add(out, name, segment.substring(0, index), segment.substring(index + fieldSep.length), host, page, key, i + 1, ordinal)
       }
     }
   }
@@ -345,6 +444,7 @@ export class Source {
   private cfg: Config
   private searchRef: string = ''
   private chapterRef: string = ''
+  pageHost: string = ''
   host: string = ''
   name: string = ''
 
@@ -377,11 +477,39 @@ export class Source {
     }
     const search = config.searchApiConfig
     const chapter = config.chapterApiConfig
-    const directSubset = config.useWebview === true && chapter?.format === 'delimited' &&
-      typeof chapter.episodePage?.url === 'string' && !!hostOf(chapter.episodePage.url.split('@')[0])
-    if (!['9', '10'].includes(String(config.api)) || config.searchMode !== 'api' || config.chapterMode !== 'api' ||
-      (config.useWebview !== false && !directSubset) || !search || !chapter) {
-      throw new Error('请选择本地索引或能返回直链的 Kazumi API 9/10 JSON 规则。')
+    const html = !config.chapterMode || config.chapterMode === 'xpath'
+    if (html && config.useWebview === true && ['4','5','7','9','10'].includes(String(config.api))) {
+      this.host = hostOf(config.baseURL ?? '')
+      selector(config.chapterRoads)
+      selector(config.chapterResult)
+      if (!this.host) {
+        throw new Error('站点地址不可用。')
+      }
+      if (search && config.searchMode === 'api') {
+        if (hostOf(endpoint(search.request, '@keyword', 'a')) !== this.host ||
+          hostOf(search.sourceTemplate ?? '') !== this.host || !search.sourceTemplate?.includes('@source')) {
+          throw new Error('搜索模板必须同站。')
+        }
+        this.searchRef = requestReferer(search.request, '')
+        checkPath(search.listPath)
+        checkPath(search.namePath)
+        checkPath(search.sourcePath)
+      } else {
+        if (search || hostOf(config.searchURL ?? '') !== this.host || !config.searchURL?.includes('@keyword')) {
+          throw new Error('需要同站搜索模板。')
+        }
+        selector(config.searchList)
+        selector(config.searchName)
+        selector(config.searchResult)
+      }
+      return
+    }
+    if (!['9','10'].includes(String(config.api)) || config.searchMode !== 'api' || config.chapterMode !== 'api' ||
+      !search || !chapter || (config.useWebview !== false && !(config.useWebview && chapter.episodePage))) {
+      throw new Error('规则缺少支持的搜索或分集配置。')
+    }
+    if (chapter.episodePage && config.useWebview) {
+      this.pageHost = hostOf(pageUrl(chapter.episodePage, '1', '1', 1, 1))
     }
     this.host = hostOf(endpoint(search.request, '@keyword', 'a'))
     if (!this.host || this.host !== hostOf(endpoint(chapter.request, '@source', 'a'))) {
@@ -411,6 +539,10 @@ export class Source {
     }
   }
 
+  targets(): string {
+    return this.pageHost && this.pageHost !== this.host ? this.host + ' · ' + this.pageHost : this.host
+  }
+
   referer(): string {
     return this.host ? (this.cfg.referer ?? '') : ''
   }
@@ -429,7 +561,17 @@ export class Source {
     } else if (this.cfg.searchApiConfig) {
       const config = this.cfg.searchApiConfig
       const address = endpoint(config.request, '@keyword', word.trim())
-      const data = json(await network.get(address, this.searchRef))
+      let data: Object
+      if (config.request.method === 'POST') {
+        if (!network.post) {
+          throw new Error('无法提交搜索。')
+        }
+        const filter: SearchFilter = { type: [2] }
+        const body: SearchBody = { keyword: word.trim(), sort: 'match', filter: filter }
+        data = json(await network.post(address, JSON.stringify(body)))
+      } else {
+        data = json(await network.get(address, this.searchRef))
+      }
       for (const node of rows(data, config.listPath, 500)) {
         const title = plain(read(node, config.namePath))
         const key = plain(read(node, config.sourcePath))
@@ -437,8 +579,35 @@ export class Source {
           items.push({ title: title, key: key })
         }
       }
+    } else if (this.cfg.searchURL && network.parseRows) {
+      const url = this.cfg.searchURL.replace('@keyword', encodeURIComponent(word.trim()))
+      if (hostOf(url) !== this.host) {
+        throw new Error('搜索地址无效。')
+      }
+      const parsed = await network.parseRows({ html: await network.get(url), list: selector(this.cfg.searchList),
+        title: selector(this.cfg.searchName), link: selector(this.cfg.searchResult) })
+      for (const row of parsed) {
+        const key = sameSite(row.value, url, this.host)
+        if (key && row.label) {
+          items.push({ title: row.label, key: key })
+        }
+      }
     }
     return items
+  }
+
+  async media(clip: Clip, network: Reader): Promise<MediaLink> {
+    if (mediaUrl(clip.url)) {
+      return { url: clip.url, local: false, referer: this.referer() }
+    }
+    if (!network.playbackPage || !clip.page || ![this.host, this.pageHost].includes(hostOf(clip.page))) {
+      throw new Error('没有可用的媒体地址。')
+    }
+    const url = await network.playbackPage(clip.page)
+    if (!mediaUrl(url)) {
+      throw new Error('网页未提供系统可播放的媒体。')
+    }
+    return { url: url, local: false, referer: 'https://' + hostOf(clip.page) + '/' }
   }
 
   async clips(key: string, network: Reader): Promise<Clip[]> {
@@ -448,26 +617,42 @@ export class Source {
       if (title) {
         out = splitClips(title.roads ?? '', title.episodes, '')
       }
+    } else if (this.cfg.chapterRoads && network.parseRows) {
+      const template = this.cfg.searchApiConfig?.sourceTemplate
+      const url = template ? template.replace('@source', encodeURIComponent(key)) : key
+      if (hostOf(url) !== this.host) {
+        throw new Error('分集地址不属于当前来源。')
+      }
+      const parsed = await network.parseRows({ html: await network.get(url), list: selector(this.cfg.chapterRoads),
+        title: '', link: selector(this.cfg.chapterResult) })
+      for (const row of parsed) {
+        const href = sameSite(row.value, url, this.host)
+        if (href && row.label) {
+          out.push({ road: '线路 ' + row.index.toString(), label: row.label, number: explicitNumber(row.label),
+            url: href, page: href })
+        }
+      }
     } else if (this.cfg.chapterApiConfig) {
       const config = this.cfg.chapterApiConfig
       const data = json(await network.get(endpoint(config.request, '@source', key), this.chapterRef))
       if (config.format === 'delimited') {
         const names = config.roadNamesPath ? plain(read(data, config.roadNamesPath)) : ''
         out = splitClips(names, plain(read(data, config.roadEpisodesPath ?? '')), this.host,
-          config.roadSeparator, config.episodeSeparator, config.fieldSeparator)
+          config.roadSeparator, config.episodeSeparator, config.fieldSeparator, this.pageHost ? config.episodePage : undefined, key)
       } else {
         const roads: Object[] = config.roadsPath === '' ? [data] : rows(data, config.roadsPath ?? '$.data.roads[*]', 50)
         for (let i = 0; i < roads.length; i++) {
           const name = plain(read(roads[i], config.roadNamePath || '$.name')) || '线路 ' + (i + 1).toString()
           for (const ep of rows(roads[i], config.episodesPath ?? '$.episodes[*]', 3000)) {
             add(out, name, plain(read(ep, config.episodeNamePath ?? '$.name')),
-              plain(read(ep, config.episodeUrlPath ?? '$.url')), this.host)
+              plain(read(ep, config.episodeUrlPath ?? '$.url')), this.host, this.pageHost ? config.episodePage : undefined,
+              key, i + 1, out.length + 1)
           }
         }
       }
     }
     if (!out.length && this.cfg.useWebview) {
-      throw new Error('此来源未返回媒体直链，暂不支持网页播放器。请选择其他来源。')
+      throw new Error('此来源没有可用直链或能区分集数的播放页，请换源。')
     }
     if (!out.length) {
       throw new Error('没有可播放的分集。请核对线路和 HTTPS 直链格式。')
@@ -490,7 +675,7 @@ export async function resolveLink(item: Binding, rules: RuleItem[], network: Rea
     }
     const source = new Source(rule.body)
     const clip = locate(item, await source.clips(item.value, network))
-    return { url: clip.url, local: false, referer: source.referer() }
+    return source.media(clip, network)
   }
   throw new Error('来源地址无效，请重新选择。')
 }

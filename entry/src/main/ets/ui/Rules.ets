@@ -52,7 +52,7 @@ export struct Rules {
       }
       this.available = result.available
       this.status = '检查 ' + result.checked.toString() + ' 条，支持 ' + result.available.length.toString() + ' 条。' +
-        (result.failed > 0 ? result.failed.toString() + ' 条读取失败。' : '') + '只检查格式，网页规则仅取分集直链。'
+        (result.failed > 0 ? result.failed.toString() + ' 条读取失败。' : '') + '只检查格式，站点可用性需实际播放验证。'
     } catch (_) {
       if (revision === this.revision) {
         this.status = '无法读取规则仓库，请重试或从设备导入 JSON。'
@@ -74,7 +74,7 @@ export struct Rules {
         this.failure = '已有同名规则。请检查名称后重试。'
         return
       }
-      const rule: RuleItem = { name: parser.name, id: Date.now(), body: body, host: parser.host, enabled: false }
+      const rule: RuleItem = { name: parser.name, id: Date.now(), body: body, host: parser.targets(), enabled: false }
       this.candidate = rule
     } catch (e) {
       this.failure = (e as Error).message || '读取失败，请检查 JSON 格式。'
@@ -229,10 +229,10 @@ export struct Rules {
           if (this.failure) {
             Notice(this.failure, '关闭', () => this.failure = '')
           }
-          Text('支持 MacCMS JSON 接口、本地 JSON 索引和部分 Kazumi API 9/10 规则（同站 HTTPS GET、JSON 分集、媒体直链）。不执行网页脚本，不提供登录或 DRM 解析。请只导入有权使用的可信来源，避免输入令牌和密码。')
+          Text('支持本地索引、MacCMS 和部分 XPath、JSON 规则。播放时可能在临时 ArkWeb 页面运行来源网站脚本，加载第三方资源。未提供登录或 DRM 解析。请只导入有权使用的可信来源，避免输入令牌和密码。')
             .fontSize(14).fontColor($r('app.color.sub')).lineHeight(22)
           Divider().color($r('app.color.hair')).margin({ top: 12 })
-          Text('Kazumi Native  ·  HarmonyOS 0.1.2').fontSize(15).fontWeight(FontWeight.Bold).fontColor($r('app.color.ink'))
+          Text('Kazumi Native  ·  HarmonyOS 0.1.3').fontSize(15).fontWeight(FontWeight.Bold).fontColor($r('app.color.ink'))
           Text('© 2026 Kazumi Native 贡献者。独立开发的非官方版本，按 GPL v3 分发，不提供担保。资料来自 Bangumi，横幅来自 AniList。\n\ngithub.com/styxyyc/Kazumi-Native')
             .fontSize(13).lineHeight(20).fontColor($r('app.color.sub')).copyOption(CopyOptions.LocalDevice)
         }.width('100%').alignItems(HorizontalAlign.Start).padding({ top: 12, bottom: 60 })

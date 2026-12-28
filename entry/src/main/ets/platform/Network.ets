@@ -1,13 +1,25 @@
 import { CatalogHttp } from '../core/Catalog'
 import { http } from '@kit.NetworkKit'
-import { hostOf, Reader } from '../core/Sources'
+import { pages } from './RulePages'
+import { hostOf, Reader, HtmlRows, RowValue } from '../core/Sources'
 
-const AGENT: string = 'styxyyc/Kazumi-Native/0.1.2 (HarmonyOS) (https://github.com/styxyyc/Kazumi-Native)'
+const AGENT: string = 'styxyyc/Kazumi-Native/0.1.3 (HarmonyOS) (https://github.com/styxyyc/Kazumi-Native)'
 
 export class Network implements Reader, CatalogHttp {
   private requests: http.HttpRequest[] = []
 
+  private cancelPage: () => void = () => {}
+
+  async parseRows(input: HtmlRows): Promise<RowValue[]> {
+    return pages.parse(input)
+  }
+
+  async playbackPage(url: string): Promise<string> {
+    return pages.open(url, (cancel: () => void) => this.cancelPage = cancel)
+  }
+
   cancel(): void {
+    this.cancelPage()
     const active = this.requests
     this.requests = []
     active.forEach((r: http.HttpRequest) => r.destroy())
@@ -27,7 +39,7 @@ export class Network implements Reader, CatalogHttp {
     }
     const request = http.createHttp()
     this.requests.push(request)
-    const headers: Record<string, string> = { 'Accept': 'application/json', 'User-Agent': AGENT }
+    const headers: Record<string, string> = { 'Accept': 'application/json, text/html;q=0.9, */*;q=0.5', 'User-Agent': AGENT }
     const opt: http.HttpRequestOptions = {
       method: body ? http.RequestMethod.POST : http.RequestMethod.GET,
       header: headers, connectTimeout: 6500, readTimeout: 11500, maxRedirects: 0,

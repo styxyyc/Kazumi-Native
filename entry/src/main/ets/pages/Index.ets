@@ -7,6 +7,7 @@ import { Feed, BGM, HOT, RANK, todayId, blankFeed, parseDays, parsePage, parseTr
 import { match, backup } from '../core/Match'
 import { MediaLink, resolveLink } from '../core/Sources'
 import { Store, pickFile, fileBinding, remember } from '../platform/Store'
+import { RulePages, pages } from '../platform/RulePages'
 import { Network } from '../platform/Network'
 import { Playback } from '../platform/Playback'
 import { stageWindow } from '../platform/Screen'
@@ -131,6 +132,7 @@ struct Index {
 
   onPageHide(): void {
     this.player.background(true)
+    pages.stop()
   }
 
   aboutToDisappear(): void {
@@ -778,6 +780,7 @@ struct Index {
         this.content()
         this.navigation()
       }.height('100%').width('100%')
+      RulePages()
       this.overlays()
     }
     .width('100%').height('100%').backgroundColor($r('app.color.paper'))

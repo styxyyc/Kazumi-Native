@@ -44,7 +44,10 @@ export async function backup(show: Show, current: Binding, limit: number, rules:
     return undefined
   }
   const hit: Hit = { title: show.title, key: current.value }
-  const link: MediaLink = { url: alt.url, referer: source.referer(), local: false }
+  const link = await source.media(alt, http)
+  if (!valid() || link.url === currentUrl) {
+    return undefined
+  }
   return { bindings: mapClips(owner, hit, clips, alt, current.number, limit, true), link: link }
 }
 
@@ -82,7 +85,10 @@ export async function match(show: Show, episode: number, limit: number, rules: R
       const anchor = uniqueClip(clips, episode)
       if (anchor && valid()) {
         const bindings = mapClips(rule, hit, clips, anchor, episode, limit, false)
-        const link: MediaLink = { url: anchor.url, referer: source.referer(), local: false }
+        const link = await source.media(anchor, http)
+        if (!valid()) {
+          return undefined
+        }
         return { bindings: bindings, link: link }
       }
       issue = '集号缺失或有多条同集线路，请手动选择。'

@@ -1,4 +1,20 @@
-# 0.1.2 验收记录
+# 0.1.3 验收记录
+
+[下载与校验](https://github.com/styxyyc/Kazumi-Native/releases/tag/harmonyos-v0.1.3) · [规则说明](SOURCES.md) · [播放器对照](IOS.md)
+
+**14/14 表示固定规则配置和离线样本通过。** 测试读取 [KazumiRules c825b5b](https://github.com/Predidit/KazumiRules/tree/c825b5b49d1628c4d56687f619da5ce740a17cae) 的公开 JSON。没有用第三方站点的实际视频进行播放测试。
+
+| 搜索与分集 | 已核对规则 | 通过 |
+| --- | --- | --- |
+| XPath → XPath | 7sefun、AGE、DM84、Fantuan、LMM、mifun、mutefun、xzh | 8/8 |
+| JSON → XPath | dalvdm、moonci | 2/2 |
+| JSON → JSON | cyfz、giriGiriLove、lzizy、zakoway | 4/4 |
+
+[专项脚本](../tests/active-rules.cjs)使用自制的 HTML 和 JSON 响应，验证关键词、匹配、线路数、前两集编号、第 2 集绑定和最终直链或播放页模板。桌面 Edge 无头模式运行包内同一份 DOMParser 和 XPath 代码，播放页返回的最终视频地址采用测试替身。可将工具链的 TypeScript 模块路径设为环境变量 `KAZUMI_TYPESCRIPT`，从项目根目录执行 `node tests/active-rules.cjs <规则仓库目录> <Edge可执行文件路径>`。
+
+57 项主机测试通过。Release 构建和未签名验包通过，包内 8 项文件，校验脚本额外比对本地解析页 SHA-256。未连接设备。真机 ArkWeb 取流、播放器出画和声音、弱网恢复仍待验证。
+
+## 0.1.2 历史验收记录
 
 [下载与校验](https://github.com/styxyyc/Kazumi-Native/releases/tag/harmonyos-v0.1.2)
 

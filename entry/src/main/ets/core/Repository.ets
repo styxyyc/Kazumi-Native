@@ -58,7 +58,7 @@ async function check(item: ListedRule, http: Reader): Promise<CheckResult> {
   try {
     const parsed = new Source(body)
     if (parsed.host && parsed.name === item.name) {
-      const preview: RulePreview = { name: parsed.name, host: parsed.host, body: body,
+      const preview: RulePreview = { name: parsed.name, host: parsed.targets(), body: body,
         version: typeof item.version === 'string' ? item.version.substring(0, 24) : '' }
       return { preview: preview, failed: false }
     }
