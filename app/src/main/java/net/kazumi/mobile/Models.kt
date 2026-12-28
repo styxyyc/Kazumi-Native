@@ -67,7 +67,7 @@ fun published(rows: List<JSONObject>, subject: Int): List<Episode> {
         // Never use the provider's cumulative ep field as a progress key.
         val n = index + 1
         Episode(n, o.text("sort").removeSuffix(".0").ifBlank { n.toString() },
-            o.text("name_cn").ifBlank { o.text("name") }.plainText(), o.text("airdate"),o.text("desc").take(1200).plainText())
+            o.text("name_cn").ifBlank { o.text("name") }.plainText(), o.text("airdate"),o.text("desc").ifBlank {o.text("description")}.take(1200).plainText())
     }
 }
 

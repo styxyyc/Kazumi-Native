@@ -23,6 +23,7 @@ class Catalog(context: Context) {
     private val preferences=context.getSharedPreferences("network",Context.MODE_PRIVATE)
     var proxy=preferences.getString("api","").orEmpty()
         private set
+    private val route=MirrorRoute()
     fun updateProxy(address:String) {
         val value=address.trim()
         val configured=if(value.isBlank()) null else {
@@ -31,6 +32,7 @@ class Catalog(context: Context) {
             java.net.Proxy(java.net.Proxy.Type.HTTP,java.net.InetSocketAddress.createUnresolved(url.host,url.port))
         }
         http=direct.newBuilder().proxy(configured).build()
+        route.reset()
         proxy=value
         preferences.edit().putString("api",value).apply()
     }
@@ -52,13 +54,17 @@ class Catalog(context: Context) {
     }
 
     suspend fun week()=withContext(Dispatchers.IO){
+        route.load({ officialWeek() },{ mirrorDays(fetch(mirrorBase+"p1/calendar",refresh=true),true) })
+    }
+
+    private fun officialWeek():Map<Int,List<Show>> {
         val rows=JSONArray(fetch(base+"calendar",refresh=true)).rows()
         val week=rows.associate {day->
             day.getJSONObject("weekday").getInt("id") to day.getJSONArray("items").shows(publicApi=true)
                 .sortedByDescending {it.votes}
         }
         require(week.keys==(1..7).toSet())
-        week
+        return week
     }
 
     suspend fun search(word:String)=page(SearchSpec(word)).works
@@ -78,13 +84,31 @@ class Catalog(context: Context) {
         searchPage(data,offset)
     }
 
+    internal suspend fun popular()=withContext(Dispatchers.IO) {
+        route.load({searchPage(JSONObject(fetch(base+"v0/search/subjects?offset=0&limit=24",
+            SearchSpec("",sort="heat").body())),0).works},{
+            val rows=JSONObject(fetch(mirrorBase+"kazumi/v1/popular/subjects",refresh=true)).getJSONArray("data")
+            JSONArray(rows.rows().map(::mirrorSubject)).shows(publicApi=true).ifEmpty {throw IOException()}
+        })
+    }
+
     suspend fun ranked()=withContext(Dispatchers.IO){
         JSONObject(fetch(base+"v0/subjects?type=2&sort=rank&limit=24",refresh=true)).getJSONArray("data").shows(publicApi=true)
     }
 
     internal suspend fun seasonal(q:Quarter):List<Show> = kotlinx.coroutines.supervisorScope {
         try {
-            page(SearchSpec("",sort="heat",quarter=q)).works.ifEmpty { throw IOException() }
+            withContext(Dispatchers.IO) {
+                route.load({
+                    val spec=SearchSpec("",sort="heat",quarter=q)
+                    searchPage(JSONObject(fetch(base+"v0/search/subjects?offset=0&limit=24",spec.body())),0)
+                        .works.ifEmpty {throw IOException()}
+                },{
+                    val path="kazumi/v1/calendar/season?start=${q.start}&end=${q.start.plusMonths(3).minusDays(1)}"
+                    mirrorDays(fetch(mirrorBase+path),false).values.flatten().distinctBy {it.id}
+                        .sortedByDescending {it.votes}.take(24)
+                })
+            }
         } catch(e:IOException){
             (0..2).map {i-> async(Dispatchers.IO){
                 try {
@@ -97,7 +121,10 @@ class Catalog(context: Context) {
     }
 
     suspend fun related(id:Int)=withContext(Dispatchers.IO){
-        JSONArray(fetch(base+"v0/subjects/$id/subjects")).shows(publicApi=true).filterNot {it.id==id}
+        require(id>0)
+        val path="v0/subjects/$id/subjects"
+        route.load({JSONArray(fetch(base+path))},{JSONArray(fetch(mirrorBase+path))})
+            .shows(publicApi=true).filterNot {it.id==id}
     }
 
     private val details=context.cacheDir.resolve("details")
@@ -110,8 +137,10 @@ class Catalog(context: Context) {
     }
 
     suspend fun info(id: Int) = withContext(Dispatchers.IO) {
-        val data=fetch(base+"v0/subjects/$id")
-        val result=readDetail(id,data)
+        require(id>0)
+        val result=route.load({readDetail(id,fetch(base+"v0/subjects/$id"))},{
+            readDetail(id,mirrorSubject(JSONObject(fetch(mirrorBase+"p1/subjects/$id"))).toString())
+        })
         runCatching {
             details.mkdirs()
             val temp=java.io.File.createTempFile("detail",".tmp",details)
@@ -133,7 +162,9 @@ class Catalog(context: Context) {
         val ids = mutableSetOf<Int>()
         do {
             val offset = all.size
-            val page = JSONObject(fetch(base+"v0/episodes?subject_id=$id&type=0&limit=100&offset=$offset"))
+            require(id>0)
+            val path="v0/episodes?subject_id=$id&type=0&limit=100&offset=$offset"
+            val page=route.load({JSONObject(fetch(base+path))},{JSONObject(fetch(mirrorBase+path))})
             val rows = page.getJSONArray("data").rows()
             if (rows.none { it.optInt("id") !in ids }) break
             ids.addAll(rows.map { it.optInt("id") })

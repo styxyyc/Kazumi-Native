@@ -105,14 +105,17 @@ fun Artwork(show: Show, modifier: Modifier,wide:Boolean=false) {
         if(show.image.isBlank() && show.id<0)PrivatePreview(show)
         if(show.image.isNotBlank())key(show.image,wide,LocalArtworkRetry.current) {
             val context=LocalContext.current
-            val choices=remember { posters(show.image,wide) }
+            val choices=remember { artworkChoices(show.image,wide,artworkRoute.preferMirror()) }
             var index by remember { mutableIntStateOf(0) }
             val attempt=index
             val request=remember(attempt) {
                 ImageRequest.Builder(context).data(choices[attempt]).crossfade(180).build()
             }
             AsyncImage(request,null,Modifier.matchParentSize(),contentScale=ContentScale.Crop,
-                onError={ if(index==attempt && attempt<choices.lastIndex)index++ })
+                onError={
+                    if(choices.size>1 && choices[attempt].startsWith("https://lain.bgm.tv/"))artworkRoute.failed()
+                    if(index==attempt && attempt<choices.lastIndex)index++
+                })
         }
     }
 }

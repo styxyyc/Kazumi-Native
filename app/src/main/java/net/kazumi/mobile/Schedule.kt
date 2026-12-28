@@ -45,7 +45,7 @@ internal fun Discovery(s:Session){
                     when(feed){
                         Feed.WEEK -> s.catalog.week()
                         Feed.SEASON -> mapOf(0 to s.catalog.seasonal(quarter))
-                        Feed.POPULAR -> mapOf(0 to s.catalog.page(SearchSpec("",sort="heat")).works)
+                        Feed.POPULAR -> mapOf(0 to s.catalog.popular())
                         Feed.RANKED -> mapOf(0 to s.catalog.ranked())
                     }.also {rows->require(rows.values.any {it.isNotEmpty()})}
                 }catch(e:CancellationException){throw e}

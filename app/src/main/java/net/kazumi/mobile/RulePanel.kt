@@ -199,7 +199,7 @@ fun RulePanel(s:Session) {
                             item {
                                 HorizontalDivider()
                                 Text("Bangumi 资料 HTTP 代理",Modifier.padding(top=12.dp))
-                                Text("留空跟随系统。仅影响资料请求，不代理视频和图片。",color=Muted)
+                                Text("留空跟随系统。资料加载失败时自动尝试 api.kazumi.fyi，公开封面可通过 wsrv.nl 加载。搜索词和视频不走镜像。",color=Muted)
                                 OutlinedTextField(proxy,{proxy=it},singleLine=true,placeholder={Text("主机:端口")})
                                 TextButton({
                                     message=runCatching {s.catalog.updateProxy(proxy);s.refresh++;"资料代理已保存，正在刷新"}.getOrDefault("请输入有效主机和端口")
