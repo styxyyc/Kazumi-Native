@@ -34,8 +34,15 @@ internal fun checkedDownload(row:CatalogRule,text:String):Rule{
     require(text.length<=262144)
     checkJsonBounds(text)
     val obj=JSONObject(text.removePrefix("\uFEFF"))
-    require(obj.text("name")==row.name && obj.text("version")==row.version)
+    require(obj.text("name")==row.name){"name mismatch"}
+    require(obj.text("version")==row.version){"version mismatch"}
     return Rule(obj)
+}
+
+internal fun mergeNewRules(current:List<StoredRule>,incoming:List<Rule>):List<StoredRule>{
+    val names=current.mapTo(mutableSetOf()){it.rule.name.lowercase(Locale.ROOT)}
+    return current+incoming.filter{names.add(it.name.lowercase(Locale.ROOT))}
+        .map { StoredRule(java.util.UUID.randomUUID().toString(),it,true) }
 }
 
 internal class RuleRepository(address:String){
@@ -72,7 +79,7 @@ internal class RuleRepository(address:String){
 internal val Rule.summary:String
     get()=when {
         local!=null->"本地索引"
-        raw.optBoolean("useWebview")->"API 10 · 仅静态视频标签"
+        raw.optBoolean("useWebview")->"规则 "+raw.text("api")+" · 静态播放页"
         else->"API 10 · 分隔式分集"
     }
 

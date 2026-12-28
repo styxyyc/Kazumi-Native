@@ -24,7 +24,7 @@ fun RulePanel(s:Session) {
     val show=s.detail
     val n=s.selected
     val active=remember(revision,n,show){show?.let {lib.active(it.id,n)}.orEmpty()}
-    val manage=s.rulePage=="manage"
+    val manage=s.rulePage=="manage" || s.rulePage=="catalog"
     val scope=rememberCoroutineScope()
     val context=LocalContext.current
     var raw by remember {mutableStateOf("")}
@@ -37,7 +37,7 @@ fun RulePanel(s:Session) {
     var hit by remember {mutableStateOf<Hit?>(null)}
     var clips by remember {mutableStateOf(emptyList<Clip>())}
     var target by remember {mutableStateOf(n.toString())}
-    var browse by remember {mutableStateOf(false)}
+    var browse by remember {mutableStateOf(s.rulePage=="catalog")}
     var reviewing by remember {mutableStateOf<Rule?>(null)}
     var rollback by remember {mutableStateOf(false)}
     var deleting by remember {mutableStateOf<StoredRule?>(null)}
@@ -131,17 +131,17 @@ fun RulePanel(s:Session) {
         }
     }
     LaunchedEffect(Unit){if(s.rulePage=="auto") search(true)}
-    if(browse)RuleBrowser(lib.rules,{browse=false}){candidate->rollback=false;reviewing=candidate}
+    if(browse && reviewing==null)RuleBrowser(lib,{browse=false}){candidate->rollback=false;reviewing=candidate}
     reviewing?.let {candidate->
         val old=lib.rules.firstOrNull {it.rule.name==candidate.name}
         ReviewRule(candidate,old,rollback,close={reviewing=null;rollback=false}){
             val next=when{
-                old==null->StoredRule(UUID.randomUUID().toString(),candidate,false)
+                old==null->StoredRule(UUID.randomUUID().toString(),candidate,true)
                 rollback->old.rollback()
                 else->old.replaceWith(candidate)
             }
             lib.configure(if(old==null)lib.rules+next else lib.rules.map{if(it==old)next else it})
-            message="已保存「"+candidate.name+"」，启用后生效。"
+            message=if(next.enabled)"已安装并启用「"+candidate.name+"」" else "已保存「"+candidate.name+"」，启用后生效。"
             reviewing=null
             rollback=false
             browse=false
@@ -165,9 +165,9 @@ fun RulePanel(s:Session) {
                         if(manage) {
                             item {
                                 FilledTonalButton({browse=true},Modifier.fillMaxWidth().heightIn(min=48.dp),enabled=!busy){
-                                    Text("浏览规则仓库")
+                                    Text("规则仓库 · 一键安装全部")
                                 }
-                                Text("也可导入可信的 API 10 分隔式规则或本地索引。",color=Muted,modifier=Modifier.padding(vertical=8.dp))
+                                Text("手动导入规则或本地索引",color=Muted,modifier=Modifier.padding(vertical=8.dp))
                                 OutlinedTextField(raw,{raw=it.take(262145)},label={Text("粘贴单条规则 JSON")},maxLines=3)
                                 Row {
                                     TextButton({runTask {add(raw)}},enabled=raw.isNotBlank()&&!busy){Text("导入文本")}
@@ -215,10 +215,24 @@ fun RulePanel(s:Session) {
                             item {
                                 Text(show.title)
                                 OutlinedTextField(word,{word=it.take(120)},singleLine=true,label={Text("搜索片名")})
-                                TextButton({filter="";search(false)},enabled=!busy&&word.isNotBlank()){Text("搜索全部启用来源")}
-                            }
-                            items(lib.rules.filter {it.enabled}) { entry ->
-                                TextButton({filter=entry.id;search(false)},enabled=!busy&&word.isNotBlank()){Text("只搜 · "+entry.rule.name)}
+                                var choosing by remember { mutableStateOf(false) }
+                                val enabled=lib.rules.filter {it.enabled}
+                                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                                    Box(Modifier.weight(1f)){
+                                        TextButton({choosing=true},enabled=!busy){
+                                            Text((enabled.firstOrNull{it.id==filter}?.rule?.name ?: "全部来源")+"  ▾")
+                                        }
+                                        DropdownMenu(choosing,{choosing=false}){
+                                            DropdownMenuItem({Text("全部来源")},{filter="";choosing=false})
+                                            enabled.forEach {entry->
+                                                DropdownMenuItem({Text(entry.rule.name)},{filter=entry.id;choosing=false})
+                                            }
+                                        }
+                                    }
+                                    Button({search(false)},enabled=enabled.isNotEmpty() && !busy && word.isNotBlank()){
+                                        Text("搜索")
+                                    }
+                                }
                             }
                             items(hits) { selected ->
                                 FilledTonalButton({runTask {

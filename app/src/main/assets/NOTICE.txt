@@ -1,4 +1,4 @@
-Kazumi Android 0.4.1 · 2026-12-28
+Kazumi Android 0.4.2 · 2026-12-28
 独立 Android 实现，依据 GNU GPL v3 分发，不提供担保。软件许可不授予第三方内容的使用权。
 Kazumi Native 设计与暖霞琥珀图标 © 2026 Kazumi Native 贡献者
 https://github.com/styxyyc/Kazumi-Native

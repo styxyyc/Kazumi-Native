@@ -2,10 +2,12 @@ package net.kazumi.mobile
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -102,34 +104,55 @@ internal fun Schedule(s:Session){
         }
     }
     Column {
-        Heading("时间表"){
-            RoundAction(Icons.Default.Notifications,"放送提醒"){reminders=true}
-            FilterChip(tracked,{tracked=!tracked},{Text(if(tracked)"✓ 只看追番" else "只看追番")},shape=CircleShape)
-        }
-        Segments(listOf("每周放送","季度浏览"),mode,Modifier.padding(horizontal=17.dp,vertical=7.dp)){mode=it}
-        if(mode==0) {
-            Row(Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=12.dp)){
-                for(i in 1..7) {
-                    val current=dayIndex(today)==i
-                    Column(Modifier.weight(1f).clip(CircleShape)
-                        .background(if(day==i)Teal else Color.Transparent).clickable{day=i}.padding(vertical=9.dp),
-                        horizontalAlignment=Alignment.CenterHorizontally){
-                        Text(if(current)"今天" else "周"+"一二三四五六日"[i-1],fontSize=12.sp,color=if(day==i)OnAccent else Muted)
-                        Text(today.plusDays((i-dayIndex(today)).toLong()).dayOfMonth.toString(),fontWeight=FontWeight.Bold,
-                            color=if(day==i)OnAccent else if(current)Teal else Ink)
+        var menu by remember {mutableStateOf(false)}
+        Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically){
+            Frosted {RoundAction(Icons.Default.Notifications,"放送提醒",Ink){reminders=true}}
+            Spacer(Modifier.weight(1f))
+            Box {
+                Frosted {
+                    TextButton({menu=true},Modifier.heightIn(min=48.dp)){
+                        Icon(Icons.Default.DateRange,"日历",Modifier.size(22.dp),tint=Ink)
+                        Text("  "+if(mode==0)"本周" else quarter.label,color=Ink,fontWeight=FontWeight.SemiBold)
+                    }
+                }
+                DropdownMenu(menu,{menu=false}){
+                    DropdownMenuItem({Text("本周放送")},{mode=0;day=dayIndex(today);offset=0;menu=false})
+                    for(i in 1 downTo -10){
+                        DropdownMenuItem({Text(Quarter.from(today).move(i).label)},{offset=i;mode=1;menu=false})
                     }
                 }
             }
-        }else Row(Modifier.fillMaxWidth().padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically,
-            horizontalArrangement=Arrangement.SpaceEvenly){
-            TextButton({offset--},enabled=quarter.year>1901){Text("上一季")}
-            TextButton({offset=0}){Text(quarter.label,fontWeight=FontWeight.Bold)}
-            TextButton({offset++},enabled=offset<4){Text("下一季")}
+        }
+        Text("时间表",Modifier.padding(start=19.dp,top=6.dp,bottom=14.dp),fontWeight=FontWeight.Bold,fontSize=33.sp)
+        if(mode==0){
+            Row(Modifier.fillMaxWidth().padding(horizontal=17.dp).background(Mist,RoundedCornerShape(23.dp)).padding(5.dp)){
+                for(i in 1..7){
+                    val active=i==day
+                    val color=if(active)Paper else Ink
+                    Column(Modifier.weight(1f).heightIn(min=68.dp).clip(RoundedCornerShape(19.dp))
+                        .background(if(active)Ink else Color.Transparent).clickable{day=i},
+                        horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
+                        Text(if(i==dayIndex(today))"今天" else WEEKDAYS[i-1].toString(),fontSize=13.sp,color=color)
+                        Text(today.plusDays((i-dayIndex(today)).toLong()).dayOfMonth.toString(),
+                            fontSize=20.sp,fontWeight=FontWeight.SemiBold,color=color)
+                    }
+                }
+            }
         }
         val all=if(mode==0)s.week?.get(day) else if(offset==0)s.season else other
         val feed=if(mode==0)Feed.WEEK else if(offset==0)Feed.SEASON else null
         if(feed!=null && feed in s.failedFeeds)FeedNotice(s,setOf(feed))
         val results=all?.filter { !tracked || s.library.book.info(it.id).status in listOf(1,3) }
+        Row(Modifier.fillMaxWidth().padding(start=19.dp,end=12.dp,top=10.dp,bottom=4.dp),verticalAlignment=Alignment.CenterVertically){
+            Text(if(mode!=0)quarter.label else if(day==dayIndex(today))"今日放送" else "周"+WEEKDAYS[day-1]+"放送",
+                fontSize=19.sp,fontWeight=FontWeight.Bold)
+            Text("  "+results.orEmpty().size+" 部",fontSize=13.sp,color=Muted,modifier=Modifier.weight(1f))
+            TextButton({tracked=!tracked}){
+                if(tracked)Icon(Icons.Default.CheckCircle,null,Modifier.size(18.dp),tint=Teal)
+                else Box(Modifier.size(16.dp).border(1.4.dp,Muted,CircleShape))
+                Text(" 只看追番",color=if(tracked)Teal else Muted)
+            }
+        }
         when {
             all==null && feed!=null && feed in s.failedFeeds -> Unit
             all==null -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))

@@ -13,9 +13,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.withPermit
 
 @Composable
-internal fun RuleBrowser(rules:List<StoredRule>,close:()->Unit,preview:(Rule)->Unit){
+internal fun RuleBrowser(lib:Library,close:()->Unit,preview:(Rule)->Unit){
+    val rules=lib.rules
     val scope=rememberCoroutineScope()
     var base by remember {mutableStateOf("")}
     var query by remember {mutableStateOf("")}
@@ -24,6 +26,45 @@ internal fun RuleBrowser(rules:List<StoredRule>,close:()->Unit,preview:(Rule)->U
     var active by remember {mutableStateOf<RuleRepository?>(null)}
     var message by remember {mutableStateOf("")}
     var working by remember {mutableStateOf(false)}
+    var completed by remember {mutableIntStateOf(0)}
+    var total by remember {mutableIntStateOf(0)}
+    fun install(rows:List<CatalogRule>){
+        if(working)return
+        val repo=active ?:return
+        val pending=rows.filter {row->rules.none {it.rule.name.equals(row.name,true)}}
+        if(pending.isEmpty()){message="已全部安装";return}
+        working=true
+        total=pending.size
+        completed=0
+        message=""
+        scope.launch {
+            try{
+                val failed=mutableListOf<String>()
+                val permits=kotlinx.coroutines.sync.Semaphore(3)
+                val accepted=pending.map {row->async {
+                    permits.withPermit {
+                        try {repo.read(row)}
+                        catch(e:CancellationException){throw e}
+                        catch(e:Exception){
+                            val reason=when {
+                                e is java.io.IOException -> "网络错误"
+                                e.message=="name mismatch" -> "名称不符"
+                                e.message=="version mismatch" -> "版本不符"
+                                else -> "格式不支持"
+                            }
+                            failed.add(row.name+"（"+reason+"）")
+                            null
+                        }
+                        finally{completed++}
+                    }
+                }}.awaitAll().filterNotNull()
+                ensureActive()
+                val added=lib.installNew(accepted)
+                message="已安装并启用 $added 条，跳过 ${rows.size-pending.size} 条"+
+                    if(failed.isEmpty())"" else "。失败 ${failed.size} 条 · "+failed.take(5).joinToString("、")
+            } finally {working=false;total=0}
+        }
+    }
     fun fetch(item:CatalogRule?=null) {
         if(working)return
         message=""
@@ -44,11 +85,16 @@ internal fun RuleBrowser(rules:List<StoredRule>,close:()->Unit,preview:(Rule)->U
                 }
             }catch(e:CancellationException){throw e}
             catch(_:java.io.IOException){message="连接失败，请检查网络并重试。"}
-            catch(_:Exception){message=if(item==null)"无法读取目录，请检查 HTTPS 地址及索引格式。"
-                else "未安装。该规则不符合支持的格式，或名称、版本与目录不一致。"}
+            catch(e:Exception){message=if(item==null)"无法读取目录，请检查 HTTPS 地址及索引格式。"
+                else item.name+" · "+when(e.message){
+                    "name mismatch" -> "规则名称与目录不一致"
+                    "version mismatch" -> "规则版本已变化，请重新读取目录"
+                    else -> "无法解析该规则的搜索或分集配置"
+                }}
             finally{working=false}
         }
     }
+    LaunchedEffect(custom){if(!custom && entries.isEmpty())fetch()}
     MediaSheet(onDismissRequest=close,title={Text("规则仓库")},dismissButton={TextButton(close){Text("返回")}},
         confirmButton={},text={
             Column(Modifier.fillMaxWidth()){
@@ -61,7 +107,7 @@ internal fun RuleBrowser(rules:List<StoredRule>,close:()->Unit,preview:(Rule)->U
                     label={Text("HTTPS 目录或 index.json")},shape=RoundedCornerShape(16.dp))
                 if(entries.isEmpty()){
                     Text(if(custom)"读取目录内的 index.json。只会从同一目录获取所选规则。"
-                        else "从 GitHub 读取公开目录，再按需预览单条规则。不会自动安装，也不会向视频站点发送片名。",
+                        else "从 GitHub 获取 KazumiRules 目录。",
                         Modifier.padding(vertical=12.dp),color=Muted,fontSize=14.sp,lineHeight=21.sp)
                     Button({fetch()},Modifier.fillMaxWidth().heightIn(min=48.dp),enabled=!working && (!custom || base.isNotBlank())){
                         Text("读取目录")
@@ -70,7 +116,15 @@ internal fun RuleBrowser(rules:List<StoredRule>,close:()->Unit,preview:(Rule)->U
                     OutlinedTextField(query,{query=it.take(80)},Modifier.fillMaxWidth().padding(top=10.dp),
                         singleLine=true,shape=RoundedCornerShape(16.dp),placeholder={Text("搜索 "+entries.size+" 条规则")},
                         leadingIcon={Icon(Icons.Default.Search,null)})
-                    Text((active?.origin ?: "")+" · 仅支持本地索引和部分 API 10 规则",
+                    val remaining=entries.count {row->rules.none {it.rule.name.equals(row.name,true)}}
+                    Button({install(entries)},Modifier.fillMaxWidth().padding(top=10.dp).heightIn(min=48.dp),enabled=!working && remaining>0){
+                        Text(when {
+                            total>0 -> "正在安装  $completed / $total"
+                            remaining==0 -> "已全部安装"
+                            else -> "一键安装全部  ·  $remaining"
+                        })
+                    }
+                    Text((active?.origin ?: "")+" · 新规则安装后启用，已有规则不变。仅安装可信且有权使用的规则，搜源时会发送片名。",
                         Modifier.padding(vertical=7.dp),fontSize=12.sp,color=Muted,lineHeight=18.sp)
                 }
                 if(working)LinearProgressIndicator(Modifier.fillMaxWidth().padding(top=6.dp))
@@ -81,7 +135,7 @@ internal fun RuleBrowser(rules:List<StoredRule>,close:()->Unit,preview:(Rule)->U
                     LazyColumn(Modifier.fillMaxWidth().weight(1f,false)){
                         items(visible,key={it.name}){row->
                             val installed=rules.firstOrNull {it.rule.name==row.name}
-                            Row(Modifier.fillMaxWidth().heightIn(min=62.dp).padding(vertical=5.dp),
+                            Row(Modifier.fillMaxWidth().clickable(enabled=!working){fetch(row)}.heightIn(min=62.dp).padding(vertical=5.dp),
                                 verticalAlignment=Alignment.CenterVertically){
                                 Column(Modifier.weight(1f)){
                                     Text(row.name,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis)
@@ -89,7 +143,12 @@ internal fun RuleBrowser(rules:List<StoredRule>,close:()->Unit,preview:(Rule)->U
                                     Text("目录 "+row.version+(if(version!=null)"    已装 "+version else ""),
                                         fontSize=13.sp,color=Muted,maxLines=1,overflow=TextOverflow.Ellipsis)
                                 }
-                                TextButton({fetch(row)},enabled=!working){Text(if(installed==null)"预览" else "对比")}
+                                if(installed==null){
+                                    TextButton({fetch(row)},enabled=!working){Text("预览")}
+                                    FilledTonalButton({install(listOf(row))},enabled=!working){Text("安装")}
+                                }else if(installed.rule.raw.text("version")!=row.version){
+                                    TextButton({fetch(row)},enabled=!working){Text("对比更新")}
+                                }else Text(if(installed.enabled)"已安装" else "已停用",color=Muted)
                             }
                             HorizontalDivider(color=Mist)
                         }
@@ -113,7 +172,7 @@ internal fun ReviewRule(next:Rule,old:StoredRule?,rollback:Boolean,close:()->Uni
             Text(remember(next){next.locations().joinToString("\n")},fontWeight=FontWeight.Medium)
             if(old!=null && (old.rule.domain!=next.domain || old.rule.local!=null || next.local!=null))
                 Text("域名或本地索引发生变化。旧绑定将暂停使用，请重新核对分集。",color=MaterialTheme.colorScheme.error)
-            Text("请确认来源可信且有权访问。保存后保持停用，需手动启用。只保留上一版供恢复。",color=Muted)
+            Text(if(old==null)"安装后启用，搜源时会发送片名。仅安装可信且有权使用的规则。" else "更换后保持停用，核对后请手动启用。",color=Muted)
         }
     },confirmButton={TextButton(confirm){Text(action)}},dismissButton={TextButton(close){Text("取消")}})
 }

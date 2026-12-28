@@ -76,6 +76,12 @@ class Library(context: Context) {
         auto=value
         prefs.edit().putBoolean("auto",value).apply()
     }
+    internal fun installNew(batch:List<Rule>):Int {
+        val next=mergeNewRules(rules,batch)
+        val count=next.size-rules.size
+        if(count>0)configure(next)
+        return count
+    }
     fun configure(entries:List<StoredRule>) {
         val array=JSONArray()
         entries.forEach { array.put(it.json()) }

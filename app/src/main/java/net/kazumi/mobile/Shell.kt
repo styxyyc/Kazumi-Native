@@ -60,40 +60,49 @@ internal fun Segments(items:List<String>,selected:Int,modifier:Modifier=Modifier
 @Composable
 private fun TabBar(s:Session,sheet:GraphicsLayer,modifier:Modifier=Modifier){
     val names=listOf("首页","媒体库","时间表","搜索")
-    val icons=listOf(Icons.Default.Home,Icons.AutoMirrored.Filled.List,Icons.Default.DateRange,Icons.Default.Search)
-    var origin by remember {mutableStateOf(Offset.Zero)}
-    Box(modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent,Paper.copy(.42f))))
-        .navigationBarsPadding().padding(horizontal=18.dp,vertical=9.dp),contentAlignment=Alignment.Center){
-        Box(Modifier.widthIn(max=540.dp).fillMaxWidth().shadow(8.dp,CircleShape).clip(CircleShape)
-            .border(1.dp,Color.White.copy(if(Dark).16f else .88f),CircleShape)){
-            Box(Modifier.matchParentSize().onGloballyPositioned { origin=it.positionInRoot() }
-                .blur(18.dp).drawBehind {
-                    translate(-origin.x,-origin.y){ drawLayer(sheet) }
-                })
-            Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(if(Dark)listOf(Color(0xC520242A),Color(0xD40F1116)) else listOf(Color.White.copy(.74f),Color(0xACF6F9FC))))){
-                names.forEachIndexed {index,name->
-                    val active=s.tab==index
-                    Column(Modifier.weight(1f).padding(4.dp).clip(CircleShape)
-                        .background(if(active)Teal.copy(.13f) else Color.Transparent)
-                        .semantics {selected=active}.clickable(role=Role.Tab){
-                            s.switchTo(index)
-                        }.padding(vertical=5.dp),horizontalAlignment=Alignment.CenterHorizontally){
-                        val color=if(active)Teal else Ink
-                        val cutout=Paper
-                        if(index==1)Canvas(Modifier.size(23.dp)){
-                            val u=size.width/24
-                            for(i in 0..2){
-                                rotate(if(i==2)-12f else 0f,pivot=Offset((5+6*i)*u,5*u)){
-                                    drawRoundRect(color,Offset((3+6*i)*u,3*u),Size(4*u,18*u),CornerRadius(1.3f*u))
-                                    drawLine(cutout.copy(.65f),Offset((4+6*i)*u,7*u),Offset((6+6*i)*u,7*u),strokeWidth=u)
-                                }
-                            }
-                        }else Icon(icons[index],null,Modifier.size(23.dp),tint=color)
-                        Text(name,color=color,fontSize=11.sp,lineHeight=15.sp,fontWeight=FontWeight.SemiBold)
+    @Composable fun RowScope.tab(index:Int){
+        val active=s.tab==index
+        val tint=if(active)Teal else Ink
+        Column(Modifier.weight(1f).height(56.dp).clip(CircleShape)
+            .background(if(active && index!=3)Ink.copy(.09f) else Color.Transparent)
+            .semantics {selected=active}.clickable(role=Role.Tab){s.switchTo(index)},
+            verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally){
+            when(index){
+                0 -> Icon(Icons.Default.Home,null,Modifier.size(27.dp),tint=tint)
+                3 -> Icon(Icons.Default.Search,"搜索",Modifier.size(32.dp),tint=tint)
+                else -> Canvas(Modifier.size(25.dp)){
+                    val u=size.width/24
+                    fun line(x:Float,y:Float,x2:Float,y2:Float,w:Float=2f)=drawLine(tint,Offset(x*u,y*u),Offset(x2*u,y2*u),w*u,StrokeCap.Round)
+                    if(index==1){
+                        line(8f,2f,16f,2f)
+                        line(5f,5.5f,19f,5.5f)
+                        drawRoundRect(tint,Offset(2*u,8*u),Size(20*u,15*u),CornerRadius(3*u))
+                    }else{
+                        drawRoundRect(tint,Offset(2*u,4*u),Size(20*u,18*u),CornerRadius(3*u),style=androidx.compose.ui.graphics.drawscope.Stroke(2*u))
+                        line(2f,9f,22f,9f)
+                        line(7f,2f,7f,6f)
+                        line(17f,2f,17f,6f)
+                        for(x in 6..18 step 4)for(y in 13..17 step 4)drawCircle(tint,u,Offset(x*u,y*u))
                     }
                 }
             }
+            if(index!=3)Text(names[index],fontSize=11.sp,lineHeight=14.sp,color=tint,fontWeight=FontWeight.SemiBold)
         }
+    }
+    @Composable fun Glass(mod:Modifier,content:@Composable RowScope.()->Unit){
+        var origin by remember {mutableStateOf(Offset.Zero)}
+        Box(mod.height(64.dp).shadow(7.dp,CircleShape).clip(CircleShape)
+            .border(1.dp,Color.White.copy(if(Dark).18f else .85f),CircleShape)){
+            Box(Modifier.matchParentSize().onGloballyPositioned {origin=it.positionInRoot()}
+                .blur(18.dp).drawBehind {translate(-origin.x,-origin.y){drawLayer(sheet)}})
+            Row(Modifier.fillMaxSize().background(Paper.copy(if(Dark).72f else .67f)).padding(4.dp),
+                verticalAlignment=Alignment.CenterVertically,content=content)
+        }
+    }
+    Row(modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal=18.dp,vertical=9.dp),
+        horizontalArrangement=Arrangement.spacedBy(12.dp)){
+        Glass(Modifier.weight(1f)){for(i in 0..2)tab(i)}
+        Glass(Modifier.width(64.dp)){tab(3)}
     }
 }
 

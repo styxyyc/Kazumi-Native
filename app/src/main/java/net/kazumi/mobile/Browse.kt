@@ -185,7 +185,7 @@ internal fun FollowButton(book:CollectionBook,show:Show,overlay:Boolean=false){
 }
 
 @Composable
-private fun Hero(s:Session,shows:List<Show>,recent:Pair<Show,Mark>?){
+private fun Hero(s:Session,shows:List<Show>){
     val pages=shows.take(5)
     if(pages.isEmpty())return
     val pager=rememberPagerState(pageCount={pages.size})
@@ -194,8 +194,8 @@ private fun Hero(s:Session,shows:List<Show>,recent:Pair<Show,Mark>?){
     val accessible=androidx.compose.ui.platform.LocalAccessibilityManager.current
     // Don't cancel our own animation when the pager starts scrolling.
     val dragging by pager.interactionSource.collectIsDraggedAsState()
-    LaunchedEffect(paused,dragging,pages,accessible,recent){
-        if(!paused && !dragging && pages.size>1 && recent==null){
+    LaunchedEffect(paused,dragging,pages,accessible){
+        if(!paused && !dragging && pages.size>1){
             val delayMs=accessible?.calculateRecommendedTimeoutMillis(7500L,true,true,true) ?:7500L
             while(true){
                 kotlinx.coroutines.delay(delayMs)
@@ -205,29 +205,23 @@ private fun Hero(s:Session,shows:List<Show>,recent:Pair<Show,Mark>?){
             }
         }
     }
-    Box(Modifier.padding(horizontal=17.dp).fillMaxWidth().clip(RoundedCornerShape(23.dp))){
+    Box(Modifier.padding(horizontal=19.dp).fillMaxWidth().clip(RoundedCornerShape(25.dp))){
         HorizontalPager(pager,Modifier.fillMaxWidth(),key={pages[it].id}) { i->
             val show=pages[i]
-            val mark=recent?.takeIf {it.first.id==show.id}?.second
-            Box(Modifier.fillMaxWidth().heightIn(min=292.dp).clickable {s.open(show)}){
+            Box(Modifier.fillMaxWidth().heightIn(min=316.dp).clickable {s.open(show)}){
                 Artwork(show,Modifier.matchParentSize(),wide=true)
                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(
-                    0f to Color.Transparent,.19f to Color.Black.copy(.03f),.43f to Color.Black.copy(if(mark==null).29f else .48f),.85f to Color.Black.copy(.79f),1f to Color.Black.copy(.87f))))
+                    0f to Color.Transparent,.19f to Color.Black.copy(.03f),.43f to Color.Black.copy(.32f),.85f to Color.Black.copy(.79f),1f to Color.Black.copy(.87f))))
                 Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start=19.dp,end=20.dp,bottom=31.dp)){
                     Spacer(Modifier.height(108.dp))
-                    if(mark!=null)Text((if(mark.time>0)"继续观看" else "接着看")+"  ·  第 ${mark.episode} 集",
-                        color=Color.White,fontSize=13.sp)
                     Text(show.title,fontSize=23.sp,lineHeight=29.sp,fontWeight=FontWeight.Bold,color=Color.White,
                         maxLines=2,overflow=TextOverflow.Ellipsis)
                     Spacer(Modifier.height(4.dp))
-                    if(mark!=null && mark.duration>0){
-                        Text(stamp(mark.time)+"  /  "+stamp(mark.duration),color=Color.White,fontSize=13.sp)
-                        ProgressRail(mark.fraction,Modifier.fillMaxWidth().padding(top=8.dp),Color.White,Color.White.copy(.34f))
-                    }else Meta(show)
+                    Meta(show)
                     Row(Modifier.padding(top=13.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
                         Button({s.open(show,true)},Modifier.heightIn(min=48.dp),colors=ButtonDefaults.buttonColors(Color.White,NightInk)){
                             Icon(Icons.Default.PlayArrow,null,Modifier.size(21.dp))
-                            Text(if(mark==null)"播放" else if(mark.time==0L)"下一集" else "续播",fontWeight=FontWeight.Bold,fontSize=16.sp)
+                            Text("播放",fontWeight=FontWeight.Bold,fontSize=16.sp)
                         }
                         FollowButton(s.library.book,show,true)
                     }
@@ -241,7 +235,7 @@ private fun Hero(s:Session,shows:List<Show>,recent:Pair<Show,Mark>?){
                         .background(if(index==pager.currentPage)Color.White else Color.White.copy(.45f),CircleShape))
                 }
             }
-            if(recent==null)IconButton({paused=!paused},Modifier.align(Alignment.BottomEnd).padding(end=8.dp,bottom=6.dp)){
+            IconButton({paused=!paused},Modifier.align(Alignment.BottomEnd).padding(end=8.dp,bottom=6.dp)){
                 if(paused)Icon(Icons.Default.PlayArrow,"继续轮播",Modifier.size(19.dp),tint=Color.White)
                 else Canvas(Modifier.size(13.dp).semantics{contentDescription="暂停轮播"}){
                     for(x in listOf(.15f,.62f))drawRoundRect(Color.White.copy(.85f),
@@ -265,14 +259,22 @@ internal fun Home(s:Session,style:Appearance){
     var customizing by rememberSaveable {mutableStateOf(false)}
     if(customizing)StylePanel(style){customizing=false}
     val ongoing=remember(s.library.shows,s.library.revision){s.library.continuations()}
-    val recent=ongoing.firstOrNull()
-    val featured=(listOfNotNull(recent?.first)+s.popular.orEmpty()+s.catalog.selection).distinctBy {it.id}
+    var batch by rememberSaveable { mutableIntStateOf(0) }
+    fun rotated(list:List<Show>):List<Show>{
+        if(list.size<=1)return list
+        val offset=(batch * 5) % list.size
+        return list.drop(offset)+list.take(offset)
+    }
+    val featured=rotated((s.popular.orEmpty()+s.season.orEmpty()+s.catalog.selection).distinctBy {it.id})
     var about by remember {mutableStateOf(false)}
     var settings by remember {mutableStateOf(false)}
     var wall by rememberSaveable {mutableStateOf("")}
     if(about) About {about=false}
-    val shelves=linkedMapOf("今日放送" to s.today.orEmpty(),"当季新番" to s.season.orEmpty(),
-        "热门动画" to s.popular.orEmpty(),"高分作品" to s.ranked.orEmpty(),"动画精选" to s.catalog.selection)
+    val shelves=linkedMapOf("今日放送" to s.today.orEmpty(),"当季新番" to rotated(s.season.orEmpty()),
+        "热门动画" to rotated(s.popular.orEmpty()),"高分作品" to rotated(s.ranked.orEmpty()),
+        "正在追番" to s.library.shows.filter {s.library.book.info(it.id).status==1},
+        "我的喜爱" to s.library.shows.filter {it.id.toString() in s.library.favorites},
+        "本地视频" to s.library.shows.filter {it.id<0})
     if(wall.isNotEmpty()){
         androidx.activity.compose.BackHandler {wall=""}
         Column {
@@ -285,10 +287,12 @@ internal fun Home(s:Session,style:Appearance){
         item {
             Row(Modifier.fillMaxWidth().padding(top=5.dp,end=17.dp),horizontalArrangement=Arrangement.End){
                 Frosted {
+                    ShuffleButton {batch++}
                     RoundAction(Icons.Default.Add,"打开视频、文件夹或 HTTPS 直链"){s.privateShow()}
                     Box{
                         RoundAction(Icons.Default.Settings,"设置"){settings=true}
                         DropdownMenu(settings,{settings=false}){
+                            DropdownMenuItem({Text("规则仓库")},{settings=false;s.rulePage="catalog"})
                             DropdownMenuItem({Text("视频源与网络设置")},{settings=false;s.rulePage="manage"})
                             DropdownMenuItem({Text("外观与首页")},{settings=false;customizing=true})
                             DropdownMenuItem({Text("片库备份")},{settings=false;s.switchTo(1,false);s.libraryPanel="备份"})
@@ -300,36 +304,85 @@ internal fun Home(s:Session,style:Appearance){
             Text("Kazumi",Modifier.padding(start=17.dp,top=6.dp,bottom=9.dp),fontSize=32.sp,lineHeight=39.sp,
                 fontWeight=FontWeight.Bold,letterSpacing=(-.9).sp)
         }
-        item {Hero(s,featured,recent)}
-        if(ongoing.size>1)item{
-            Section("继续观看"){s.libraryTab="历史";s.switchTo(1,false)}
-            LazyRow(contentPadding=PaddingValues(horizontal=17.dp),horizontalArrangement=Arrangement.spacedBy(14.dp)){
-                items(ongoing,key={it.first.id}){ (show,m)->
-                    Row(Modifier.width(205.dp).clip(RoundedCornerShape(12.dp)).clickable{s.open(show,true)},verticalAlignment=Alignment.CenterVertically){
-                        Artwork(show,Modifier.width(60.dp).aspectRatio(.70f).clip(RoundedCornerShape(11.dp)))
-                        Column(Modifier.padding(start=10.dp,end=6.dp)){
-                            Text(show.title,maxLines=2,fontWeight=FontWeight.Bold,fontSize=14.sp,lineHeight=19.sp,overflow=TextOverflow.Ellipsis)
-                            Text("第 ${m.episode} 集  ·  "+if(m.time>0L)stamp(m.time) else "下一集",fontSize=12.sp,color=Muted)
-                            if(m.duration>0L)ProgressRail(m.fraction,Modifier.fillMaxWidth().padding(top=5.dp))
+        val failed=s.failedFeeds.filterTo(mutableSetOf()) {it.section !in style.hidden}
+        if(failed.isNotEmpty())item{FeedNotice(s,failed)}
+        style.order.filterNot {it in style.hidden}.forEach {name->
+            val list=shelves[name].orEmpty()
+            when {
+                name=="继续观看" && ongoing.isNotEmpty()->item(key=name){
+                    Section(name){s.libraryTab="历史";s.switchTo(1,false)}
+                    if(ongoing.size==1){
+                        val (show,m)=ongoing.first()
+                        Row(Modifier.fillMaxWidth().clickable{s.open(show)}.padding(start=19.dp,end=14.dp),
+                            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(13.dp)){
+                            ResumeImage(show,Modifier.width(128.dp).height(79.dp)){s.open(show,true)}
+                            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(5.dp)){
+                                Text(show.title,fontSize=17.sp,fontWeight=FontWeight.Bold,maxLines=2,overflow=TextOverflow.Ellipsis)
+                                Text("第 ${m.episode} 集"+if(m.duration>0)" · 还剩 "+stamp(m.duration-m.time) else "",
+                                    color=Muted,fontSize=12.sp,lineHeight=16.sp)
+                                if(m.fraction>0)ProgressRail(m.fraction)
+                            }
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight,"详情",tint=Muted)
+                        }
+                    }else LazyRow(contentPadding=PaddingValues(horizontal=19.dp),horizontalArrangement=Arrangement.spacedBy(14.dp)){
+                        items(ongoing.take(20),key={it.first.id}){(show,m)->
+                            Column(Modifier.width(210.dp).clickable{s.open(show)}){
+                                ResumeImage(show,Modifier.fillMaxWidth().height(126.dp)){s.open(show,true)}
+                                if(m.duration>0)ProgressRail(m.fraction,Modifier.padding(top=4.dp))
+                                Text(show.title,Modifier.padding(top=5.dp),maxLines=1,overflow=TextOverflow.Ellipsis,fontWeight=FontWeight.SemiBold)
+                                Text("第 ${m.episode} 集"+if(m.duration>0)" · 还剩 "+stamp(m.duration-m.time) else "",color=Muted,fontSize=12.sp)
+                            }
                         }
                     }
+                    Spacer(Modifier.height(22.dp))
+                }
+                name=="精选推荐" && featured.isNotEmpty()->item(key=name){key(batch){Hero(s,featured)}}
+                list.isNotEmpty()->item(key=name){
+                    Section(name){if(name=="今日放送")s.switchTo(2,false) else wall=name}
+                    Posters(s,list)
                 }
             }
         }
-        val failed=s.failedFeeds.filterTo(mutableSetOf()) {it.section !in style.hidden}
-        if(failed.isNotEmpty())item{FeedNotice(s,failed)}
-        style.order.forEach { name->
-            val list=shelves[name].orEmpty()
-            if(name !in style.hidden && list.isNotEmpty())item(key=name){
-            Section(name){if(name=="今日放送")s.switchTo(2,false) else wall=name}
-            Posters(s,list)
-        }}
+        item {
+            Box(Modifier.fillMaxWidth().padding(vertical=22.dp),contentAlignment=Alignment.Center){
+                FilledTonalButton({customizing=true}){Text("自定义首页")}
+            }
+        }
+    }
+}
+
+@Composable
+private fun ResumeImage(show:Show,modifier:Modifier,play:()->Unit){
+    Box(modifier.clip(RoundedCornerShape(15.dp)).clickable(onClick=play),contentAlignment=Alignment.Center){
+        Artwork(show,Modifier.matchParentSize(),wide=true)
+        Box(Modifier.matchParentSize().background(Color.Black.copy(.18f)))
+        Icon(Icons.Default.PlayArrow,"继续播放",Modifier.size(43.dp).background(Color.Black.copy(.4f),CircleShape).padding(7.dp),tint=Color.White)
+    }
+}
+
+@Composable
+private fun ShuffleButton(action:()->Unit){
+    IconButton(action,Modifier.size(48.dp)){
+        val tint=Teal
+        Canvas(Modifier.size(23.dp).semantics {contentDescription="换一批"}){
+            val u=size.width/24
+            for(i in listOf(1f,-1f)){
+                fun y(v:Float)=(12+(v-12)*i)*u
+                val path=Path().apply {
+                    moveTo(2*u,y(6f))
+                    cubicTo(11*u,y(6f),11*u,y(18f),18*u,y(18f))
+                    lineTo(22*u,y(18f))
+                    moveTo(19*u,y(15f));lineTo(22*u,y(18f));lineTo(19*u,y(21f))
+                }
+                drawPath(path,tint,style=androidx.compose.ui.graphics.drawscope.Stroke(2*u,cap=StrokeCap.Round,join=StrokeJoin.Round))
+            }
+        }
     }
 }
 
 @Composable
 internal fun Section(name:String,open:(()->Unit)?=null) {
-    Row(Modifier.padding(start=17.dp,top=12.dp,bottom=3.dp)
+    Row(Modifier.padding(start=19.dp,top=17.dp,bottom=5.dp)
         .then(if(open==null)Modifier else Modifier.clickable(onClick=open)).heightIn(min=42.dp),
         verticalAlignment=Alignment.CenterVertically){
         Text(name,fontWeight=FontWeight.Bold,fontSize=19.sp)
@@ -340,7 +393,7 @@ internal fun Section(name:String,open:(()->Unit)?=null) {
 @Composable
 internal fun Posters(s: Session, shows: List<Show>) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val width = ((maxWidth-56.dp)/3).coerceIn(96.dp,142.dp)
+        val width = (maxWidth*.326f).coerceIn(112.dp,142.dp)
         LazyRow(contentPadding=PaddingValues(horizontal=16.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
             items(shows,key={it.id}) { Tile(it,s,Modifier.width(width)) }
         }

@@ -179,9 +179,9 @@ fun Sources(s: Session, show: Show) {
                     }
                     if(show.id>0) {
                         val count=s.library.rules.count{it.enabled}
-                        ActionLine(Icons.Default.Search,if(count>0)"规则搜源" else "配置视频源",
-                            if(count>0)"从 $count 个已启用的来源查找本作" else "导入并启用可信规则，或在下方选择本地视频",!busy){
-                            s.rulePage=if(count>0)"search" else "manage"
+                        ActionLine(Icons.Default.Search,if(count>0)"规则搜源" else "规则仓库 · 一键安装全部",
+                            if(count>0)"从 $count 个已启用的来源查找本作" else "从仓库添加视频源，或在下方选择本地视频",!busy){
+                            s.rulePage=if(count>0)"search" else "catalog"
                         }
                     }
                     ActionLine(Icons.Default.PlayArrow,"选择本地视频","支持多选，按文件名核对集号",!busy){

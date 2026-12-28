@@ -126,8 +126,6 @@ fun DetailPage(s: Session, show: Show) {
                     Text((if ((mark?.resume ?: 0L)>0)"续播" else "播放")+"第 $n 集",fontWeight=FontWeight.Bold,maxLines=1)
                 }
                 FollowButton(s.library.book,show)
-                FilledTonalButton({s.edit(n)},Modifier.heightIn(min=48.dp),contentPadding=PaddingValues(horizontal=13.dp),
-                    colors=ButtonDefaults.filledTonalButtonColors(containerColor=Mist,contentColor=Ink)) {Text("选源")}
             }
             if(id<0 && s.library.shows.any {it.id==id}) PrivateInfo(s,show)
             if (show.summary.isNotBlank()) {
