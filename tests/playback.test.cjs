@@ -311,3 +311,47 @@ test('only foreground startup failure requests recovery once, never after a fram
   players[2].emit('error',{code:10})
   assert.deepEqual(failures,[2])
 })
+
+test('stall waits five seconds, keeps exact position and cancels on renewed movement',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  const {p}=setup(), calls=[]
+  p.onStall=(n,ms,valid)=>calls.push({n,ms,valid})
+  await p.open(url,'screen',3,0)
+  const native=players[0]
+  native.emit('startRenderFrame')
+  native.emit('timeUpdate',81347)
+  t.mock.timers.tick(4999)
+  native.emit('timeUpdate',81347)
+  assert.equal(calls.length,0)
+  t.mock.timers.tick(1)
+  assert.deepEqual([calls[0].n,calls[0].ms,calls[0].valid()],[3,81347,true])
+  native.emit('timeUpdate',82000)
+  assert.equal(calls[0].valid(),false)
+  p.scrub(true)
+  t.mock.timers.tick(5500)
+  assert.equal(calls.length,1)
+  p.scrub(false)
+  t.mock.timers.tick(5000)
+  assert.equal(calls.length,2)
+  p.seek(90000)
+  assert.equal(calls[1].valid(),false)
+})
+test('pending recovery is invalidated by background, pause, end and close',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  for(const action of ['pause','background','end','close']){
+    const {p}=setup()
+    let live
+    p.onStall=(n,ms,valid)=>live=valid
+    await p.open(url,'screen',2,0)
+    const native=players.at(-1)
+    native.emit('startRenderFrame')
+    native.emit('timeUpdate',13000)
+    t.mock.timers.tick(5100)
+    assert.ok(live())
+    if(action==='end') native.update('completed')
+    else if(action==='background') p.background(true)
+    else p[action]()
+    assert.equal(live(),false)
+    p.close()
+  }
+})

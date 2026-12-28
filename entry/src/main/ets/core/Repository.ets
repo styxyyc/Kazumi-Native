@@ -63,7 +63,7 @@ async function check(item: ListedRule, http: Reader): Promise<CheckResult> {
       return { preview: preview, failed: false }
     }
   } catch (_) {
-    // Web and older formats are intentionally omitted. No source site is contacted here.
+    // Unsupported formats are omitted. No source site is contacted here.
   }
   return { failed: false }
 }

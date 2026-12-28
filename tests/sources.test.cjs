@@ -108,3 +108,63 @@ test('configuration failures, invalid links and no matches remain distinguishabl
   assert.deepEqual(await rule.search('a', { get: () => '{"data":{"items":[]}}' }), [])
   await assert.rejects(rule.search('a', { get: () => Promise.reject(Error('断网')) }), /断网/)
 })
+
+test('MacCMS endpoint builds a direct-only JSON rule and quotes the keyword',async()=>{
+  const endpoint='https://feed.example.org/api.php/provide/vod/'
+  const provider=new S.Source(S.ruleBody(endpoint))
+  const http={async get(url){
+    if(url===endpoint+'?ac=list&wd=A%26B') return JSON.stringify({list:[{vod_id:7,vod_name:'A&B'}]})
+    assert.equal(url,endpoint+'?ac=detail&ids=7')
+    return JSON.stringify({list:[{vod_play_from:'HD',vod_play_url:'1$https://v.example.org/1.mp4#2$https://v.example.org/2.m3u8'}]})
+  }}
+  assert.equal((await provider.search('A&B',http))[0].key,'7')
+  assert.deepEqual((await provider.clips('7',http)).map(c=>c.number),[1,2])
+  for(const bad of [endpoint+'?token=x',endpoint.replace('https','http'),endpoint.replace('feed.example.org','localhost')]){
+    assert.throws(()=>S.ruleBody(bad))
+  }
+})
+test('API 9 and 10 page-assisted feeds use only direct URLs and never request episode pages',async()=>{
+  for(const version of ['9','10']){
+    const cfg=structuredClone(api)
+    cfg.api=version
+    cfg.useWebview=true
+    cfg.chapterApiConfig.episodePage={url:'https://web.example.org/player/@source'}
+    cfg.chapterApiConfig.request.query.limit=30
+    const provider=new S.Source(JSON.stringify(cfg))
+    const response=play=>({get:async url=>{
+      assert.equal(url,'https://v.example.org/watch?ref=4&limit=30')
+      return JSON.stringify({roads:'main',play})
+    }})
+    const list=await provider.clips('4',response('1$https://v.example.org/1.mp4#2$https://v.example.org/player.html'))
+    assert.equal(list.length,1)
+    await assert.rejects(provider.clips('4',response('1$opaque')),/直链/)
+  }
+})
+test('recovery preserves episode offsets and ignores duplicate mirrors or cancelled requests',async()=>{
+  const {backup}=load('core/Match')
+  const rules=[{...item,body:JSON.stringify({name:'test',library:[{title:show.title,roads:'A$$$B',episodes:'13$https://v.example.org/a.mp4$$$13$https://v.example.org/b.mp4'}]})}]
+  const old={kind:'rule',number:1,value:'0',ruleId:10,road:'A',sourceNumber:13,label:'13'}
+  const args=[show,old,12,rules,stub]
+  const found=await backup(...args,()=>true,[],'https://v.example.org/a.mp4')
+  assert.equal(found.bindings[0].number,1)
+  assert.equal(found.bindings[0].road,'B')
+  assert.equal(await backup(...args,()=>false,[],'a'),undefined)
+  assert.equal(await backup(...args,()=>true,[],'https://v.example.org/b.mp4'),undefined)
+})
+
+test('backup skips a failed provider, preserves selected episode and stops after cancellation',async()=>{
+  const {backup}=load('core/Match')
+  const old={kind:'rule',number:1,value:'0',ruleId:10,road:'主线',sourceNumber:1,label:'1'}
+  const custom=(id,file)=>({...item,id,body:JSON.stringify({name:'backup',library:[
+    {title:show.title,roads:'HD',episodes:'1$https://v.example.org/'+file+'.mp4'}]})})
+  const providers=[item,custom(11,'old'),custom(12,'bad'),custom(13,'good')]
+  const found=await backup(show,old,12,providers,stub,()=>true,[12],'https://v.example.org/old.mp4')
+  assert.equal(found.bindings[0].ruleId,13)
+  assert.equal(found.bindings[0].number,1)
+  assert.equal(found.link.url,'https://v.example.org/good.mp4')
+  let valid=true
+  const network={async get(){valid=false;return JSON.stringify({data:{items:[{name:show.title,id:3}]}})}}
+  const rules=[item,{...item,id:11,body:JSON.stringify(api)},custom(13,'good')]
+  assert.equal(await backup(show,old,12,rules,network,()=>valid,[],'old'),undefined)
+  assert.equal(await backup(show,{...old,kind:'file'},12,providers,stub,()=>true,[],'old'),undefined)
+})

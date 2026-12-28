@@ -21,7 +21,7 @@ interface LocalTitle {
 interface RequestSpec {
   method?: string
   url: string
-  query?: Record<string, string>
+  query?: Record<string, string | number>
   headers?: Record<string, string>
 }
 
@@ -32,7 +32,12 @@ interface SearchSpec {
   sourcePath: string
 }
 
+interface PageSpec {
+  url: string
+}
+
 interface ChapterSpec {
+  episodePage?: PageSpec
   request: RequestSpec
   format?: string
   roadNamesPath?: string
@@ -254,7 +259,8 @@ function endpoint(req: RequestSpec, variable: string, value: string): string {
   const args: string[] = []
   let count = 0
   for (const key of Object.keys(fields)) {
-    const word = fields[key]
+    const field = fields[key]
+    const word = typeof field === 'number' && Number.isFinite(field) ? field.toString() : field
     if (typeof word !== 'string' || !/^[a-zA-Z0-9_.-]+$/.test(key) || word.length > 512 ||
       /token|password|auth|cookie|secret|apikey|api_key/i.test(key)) {
       throw new Error('查询参数不受支持，请勿填写密钥或认证信息。')
@@ -313,6 +319,28 @@ function splitClips(names: string, data: string, host: string, roadSep: string =
   return out
 }
 
+// Convert a public MacCMS JSON endpoint into the same validated, persistable rule format.
+export function ruleBody(input: string): string {
+  const url = input.trim()
+  if (!/^https?:/i.test(url)) {
+    return url
+  }
+  const host = hostOf(url)
+  if (!host || !/^https:\/\/[a-z0-9.-]+(?::443)?\/(?:[a-z0-9_-]+\/)*(?:api\.php\/provide\/vod|provide\/vod)\/?$/i.test(url)) {
+    throw new Error('请粘贴 HTTPS 的 MacCMS 视频接口地址，不含参数或凭据。')
+  }
+  const searchQuery: Record<string, string> = { 'ac': 'list', 'wd': '@keyword' }
+  const chapterQuery: Record<string, string> = { 'ac': 'detail', 'ids': '@source' }
+  const spec: Config = {
+    name: host.slice(0, 60), api: '10', useWebview: false, searchMode: 'api', chapterMode: 'api',
+    searchApiConfig: { request: { url: url, query: searchQuery }, listPath: '$.list[*]',
+      namePath: '$.vod_name', sourcePath: '$.vod_id' },
+    chapterApiConfig: { request: { url: url, query: chapterQuery }, format: 'delimited',
+      roadNamesPath: '$.list[0].vod_play_from', roadEpisodesPath: '$.list[0].vod_play_url' }
+  }
+  return JSON.stringify(spec)
+}
+
 export class Source {
   private cfg: Config
   private searchRef: string = ''
@@ -349,9 +377,11 @@ export class Source {
     }
     const search = config.searchApiConfig
     const chapter = config.chapterApiConfig
-    if (String(config.api) !== '10' || config.searchMode !== 'api' || config.chapterMode !== 'api' ||
-      config.useWebview !== false || !search || !chapter) {
-      throw new Error('请选择本地索引或无需网页解析的 Kazumi API 10 JSON 规则。')
+    const directSubset = config.useWebview === true && chapter?.format === 'delimited' &&
+      typeof chapter.episodePage?.url === 'string' && !!hostOf(chapter.episodePage.url.split('@')[0])
+    if (!['9', '10'].includes(String(config.api)) || config.searchMode !== 'api' || config.chapterMode !== 'api' ||
+      (config.useWebview !== false && !directSubset) || !search || !chapter) {
+      throw new Error('请选择本地索引或能返回直链的 Kazumi API 9/10 JSON 规则。')
     }
     this.host = hostOf(endpoint(search.request, '@keyword', 'a'))
     if (!this.host || this.host !== hostOf(endpoint(chapter.request, '@source', 'a'))) {
@@ -435,6 +465,9 @@ export class Source {
           }
         }
       }
+    }
+    if (!out.length && this.cfg.useWebview) {
+      throw new Error('此来源未返回媒体直链，暂不支持网页播放器。请选择其他来源。')
     }
     if (!out.length) {
       throw new Error('没有可播放的分集。请核对线路和 HTTPS 直链格式。')

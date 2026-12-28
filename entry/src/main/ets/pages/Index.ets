@@ -4,7 +4,7 @@ import { Binding, Entry as LibraryRow, Library, Show, RuleItem, Episode,
   canAdvance, progress, suggested, countOf, record, resumeMs } from '../core/Model'
 import { Feed, BGM, HOT, RANK, todayId, blankFeed, parseDays, parsePage, parseTrending,
   parseDetail, search, episodes } from '../core/Catalog'
-import { match } from '../core/Match'
+import { match, backup } from '../core/Match'
 import { MediaLink, resolveLink } from '../core/Sources'
 import { Store, pickFile, fileBinding, remember } from '../platform/Store'
 import { Network } from '../platform/Network'
@@ -63,6 +63,8 @@ struct Index {
   private searchSeq: number = 0
   private subjectSeq: number = 0
   private playSeq: number = 0
+  private recoveryHttp: Network = new Network()
+  private stalledRules: number[] = []
   private failedRules: number[] = []
   private proposed: Binding[] = []
   private feedSeq: number = 0
@@ -80,6 +82,10 @@ struct Index {
       }
     } catch (_) {
       this.storeError = '本机存储暂不可用。'
+    }
+    this.player.onRecoveryCancel = () => this.recoveryHttp.cancel()
+    this.player.onStall = (n: number, ms: number, valid: () => boolean) => {
+      this.recoverStall(n, ms, valid)
     }
     this.player.onStartupFailure = (n: number) => {
       if (n === this.active && this.library.auto && this.proposed.length > 0 &&
@@ -401,6 +407,36 @@ struct Index {
     this.play(n || suggested(this.item(), countOf(this.current, this.item(), this.chapters)))
   }
 
+  private async recoverStall(n: number, ms: number, valid: () => boolean): Promise<void> {
+    const old = bindingAt(this.item(), n)
+    const request = this.request
+    if (!old || old.kind !== 'rule' || !request || this.active !== n || !this.library.auto ||
+      this.stalledRules.includes(old.ruleId) || this.stalledRules.length >= 2) {
+      return
+    }
+    const seq = this.playSeq
+    const live = (): boolean => valid() && seq === this.playSeq
+    try {
+      const result = await backup(this.current, old, countOf(this.current, this.item(), this.chapters),
+        this.library.rules, this.recoveryHttp, live, this.stalledRules, request.link.url)
+      if (!live() || !result) {
+        return
+      }
+      const replacement = result.bindings.find((b: Binding) => b.number === n)
+      if (!replacement) {
+        return
+      }
+      this.stalledRules.push(old.ruleId)
+      this.failedRules = this.stalledRules.slice()
+      this.player.close()
+      this.proposed = [replacement]
+      this.request = { episode: n, link: result.link, source: replacement.name, label: request.label, position: ms }
+      this.toast('播放卡顿，正在切换至 ' + replacement.name)
+    } catch (_) {
+      // Keep the original player alive and leave the manual source control available.
+    }
+  }
+
   private hasAlternative(): boolean {
     const id = this.proposed.find((b: Binding) => b.number === this.active)?.ruleId ||
       bindingAt(this.item(), this.active)?.ruleId
@@ -425,6 +461,7 @@ struct Index {
       const prior = bindingAt(this.item(), n)
       const skip = proposedRule || prior?.ruleId
       if (!alternate) {
+        this.stalledRules = []
         this.failedRules = []
       } else if (skip && !this.failedRules.includes(skip)) {
         this.failedRules.push(skip)

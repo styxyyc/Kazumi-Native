@@ -145,6 +145,7 @@ export struct Player {
 
   private beginSlide(): void {
     if (this.current.duration > 0 && (this.current.state === 'playing' || this.current.state === 'paused')) {
+      this.engine.scrub(true)
       this.slideStart = this.current.position
       this.drag = this.current.position
       this.controls = true
@@ -160,6 +161,7 @@ export struct Player {
 
   private endSlide(apply: boolean): void {
     if (this.slideStart >= 0) {
+      this.engine.scrub(false)
       if (apply && this.drag >= 0) {
         this.engine.seek(this.drag)
       }
@@ -316,9 +318,11 @@ export struct Player {
         .onChange((v: number, mode: SliderChangeMode) => {
           if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) {
             this.drag = -1
+            this.engine.scrub(false)
             this.engine.seek(v)
             this.armTimer()
           } else {
+            this.engine.scrub(true)
             this.drag = v
           }
         })

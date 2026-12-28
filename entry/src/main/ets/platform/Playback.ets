@@ -28,6 +28,46 @@ export function policy(uri: string): fileShare.PolicyInfo {
 
 // Only callbacks belonging to the current opening may affect playback or the watch log.
 export class Playback {
+  onStall: (n: number, position: number, valid: () => boolean) => void = () => {}
+  onRecoveryCancel: () => void = () => {}
+  private stallTimer: number = -1
+  private stallVersion: number = 0
+  private recovering: boolean = false
+  private scrubbing: boolean = false
+
+  scrub(active: boolean): void {
+    if (active !== this.scrubbing) {
+      this.scrubbing = active
+      this.watchProgress()
+    }
+  }
+
+  private cancelStall(): void {
+    clearTimeout(this.stallTimer)
+    this.stallVersion++
+    if (this.recovering) {
+      this.recovering = false
+      this.onRecoveryCancel()
+    }
+  }
+
+  private watchProgress(): void {
+    this.cancelStall()
+    if (this.scrubbing || !this.frame.rendered || this.frame.state !== 'playing' || this.seeking || !this.desired ||
+      this.suspended || this.frame.duration <= 0 || this.frame.duration - this.frame.position <= 2000) {
+      return
+    }
+    const version = this.stallVersion
+    const valid = (): boolean => version === this.stallVersion && this.frame.state === 'playing' &&
+      this.desired && !this.suspended && !this.seeking
+    this.stallTimer = setTimeout(() => {
+      if (valid()) {
+        this.recovering = true
+        this.onStall(this.number, this.frame.position, valid)
+      }
+    }, 5000)
+  }
+
   onStartupFailure: (n: number) => void = () => {}
   onFirstFrame: (n: number) => void = () => {}
   onFrame: (value: Frame) => void = () => {}
@@ -56,6 +96,7 @@ export class Playback {
   }
 
   private clearTimers(): void {
+    this.cancelStall()
     clearTimeout(this.timeout)
     clearTimeout(this.seekTimer)
     this.timeout = -1
@@ -104,6 +145,7 @@ export class Playback {
   }
 
   close(): void {
+    this.scrubbing = false
     this.detached = undefined
     this.save()
     this.generation++
@@ -221,6 +263,7 @@ export class Playback {
           this.onFirstFrame(this.number)
         }
         this.frame.message = ''
+        this.watchProgress()
         if (p.state === 'playing') {
           this.guard(25000, '视频长时间没有继续播放，请重试或更换来源。')
         } else {
@@ -237,7 +280,11 @@ export class Playback {
       if (this.frame.state === 'playing' && ms !== this.frame.position && this.frame.rendered) {
         this.guard(25000, '视频长时间没有继续播放，请重试或更换来源。')
       }
+      const moved = ms !== this.frame.position
       this.frame.position = ms
+      if (moved) {
+        this.watchProgress()
+      }
       if (Date.now() - this.lastSave >= 5000) {
         this.save()
       }
@@ -255,6 +302,7 @@ export class Playback {
         this.save()
       }
       this.frame.message = ''
+      this.watchProgress()
       if (p.state === 'prepared' && (!this.desired || this.suspended)) {
         clearTimeout(this.timeout)
       }
@@ -301,12 +349,14 @@ export class Playback {
         }
       } else if (state === 'playing') {
         this.frame.state = 'playing'
+        this.watchProgress()
         if (!this.desired || this.suspended) {
           this.pause()
           return
         }
         this.guard(25000, '视频没有出画或网络中断，请重试或更换来源。')
       } else if (state === 'paused') {
+        this.cancelStall()
         this.desired = false
         this.frame.state = 'paused'
         clearTimeout(this.timeout)
@@ -337,6 +387,7 @@ export class Playback {
   }
 
   pause(): void {
+    this.cancelStall()
     this.desired = false
     if (this.detached) {
       this.detached.autoplay = false
@@ -393,6 +444,7 @@ export class Playback {
     const cycle = this.generation
     const value = Math.round(Math.max(0, Math.min(ms, this.frame.duration - 1)))
     this.target = value
+    this.cancelStall()
     this.seeking = true
     this.frame.message = '正在定位…'
     this.notify()

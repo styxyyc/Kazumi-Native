@@ -1,9 +1,51 @@
 import { Show, RuleItem, Binding } from './Model'
-import { MediaLink, Hit, Source, normalized, exactHit, uniqueClip, mapClips, Reader } from './Sources'
+import { MediaLink, Clip, locate, Hit, Source, normalized, exactHit, uniqueClip, mapClips, Reader } from './Sources'
 
 export interface Candidate {
   bindings: Binding[]
   link: MediaLink
+}
+
+export async function backup(show: Show, current: Binding, limit: number, rules: RuleItem[],
+  http: Reader, valid: () => boolean, excluded: number[], currentUrl: string): Promise<Candidate | undefined> {
+  if (current.kind !== 'rule' || show.id <= 0 || !valid()) {
+    return undefined
+  }
+  const owner = rules.find((r: RuleItem) => r.enabled && r.id === current.ruleId)
+  if (!owner) {
+    return undefined
+  }
+  // Prefer a different provider. Reject a mirror pointing to the same stalled resource.
+  const choices = rules.filter((r: RuleItem) => r.enabled && r.id !== current.ruleId && !excluded.includes(r.id))
+  for (const rule of choices) {
+    if (!valid()) {
+      return undefined
+    }
+    try {
+      const alt = await match(show, current.number, limit, [rule], http, valid)
+      if (alt && valid() && alt.link.url !== currentUrl) {
+        return alt
+      }
+    } catch (_) {
+      // Another enabled rule can still resolve this episode.
+    }
+  }
+  if (!valid() || !current.sourceNumber) {
+    return undefined
+  }
+  const source = new Source(owner.body)
+  const clips = await source.clips(current.value, http)
+  if (!valid()) {
+    return undefined
+  }
+  locate(current, clips)
+  const alt = uniqueClip(clips.filter((c: Clip) => c.road !== current.road && c.url !== currentUrl), current.sourceNumber)
+  if (!alt) {
+    return undefined
+  }
+  const hit: Hit = { title: show.title, key: current.value }
+  const link: MediaLink = { url: alt.url, referer: source.referer(), local: false }
+  return { bindings: mapClips(owner, hit, clips, alt, current.number, limit, true), link: link }
 }
 
 export async function match(show: Show, episode: number, limit: number, rules: RuleItem[],

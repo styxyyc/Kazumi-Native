@@ -2,7 +2,7 @@ import { CatalogHttp } from '../core/Catalog'
 import { http } from '@kit.NetworkKit'
 import { hostOf, Reader } from '../core/Sources'
 
-const AGENT: string = 'styxyyc/Kazumi-Native/0.1.1 (HarmonyOS) (https://github.com/styxyyc/Kazumi-Native)'
+const AGENT: string = 'styxyyc/Kazumi-Native/0.1.2 (HarmonyOS) (https://github.com/styxyyc/Kazumi-Native)'
 
 export class Network implements Reader, CatalogHttp {
   private requests: http.HttpRequest[] = []

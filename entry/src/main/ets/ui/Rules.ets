@@ -1,6 +1,6 @@
 import { common } from '@kit.AbilityKit'
 import { RuleItem } from '../core/Model'
-import { Source } from '../core/Sources'
+import { Source, ruleBody } from '../core/Sources'
 import { inspectRepository, RulePreview } from '../core/Repository'
 import { Network } from '../platform/Network'
 import { pickFile, readConfig } from '../platform/Store'
@@ -52,7 +52,7 @@ export struct Rules {
       }
       this.available = result.available
       this.status = '检查 ' + result.checked.toString() + ' 条，支持 ' + result.available.length.toString() + ' 条。' +
-        (result.failed > 0 ? result.failed.toString() + ' 条读取失败。' : '') + '仅检查格式，未测试站点。'
+        (result.failed > 0 ? result.failed.toString() + ' 条读取失败。' : '') + '只检查格式，网页规则仅取分集直链。'
     } catch (_) {
       if (revision === this.revision) {
         this.status = '无法读取规则仓库，请重试或从设备导入 JSON。'
@@ -68,7 +68,7 @@ export struct Rules {
     this.failure = ''
     this.candidate = undefined
     try {
-      const body = this.text.trim()
+      const body = ruleBody(this.text)
       const parser = new Source(body)
       if (this.rules.some((r: RuleItem) => r.name === parser.name)) {
         this.failure = '已有同名规则。请检查名称后重试。'
@@ -185,7 +185,7 @@ export struct Rules {
             Toggle({ type: ToggleType.Switch, isOn: this.automatic }).selectedColor($r('app.color.accentFill'))
               .onChange((v: boolean) => this.setAuto(v))
           }.width('100%').padding(16).borderRadius(18).backgroundColor($r('app.color.soft'))
-          Text('公开作品未配源时，按片名或原名查找。首次起播失败最多再试两个已启用来源。重名、缺集或多条线路需手动确认。')
+          Text('公开作品未配源时，按片名或原名查找。首次起播失败最多再试两个已启用来源。规则视频卡住 5 秒会尝试按进度换源。关闭此项可停用自动换源。')
             .fontSize(14).lineHeight(21).fontColor($r('app.color.sub'))
           ForEach(this.rules, (rule: RuleItem) => {
             this.ruleRow(rule)
@@ -198,7 +198,7 @@ export struct Rules {
           }.width('100%').margin({ top: 6 })
           this.repository()
           if (this.importing || this.rules.length === 0) {
-            TextArea({ text: this.text, placeholder: '粘贴一条 JSON 规则，或点文件夹从设备导入' })
+            TextArea({ text: this.text, placeholder: '粘贴 JSON 规则或 MacCMS 视频接口地址' })
               .backgroundColor($r('app.color.soft')).height(148).width('100%').fontSize(14)
               .fontColor($r('app.color.ink')).borderRadius(18).padding(15).maxLength(262144)
               .onChange((v: string) => {
@@ -229,10 +229,10 @@ export struct Rules {
           if (this.failure) {
             Notice(this.failure, '关闭', () => this.failure = '')
           }
-          Text('支持本地 JSON 索引和部分 Kazumi API 10 规则（同站 HTTPS GET、JSON 分集、媒体直链）。不执行网页脚本，不提供登录或 DRM 解析。请只导入有权使用的可信来源，避免输入令牌和密码。')
+          Text('支持 MacCMS JSON 接口、本地 JSON 索引和部分 Kazumi API 9/10 规则（同站 HTTPS GET、JSON 分集、媒体直链）。不执行网页脚本，不提供登录或 DRM 解析。请只导入有权使用的可信来源，避免输入令牌和密码。')
             .fontSize(14).fontColor($r('app.color.sub')).lineHeight(22)
           Divider().color($r('app.color.hair')).margin({ top: 12 })
-          Text('Kazumi Native  ·  HarmonyOS 0.1.1').fontSize(15).fontWeight(FontWeight.Bold).fontColor($r('app.color.ink'))
+          Text('Kazumi Native  ·  HarmonyOS 0.1.2').fontSize(15).fontWeight(FontWeight.Bold).fontColor($r('app.color.ink'))
           Text('© 2026 Kazumi Native 贡献者。独立开发的非官方版本，按 GPL v3 分发，不提供担保。资料来自 Bangumi，横幅来自 AniList。\n\ngithub.com/styxyyc/Kazumi-Native')
             .fontSize(13).lineHeight(20).fontColor($r('app.color.sub')).copyOption(CopyOptions.LocalDevice)
         }.width('100%').alignItems(HorizontalAlign.Start).padding({ top: 12, bottom: 60 })

@@ -1,4 +1,12 @@
-# 0.1.1 验收记录
+# 0.1.2 验收记录
+
+[下载与校验](https://github.com/styxyyc/Kazumi-Native/releases/tag/harmonyos-v0.1.2)
+
+- 主机自动测试 54 项通过，覆盖卡顿计时、暂停、后台、拖动、恢复取消、备用地址去重、跨来源同集匹配、同源集号偏移、MacCMS 和直链解析。
+- GitHub 规则索引读取 14 条，3 条符合导入格式，0 条读取失败。用自制 JSON 响应验证这 3 条规则的搜索、分集字段和直链解析。未访问这些视频站验证实际播放。
+- Release 构建及未签名验包通过。没有已连接设备，播放器事件使用替身，真实设备解码、弱网换线和实际续播误差待测。
+
+## 0.1.1 历史验收记录
 
 [未签名 HAP](https://github.com/styxyyc/Kazumi-Native/releases/download/harmonyos-v0.1.1/Kazumi-HarmonyOS-0.1.1-release-unsigned.hap) · [校验文件](https://github.com/styxyyc/Kazumi-Native/releases/download/harmonyos-v0.1.1/Kazumi-HarmonyOS-0.1.1-release-unsigned.hap.sha256)
 
