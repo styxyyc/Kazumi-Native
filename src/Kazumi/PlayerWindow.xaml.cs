@@ -216,7 +216,7 @@ public partial class PlayerWindow : Window
         {
             if (engine == null)
             {
-                var options = PlaybackEngineOptions();
+                var options = PlaybackEngineOptions(choice.Source.Rule != null);
                 var created = await Task.Run(() => new LibVLC(options));
                 if (closing || pending != run || !ReferenceEquals(chosen, choice))
                 {

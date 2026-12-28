@@ -11,7 +11,12 @@ internal static class LiveRuleSmoke
     internal static async Task<int> Run(string root, string[] args)
     {
         var config = new Library { Online = true, DirectPublicHttp = true, AutoMatch = true, FastStart = true };
+        bool proxy = args.Contains("--proxy");
+        config.DirectPublicHttp = !proxy;
+        config.FollowLocalPlaybackProxy = proxy;
         config.ApplyNetwork();
+        if ((PlaybackNetwork.Endpoint != null) != proxy) throw new InvalidOperationException("Requested connection unavailable");
+        Console.WriteLine($"PID {Environment.ProcessId} local HTTP proxy: {proxy}");
         using var run = new CancellationTokenSource(TimeSpan.FromMinutes(7));
         var repo = new RuleBookRepository(RuleBookRepository.Default);
         var index = await repo.BrowseAsync(root, run.Token);
@@ -22,7 +27,7 @@ internal static class LiveRuleSmoke
         Console.WriteLine($"Directory: {directory.Count}, E1 length {directory.FirstOrDefault(e=>e.Number==1)?.Seconds}s");
         var tile = await new ArtworkCache(root).GetAsync(show.Image,340);
         Console.WriteLine($"Subject {show.Id}, decoded cover {tile?.PixelWidth}x{tile?.PixelHeight}");
-        var episodes = args.Contains("--first") ? new[]{1} : new[]{1,2};
+        var episodes = args.Contains("--first") ? new[]{1} : args.Contains("--second") ? new[]{2} : new[]{1,2};
         var names = args.Where(n => !n.StartsWith("--")).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         if (names.Length == 0) names = ["mifun","DM84"];
         int passed = 0;
@@ -30,11 +35,20 @@ internal static class LiveRuleSmoke
         foreach (var group in groups)
         {
             var library = new Library { Online = true, DirectPublicHttp = true, AutoMatch = true, FastStart = true };
+            library.DirectPublicHttp = !proxy;
+            library.FollowLocalPlaybackProxy = proxy;
+            library.ApplyNetwork();
             foreach (var name in group)
             {
                 run.Token.ThrowIfCancellationRequested();
                 var row = index.Items.FirstOrDefault(r => r.Name.Equals(name,StringComparison.OrdinalIgnoreCase));
-                if (row == null) { Console.WriteLine($"{name}: missing"); continue; }
+                if (row == null)
+                {
+                    var bundled = StarterRule.All.FirstOrDefault(r => r.Draft.Name == name);
+                    if (bundled != null) bundled.AddTo(library.Rules);
+                    else Console.WriteLine($"{name}: missing");
+                    continue;
+                }
                 try
                 {
                     var draft = await repo.DownloadAsync(row,run.Token);
@@ -49,8 +63,53 @@ internal static class LiveRuleSmoke
             foreach (var number in episodes)
             {
                 var label = $"{string.Join("+", group)} E{number}";
-                var sources = new SourcePlayback(library,new Entry(show),root) { Directory = directory };
+                Console.WriteLine(label);
+                var entry = new Entry(show);
+                var sources = new SourcePlayback(library,entry,root) { Directory = directory };
                 var target = new Episode(number,$"第 {number} 集","");
+                if (args.Contains("--window"))
+                {
+                    library.Volume = 0;
+                    library.SystemMediaControls = false;
+                    var window = new PlayerWindow(entry,target,library,()=>{})
+                        { Sources=sources,DataRoot=root,ShowActivated=false,ShowInTaskbar=false };
+                    var elapsed = Stopwatch.StartNew();
+                    long firstPicture = -1;
+                    long report = 0;
+                    try
+                    {
+                        window.Show();
+                        while (elapsed.Elapsed.TotalSeconds < 80 && window.IsVisible)
+                        {
+                            await Task.Delay(200,run.Token);
+                            if (window.Retry.IsVisible) { Console.WriteLine($"E{number} failed {window.Message.Text}"); break; }
+                            if (window.CurrentPlayer is not { } player) continue;
+                            using var media = player.Media;
+                            if (media != null && elapsed.ElapsedMilliseconds >= report)
+                            {
+                                report = elapsed.ElapsedMilliseconds + 4000;
+                                Console.WriteLine($"state={player.State} time={player.Time}/{player.Length} displayed={media.Statistics.DisplayedPictures} audio={media.Statistics.DecodedAudio}");
+                            }
+                            if (media == null || media.Statistics.DisplayedPictures < 2) continue;
+                            if (firstPicture < 0)
+                            {
+                                firstPicture = elapsed.ElapsedMilliseconds;
+                                Console.WriteLine($"E{number} first displayed {firstPicture}ms {entry.Current?.Primary?.Rule?.Name}");
+                            }
+                            if (player.Time < (args.Contains("--sustain") ? 30000 : 4000) || player.Length < 120000 ||
+                                media.Statistics.DecodedAudio < 2 || player.VoutCount == 0) continue;
+                            Console.WriteLine($"E{number} playing {player.Time}ms displayed={media.Statistics.DisplayedPictures} audio={media.Statistics.DecodedAudio}");
+                            passed++;
+                            break;
+                        }
+                    }
+                    finally
+                    {
+                        window.Close();
+                        foreach(var trial in sources.Trials) Console.WriteLine($"{trial.Name}: {trial.Result}");
+                    }
+                    continue;
+                }
                 var watch = Stopwatch.StartNew();
                 var pending = new CandidateRun(sources,target,_ => {});
                 using var cancel = run.Token.Register(pending.Cancel, useSynchronizationContext: true);
@@ -84,8 +143,8 @@ internal static class LiveRuleSmoke
 
     private static async Task<(bool Ok,string Description)> Decode(StreamChoice choice, int needed, long handoff, CancellationToken ct)
     {
-        using var engine = new LibVLC("--quiet","--vout=dummy","--aout=dummy","--no-video-title-show",
-            "--no-sub-autodetect-file","--avcodec-hw=none","--network-caching=500");
+        using var engine = new LibVLC(["--quiet","--vout=dummy","--aout=dummy","--no-video-title-show",
+            "--no-sub-autodetect-file","--avcodec-hw=none","--network-caching=500",.. PlaybackNetwork.VlcOptions(true)]);
         using var media = choice.Media.Open(engine);
         choice.Headers.Apply(media,0,false);
         using var player = new MediaPlayer(engine);

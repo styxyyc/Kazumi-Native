@@ -85,6 +85,7 @@ internal partial class SourcePlayback
         var token = scope.Token;
         var primary = new Queue<Candidate>();
         var extra = new Queue<Candidate>();
+        int consecutivePrimary = 0;
         var tasks = new List<Task<(T? Result, long Finished)>>();
         await using var lists = batches(token).GetAsyncEnumerator(token);
         Task<bool>? next = null;
@@ -107,7 +108,12 @@ internal partial class SourcePlayback
                     }
                 }
                 while (tasks.Count < 3 && (primary.Count > 0 || extra.Count > 0 && (!more || tasks.Count < 2)))
-                    tasks.Add(Inspect((primary.Count > 0 ? primary : extra).Dequeue()));
+                {
+                    // A long provider list must not starve working second and third routes.
+                    bool alternate = extra.Count > 0 && (primary.Count == 0 || consecutivePrimary >= 2);
+                    consecutivePrimary = alternate ? 0 : consecutivePrimary + 1;
+                    tasks.Add(Inspect((alternate ? extra : primary).Dequeue()));
+                }
                 if (!tasks.Any(t => t.IsCompleted))
                 {
                     if (more && next == null && primary.Count < 4) continue;

@@ -49,6 +49,13 @@ public partial class MainWindow
             Note("仅直连让资料和海报不使用系统 HTTP 代理，仍可访问已允许的镜像。只访问原站时，请同时关闭自动切换并将图片设为原站。系统 VPN 不受影响。");
             Note("支持免认证代理。测试会请求 Bangumi 公开时间表，保存后用于目录、海报和规则查询。代理可见目标主机或地址，连接失败时不自动改走直连。");
             Note("账号、WebDAV、视频播放、网页解析、下载、字幕、弹幕和检查更新维持各自的网络设置。");
+            Group("在线播放",
+                Switch("规则播放跟随本机 HTTP 代理", Settings.FollowLocalPlaybackProxy, enabled =>
+                {
+                    Settings.FollowLocalPlaybackProxy = enabled;
+                    Settings.ApplyNetwork();
+                }));
+            Note("启用后，规则搜索、播放解析和播放器使用系统检测到的本机回环 HTTP 代理。未检测到时直连。切换后请重新打开播放器。此项独立于公开资料代理，无法关闭系统 VPN。");
             Group("公开资料",
                 Switch("自动切换公开线路", Settings.PublicFallback == true, enabled =>
                 {

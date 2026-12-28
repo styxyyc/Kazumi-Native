@@ -220,8 +220,9 @@ internal static class StreamProbe
         try
         {
             ct.ThrowIfCancellationRequested();
-            using var engine = new LibVLC("--vout=dummy", "--no-audio", "--no-osd", "--no-sub-autodetect-file",
-                "--no-video-title-show", "--network-caching=500", "--no-spu", "--avcodec-hw=none");
+            using var engine = new LibVLC(["--vout=dummy", "--no-audio", "--no-osd", "--no-sub-autodetect-file",
+                "--no-video-title-show", "--network-caching=500", "--no-spu", "--avcodec-hw=none",
+                .. PlaybackNetwork.VlcOptions(headers.UserAgent != null)]);
             using var media = location.Open(engine);
             if (point < 0 || point > 999_999_999_999L) return null;
             if (point > 0) media.AddOption(FormattableString.Invariant($":start-time={point / 1000d:F3}"));

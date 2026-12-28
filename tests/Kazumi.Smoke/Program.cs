@@ -65,7 +65,7 @@ internal static class Program
         bool realRules = args is ["--live-rules", ..];
         bool directHome = args.Contains("--direct-home");
         bool direct = realRules || directHome || args.Contains("--web-pages") || args.Contains("--direct") || args.Contains("--rules-online");
-        if (direct) System.Net.Http.HttpClient.DefaultProxy = new System.Net.WebProxy(); // This test process only
+        if (direct && !(realRules && args.Contains("--proxy"))) System.Net.Http.HttpClient.DefaultProxy = new System.Net.WebProxy();
         bool live = args.Contains("--online");
         string output = Path.GetFullPath(".builds/screens");
         string root = Path.GetFullPath(realRules ? ".builds/real-" + Guid.NewGuid().ToString("N") : directHome ? ".builds/home-" + Guid.NewGuid().ToString("N") : live ? ".builds/live" : ".builds/offline");
@@ -97,7 +97,7 @@ internal static class Program
                 if (realRules)
                 {
                     try { status = await LiveRuleSmoke.Run(root,args[1..]); }
-                    catch (Exception ex) { Console.WriteLine($"Live check stopped: {ex.GetType().Name}"); status = 2; }
+                    catch (Exception ex) { Console.WriteLine($"Live check stopped: {ex.GetType().Name} {ex.StackTrace?.Split('\n').FirstOrDefault()}"); status = 2; }
                     return;
                 }
                 if (args.Contains("--web") || args.Contains("--web-pages"))

@@ -26,6 +26,7 @@ public sealed partial class Library
             if (PublicProxy == null && Images == ImageRoute.Direct) Images = ImageRoute.Automatic;
         }
         CatalogNetwork.Configure(PublicProxy, Images, PublicFallback == true, DirectPublicHttp);
+        PlaybackNetwork.Configure(FollowLocalPlaybackProxy);
     }
 }
 

@@ -13,8 +13,8 @@ public partial class PlayerWindow
 
     // MMDevice changes the shared Windows session. DirectSound applies gain to
     // each decoder's own buffer so a quiet standby cannot silence the main stream.
-    private string[] PlaybackEngineOptions() =>
-        ["--aout=directsound", "--no-volume-save", .. SubtitleEngineOptions()];
+    private string[] PlaybackEngineOptions(bool rule) =>
+        ["--aout=directsound", "--no-volume-save", .. SubtitleEngineOptions(), .. PlaybackNetwork.VlcOptions(rule)];
 
     private int PlaybackVolume => PauseInBackground || backgroundMuted ||
         !ready && (pauseAfterSwitch || resumeAt > 0) ? 0 : library.Volume;

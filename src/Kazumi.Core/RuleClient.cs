@@ -225,10 +225,10 @@ public sealed partial class RuleClient
     private static SourceEpisode Episode(string title, string url, int index) =>
         new(title.Length == 0 ? $"第 {index + 1} 集" : Short(title, 240), url, title.Length == 0);
 
-    private static readonly HttpClient SharedClient = CreatePublicClient();
+    private static readonly HttpClient SharedClient = CreateClient(false, routePlayback: true);
 
     public static HttpClient CreatePublicClient() => CreateClient(false);
-    public static HttpClient CreatePlaybackClient() => CreateClient(true);
+    public static HttpClient CreatePlaybackClient() => CreateClient(true, routePlayback: true);
 
     // A user can explicitly open a challenge for a declared HTML search. Never
     // synthesize a POST, run rule-supplied verification code or change origin.
@@ -245,7 +245,7 @@ public sealed partial class RuleClient
     // It cannot be shared with another origin, the video player or the normal client.
     public HttpClient CreateVerificationClient() => CreateClient(false, Host);
 
-    private static HttpClient CreateClient(bool player, string? verificationHost = null) => new(new PublicTransport(new SocketsHttpHandler
+    private static HttpClient CreateClient(bool player, string? verificationHost = null, bool routePlayback = false) => new(new PublicTransport(new SocketsHttpHandler
     {
         AllowAutoRedirect = false,
         UseCookies = verificationHost != null,
@@ -254,10 +254,10 @@ public sealed partial class RuleClient
         PooledConnectionLifetime = TimeSpan.FromMinutes(5),
         AutomaticDecompression = DecompressionMethods.All,
         ConnectCallback = (context, ct) => ConnectPublicAsync(context, player, ct)
-    }, player, verificationHost))
+    }, player, verificationHost, routePlayback))
     { Timeout = TimeSpan.FromSeconds(15), MaxResponseContentBufferSize = MaxResponse };
 
-    private sealed class PublicTransport(HttpMessageHandler handler, bool player, string? verificationHost) : DelegatingHandler(handler)
+    private sealed class PublicTransport(HttpMessageHandler handler, bool player, string? verificationHost, bool routePlayback) : DelegatingHandler(handler)
     {
         private void Validate(HttpRequestMessage request)
         {
@@ -276,6 +276,7 @@ public sealed partial class RuleClient
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             Validate(request);
+            if (routePlayback && PlaybackNetwork.Endpoint is { } proxy) return PlaybackNetwork.SendAsync(proxy, request, ct);
             return base.SendAsync(request, ct);
         }
     }

@@ -109,7 +109,7 @@ public partial class PlayerWindow
         bool accepted = false;
         try
         {
-            var options = PlaybackEngineOptions();
+            var options = PlaybackEngineOptions(backup.Source.Rule != null);
             owner = await Task.Run(() => new LibVLC(options), work.Token);
             work.Token.ThrowIfCancellationRequested();
             media = backup.Media.Open(owner);
