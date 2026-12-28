@@ -281,7 +281,7 @@ internal fun Home(s:Session,style:Appearance){
         val offset=(batch * 5) % list.size
         return list.drop(offset)+list.take(offset)
     }
-    val featured=rotated((s.popular.orEmpty()+s.season.orEmpty()+s.catalog.selection).distinctBy {it.id})
+    val featured=rotated(s.recommendations)
     var about by remember {mutableStateOf(false)}
     var settings by remember {mutableStateOf(false)}
     var wall by rememberSaveable {mutableStateOf("")}
@@ -302,7 +302,7 @@ internal fun Home(s:Session,style:Appearance){
     }
     val upcoming=upcomingRows(s.date,s.week.orEmpty(),seen)
     shelves.putAll(upcoming)
-    shelves["口碑回顾"]=s.catalog.selection.filterNot {it.id in seen}
+    shelves["口碑回顾"]=s.ranked.orEmpty().filterNot {it.id in seen}.take(columns*3)
     val quarters=(1..4).map {Quarter.from(s.date).move(-it)}
     for(q in quarters)shelves[q.archiveTitle]=s.archives[q].orEmpty()
     val visibleRows=style.order.filterNot {it in style.hidden}.flatMap {key->
@@ -344,6 +344,15 @@ internal fun Home(s:Session,style:Appearance){
             }
             Text("Kazumi",Modifier.padding(start=17.dp,top=6.dp,bottom=9.dp),fontSize=32.sp,lineHeight=39.sp,
                 fontWeight=FontWeight.Bold,letterSpacing=(-.9).sp)
+        }
+        if(featured.isEmpty() && s.library.shows.isEmpty()){
+            item {
+                Box(Modifier.fillMaxWidth().padding(vertical=40.dp),contentAlignment=Alignment.Center){
+                    if(s.failedFeeds.size==Feed.entries.size)
+                        TextButton({s.refresh++}){Text("重新加载番剧目录")}
+                    else CircularProgressIndicator(Modifier.size(28.dp),strokeWidth=2.dp)
+                }
+            }
         }
         style.order.filterNot {it in style.hidden}.forEach {name->
             val list=shelves[name].orEmpty()
@@ -387,7 +396,7 @@ internal fun Home(s:Session,style:Appearance){
                     item(key=name){Section(name){wall=name}}
                     posterRows(s,name,list,columns)
                 }
-                name=="往季精选" -> {
+                name=="往季精选" && featured.isNotEmpty() -> {
                     val excluded=shelves.filterKeys {key->quarters.none {it.archiveTitle==key}}
                         .values.flatten().mapTo(mutableSetOf()){it.id}
                     for(q in quarters){

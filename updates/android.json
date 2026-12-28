@@ -1,16 +1,16 @@
 [
   {
+    "tag_name": "android-v0.5.2",
     "draft": false,
-    "tag_name": "android-v0.5.1",
+    "prerelease": false,
     "assets": [
       {
-        "digest": "sha256:a15c62d5878a803e8abd47d64f39145eec84408e0620a8a1676df8f796c8acc7",
-        "size": 27464533,
-        "name": "Kazumi-Android-0.5.1.apk",
+        "digest": "sha256:e9ea187a79c271e5b5041491d2ee40016006d17c210ec7e0465903fbd277d54e",
+        "name": "Kazumi-Android-0.5.2.apk",
+        "browser_download_url": "https://github.com/styxyyc/Kazumi-Native/releases/download/android-v0.5.2/Kazumi-Android-0.5.2.apk",
         "state": "uploaded",
-        "browser_download_url": "https://github.com/styxyyc/Kazumi-Native/releases/download/android-v0.5.1/Kazumi-Android-0.5.1.apk"
+        "size": 27480850
       }
-    ],
-    "prerelease": false
+    ]
   }
 ]

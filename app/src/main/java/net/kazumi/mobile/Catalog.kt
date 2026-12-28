@@ -17,7 +17,6 @@ import java.util.concurrent.TimeUnit
 
 class Catalog(context: Context) {
     internal val snapshots=DiscoveryCache(context.cacheDir.resolve("discovery"))
-    val selection = context.assets.open("selection.json").bufferedReader().use { JSONArray(it.readText()).shows(publicApi=true) }
     private val preferences=context.getSharedPreferences("network",Context.MODE_PRIVATE)
     var proxy=preferences.getString("api","").orEmpty()
         private set

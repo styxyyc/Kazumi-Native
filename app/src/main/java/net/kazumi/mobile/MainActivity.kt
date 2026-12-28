@@ -108,6 +108,7 @@ class Session(val catalog: Catalog, val library: Library) {
     internal var date by mutableStateOf(java.time.LocalDate.now())
     internal val morePopular=mutableStateMapOf<Int,List<Show>>()
     internal val archives=mutableStateMapOf<Quarter,List<Show>>()
+    val recommendations get()=(popular.orEmpty()+season.orEmpty()+today.orEmpty()+ranked.orEmpty()).distinctBy {it.id}
     val today get()=week?.get(dayIndex(date))
     var libraryTab by mutableStateOf("喜爱")
     var libraryPanel by mutableStateOf("")

@@ -7,6 +7,10 @@ $inputApk="app/build/outputs/apk/release/app-release-unsigned.apk"
 $meta=(& "$tools\aapt.exe" dump badging $inputApk | Select-String "^package:").Line
 if($meta -notmatch "name='net.kazumi.mobile'.*versionName='([0-9]+\.[0-9]+\.[0-9]+)'"){throw 'Unexpected app'}
 $version=$Matches[1]
+$entries=& "$tools\aapt.exe" list $inputApk
+if($LASTEXITCODE -or ($entries -match '^assets/(selection\.json|.*(?:demo|fixture|sample|\.mp4$|\.webm$))')){
+    throw 'Unexpected release assets'
+}
 $filename="Kazumi-Android-$version.apk"
 New-Item -ItemType Directory -Force dist,updates|Out-Null
 $apk="dist/$filename"

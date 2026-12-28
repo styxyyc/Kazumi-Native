@@ -132,11 +132,11 @@ internal fun SearchPage(s:Session){
     val fileIndex=remember(lib.shows,lib.revision,local,model.failed){
         if(local || model.failed)lib.localFiles() else emptyList()
     }
-    val localRows=remember(lib.shows,lib.revision,lib.book.filings,local,model.input,model.failed,spec,s.today){
+    val localRows=remember(lib.shows,lib.revision,lib.book.filings,local,model.input,model.failed,spec,s.recommendations){
         if(!local && !model.failed)emptyList() else {
             val term=if(local)model.input.trim() else spec.word
             val files=if(term.isBlank())emptySet() else fileIndex.filter {it.source.name.contains(term,true)}.map {it.show.id}.toSet()
-            val items=if(local)lib.shows else (lib.shows+s.catalog.selection+s.today.orEmpty()).distinctBy{it.id}
+            val items=if(local)lib.shows else (lib.shows+s.recommendations).distinctBy{it.id}
             val candidates=items.filter {work->
                 (term.isEmpty() || work.matches(term) || work.id in files || lib.book.info(work.id).lists.any{it.contains(term,true)}) &&
                     (spec.year==null || work.year==spec.year.toString()) && (spec.tag.isEmpty() || spec.tag in work.tags)
@@ -183,7 +183,7 @@ internal fun SearchPage(s:Session){
         if(filter) Filters(model,{submit()},{filter=false})
         val current=when {
             local->localRows
-            browsing->s.catalog.selection
+            browsing->s.recommendations.take(24)
             model.found!=null -> model.found.orEmpty()
             model.failed->localRows
             else->emptyList()
@@ -210,7 +210,7 @@ internal fun SearchPage(s:Session){
                         }
                     }
                 }
-                item(span={GridItemSpan(maxLineSpan)}){Text("动画精选",fontWeight=FontWeight.Bold,fontSize=19.sp)}
+                if(current.isNotEmpty())item(span={GridItemSpan(maxLineSpan)}){Text("动画精选",fontWeight=FontWeight.Bold,fontSize=19.sp)}
             }
             if(!local && !browsing && model.found==null && !model.failed)item(span={GridItemSpan(maxLineSpan)}){LinearProgressIndicator(Modifier.fillMaxWidth())}
             if(!local && model.failed && model.found==null)item(span={GridItemSpan(maxLineSpan)}){
