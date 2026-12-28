@@ -109,7 +109,10 @@ fun Artwork(show: Show, modifier: Modifier,wide:Boolean=false) {
             var index by remember { mutableIntStateOf(0) }
             val attempt=index
             val request=remember(attempt) {
-                ImageRequest.Builder(context).data(choices[attempt]).crossfade(180).build()
+                ImageRequest.Builder(context).data(choices[attempt]).apply {
+                    if(choices.any {it.startsWith("https://wsrv.nl/")})
+                        diskCacheKey("poster:${show.image}:${if(wide)600 else 400}")
+                }.crossfade(100).build()
             }
             AsyncImage(request,null,Modifier.matchParentSize(),contentScale=ContentScale.Crop,
                 onError={
@@ -190,8 +193,17 @@ private fun Hero(s:Session,shows:List<Show>){
     val pages=shows.take(5)
     if(pages.isEmpty())return
     val pager=rememberPagerState(pageCount={pages.size})
-    var paused by rememberSaveable {mutableStateOf(false)}
     val lifecycle=androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(pages[pager.settledPage.coerceIn(pages.indices)].id) {
+        kotlinx.coroutines.delay(600)
+        val current=pages[pager.settledPage.coerceIn(pages.indices)]
+        if(current.id>0 && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)){
+            try {s.catalog.info(current.id)}
+            catch(e:CancellationException){throw e}
+            catch(_:Exception){}
+        }
+    }
+    var paused by rememberSaveable {mutableStateOf(false)}
     val accessible=androidx.compose.ui.platform.LocalAccessibilityManager.current
     // Don't cancel our own animation when the pager starts scrolling.
     val dragging by pager.interactionSource.collectIsDraggedAsState()
@@ -207,7 +219,7 @@ private fun Hero(s:Session,shows:List<Show>){
         }
     }
     Box(Modifier.padding(horizontal=19.dp).fillMaxWidth().clip(RoundedCornerShape(25.dp))){
-        HorizontalPager(pager,Modifier.fillMaxWidth(),key={pages[it].id}) { i->
+        HorizontalPager(pager,Modifier.fillMaxWidth(),beyondViewportPageCount=1,key={pages[it].id}) { i->
             val show=pages[i]
             Box(Modifier.fillMaxWidth().heightIn(min=316.dp).clickable {s.open(show)}){
                 Artwork(show,Modifier.matchParentSize(),wide=true)
@@ -276,15 +288,39 @@ internal fun Home(s:Session,style:Appearance){
         "正在追番" to s.library.shows.filter {s.library.book.info(it.id).status==1},
         "我的喜爱" to s.library.shows.filter {it.id.toString() in s.library.favorites},
         "本地视频" to s.library.shows.filter {it.id<0})
+    shelves["最新上架"]=premieres(s.season.orEmpty(),s.date)
+    val seen=featured.take(5).mapTo(mutableSetOf()){it.id}
+    listOf("今日放送","当季新番","热门动画","高分作品").forEach {key->
+        if(key !in style.hidden){
+            val sorted=shelves[key].orEmpty().sortedBy {it.id in seen}
+            shelves[key]=sorted
+            sorted.take(4).forEach {seen.add(it.id)}
+        }
+    }
+    val upcoming=upcomingRows(s.date,s.week.orEmpty(),seen)
+    shelves.putAll(upcoming)
+    shelves["口碑回顾"]=s.catalog.selection.filterNot {it.id in seen}
+    val quarters=(1..4).map {Quarter.from(s.date).move(-it)}
+    for(q in quarters)shelves[q.archiveTitle]=s.archives[q].orEmpty()
+    val visibleRows=style.order.filterNot {it in style.hidden}.flatMap {key->
+        if(key=="接下来放送")upcoming.keys.toList() else listOf(key)
+    }.filter {shelves[it]?.isNotEmpty()==true}
+    @Composable fun warmNext(label:String){
+        val i=visibleRows.indexOf(label)
+        if(i>=0)visibleRows.getOrNull(i+1)?.let {WarmPosters(shelves[it].orEmpty())}
+    }
+    val homeScroll=androidx.compose.foundation.lazy.rememberLazyListState()
     if(wall.isNotEmpty()){
         androidx.activity.compose.BackHandler {wall=""}
         Column {
             Heading(wall){TextButton({wall=""}){Text("返回首页")}}
-            Grid(s,shelves[wall].orEmpty())
+            if(wall in listOf("最新上架","当季新番","热门动画")){
+                key(wall){ExploreGrid(s,wall)}
+            }else Grid(s,shelves[wall].orEmpty())
         }
         return
     }
-    LazyColumn(contentPadding=PaddingValues(bottom=96.dp)){
+    LazyColumn(state=homeScroll,contentPadding=PaddingValues(bottom=96.dp)){
         item {
             Row(Modifier.fillMaxWidth().padding(top=5.dp,end=17.dp),horizontalArrangement=Arrangement.End){
                 Frosted {
@@ -336,9 +372,37 @@ internal fun Home(s:Session,style:Appearance){
                     Spacer(Modifier.height(22.dp))
                 }
                 name=="精选推荐" && featured.isNotEmpty()->item(key=name){key(batch){Hero(s,featured)}}
+                name=="接下来放送" -> upcoming.forEach {(label,shows)->
+                    item(key=label){
+                        Section(label){wall=label}
+                        Posters(s,shows)
+                        warmNext(label)
+                    }
+                }
+                name=="口碑回顾" && list.isNotEmpty()->{
+                    item(key=name){Section(name){wall=name}}
+                    posterRows(s,name,list)
+                }
+                name=="往季精选" -> {
+                    val excluded=shelves.filterKeys {key->quarters.none {it.archiveTitle==key}}
+                        .values.flatten().mapTo(mutableSetOf()){it.id}
+                    for(q in quarters){
+                        val saved=s.archives[q]
+                        if(saved==null){
+                            item(key="load-$q"){ArchiveLoader(s,q)}
+                            break
+                        }
+                        val titles=saved.filter {excluded.add(it.id)}
+                        if(titles.isNotEmpty()){
+                            item(key=q.archiveTitle){Section(q.archiveTitle){wall=q.archiveTitle}}
+                            posterRows(s,q.archiveTitle,titles.take(6))
+                        }
+                    }
+                }
                 list.isNotEmpty()->item(key=name){
                     Section(name){if(name=="今日放送")s.switchTo(2,false) else wall=name}
-                    Posters(s,list)
+                    Posters(s,if(name=="当季新番" || name=="最新上架")list.take(24) else list,name=="最新上架")
+                    warmNext(name)
                 }
             }
         }
@@ -390,11 +454,16 @@ internal fun Section(name:String,open:(()->Unit)?=null) {
 }
 
 @Composable
-internal fun Posters(s: Session, shows: List<Show>) {
+internal fun Posters(s: Session, shows: List<Show>,dates:Boolean=false) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val width = (maxWidth*.326f).coerceIn(112.dp,142.dp)
         LazyRow(contentPadding=PaddingValues(horizontal=16.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-            items(shows,key={it.id}) { Tile(it,s,Modifier.width(width)) }
+            items(shows,key={it.id}) { show->
+                Column(Modifier.width(width)){
+                    Tile(show,s,Modifier.fillMaxWidth())
+                    if(dates)PremiereDate(show)
+                }
+            }
         }
     }
 }

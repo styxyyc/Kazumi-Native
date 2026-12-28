@@ -33,7 +33,7 @@ private val palette=listOf(
     Swatch("松绿",Color(0xFF18734D),Color(0xFF89DEAF))
 )
 
-internal val homeSections=listOf("继续观看","精选推荐","今日放送","正在追番","当季新番","本地视频","热门动画","我的喜爱","高分作品")
+internal val homeSections=listOf("继续观看","精选推荐","今日放送","正在追番","最新上架","当季新番","本地视频","热门动画","我的喜爱","高分作品","接下来放送","口碑回顾","往季精选")
 internal fun orderedSections(order:List<String>)=((if("动画精选" in order && "精选推荐" !in order)homeSections.take(2) else emptyList())+order.filter{it in homeSections}+homeSections).distinct()
 
 internal class Appearance(private val prefs:SharedPreferences){

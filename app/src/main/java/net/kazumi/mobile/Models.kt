@@ -8,11 +8,12 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 data class Show(
     val id: Int, val title: String, val original: String, val image: String,
-    val count: Int, val year: String, val score: String, val summary: String, val votes:Int=0, val rank:Int=0, val tags:List<String> = emptyList()
+    val count: Int, val year: String, val score: String, val summary: String, val votes:Int=0, val rank:Int=0, val tags:List<String> = emptyList(),
+    val premiere:String=""
 ) {
     fun matches(word: String) = listOf(title, original).any { key(it).contains(key(word)) } || id.toString() == word
     fun json(): JSONObject = JSONObject().put("id", id).put("name_cn", title).put("name", original)
-        .put("images", JSONObject().put("common", image)).put("eps", count).put("date", year)
+        .put("images", JSONObject().put("common", image)).put("eps", count).put("date", premiere.ifBlank {year})
         .put("rating", JSONObject().put("score", score).put("total",votes).put("rank",rank)).put("summary", summary)
         .put("tags",JSONArray(tags.map {JSONObject().put("name",it)}))
 
@@ -30,7 +31,8 @@ data class Show(
                 if (score in 0.1..10.0) String.format(Locale.US, "%.1f", score) else "",
                 o.text("summary").take(4500),o.optJSONObject("rating")?.optInt("total") ?:0,
                 o.optJSONObject("rating")?.optInt("rank",o.optInt("rank")) ?: o.optInt("rank"),
-                o.optJSONArray("tags")?.rows()?.map {it.text("name")}?.take(40).orEmpty())
+                o.optJSONArray("tags")?.rows()?.map {it.text("name")}?.take(40).orEmpty(),
+                o.text("date").ifBlank {o.text("air_date")}.take(10).takeIf {it.length==10}.orEmpty())
         }
     }
 }

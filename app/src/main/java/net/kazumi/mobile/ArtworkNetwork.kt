@@ -18,6 +18,10 @@ internal class CatalogDns(private val system:Dns=Dns.SYSTEM):Dns {
 
 class KazumiApp:Application(),ImageLoaderFactory {
     override fun newImageLoader()=ImageLoader.Builder(this)
+        .diskCache {
+            coil.disk.DiskCache.Builder().directory(cacheDir.resolve("image_cache"))
+                .maxSizeBytes(128L*1024*1024).build()
+        }
         .okHttpClient(OkHttpClient.Builder().dns(CatalogDns())
             .addInterceptor { chain ->
                 val host=chain.request().url.host

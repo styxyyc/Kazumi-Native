@@ -218,7 +218,9 @@ class Rule(val raw:JSONObject) {
             htmlHits(read(url,null),url)
         }else results(JSONObject(read(query(word),search,word)))
     }
-    suspend fun clips(token:String)=withContext(Dispatchers.IO) {
+    private val recentClips=RecentValue<String,List<Clip>>()
+    suspend fun clips(token:String)=recentClips.get(token){loadClips(token)}
+    private suspend fun loadClips(token:String)=withContext(Dispatchers.IO) {
         when {
             local!=null -> parse(local.getJSONObject(token.toInt()))
             chapters==null -> {

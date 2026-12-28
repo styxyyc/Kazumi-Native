@@ -36,11 +36,12 @@ internal fun Discovery(s:Session){
         val now=System.currentTimeMillis()
         val quarter=Quarter.from(s.date)
         s.failedFeeds=emptySet()
-        if(s.refresh>0)s.refreshing=true
+        if(s.refresh>0){s.refreshing=true;s.archives.clear();s.morePopular.clear()}
         coroutineScope {
             for(feed in Feed.entries)launch {
                 val cached=s.feeds[feed]?.takeIf {it.freshEnough(now)} ?: s.catalog.snapshots.read(feed)
                 if(cached!=null)s.feeds[feed]=cached else s.feeds.remove(feed)
+                if(cached!=null && s.refresh==0 && recentlyLoaded(cached.updated,now,15))return@launch
                 if(feed==Feed.RANKED && catalogRoute.preferMirror())return@launch
                 val data=try {
                     when(feed){

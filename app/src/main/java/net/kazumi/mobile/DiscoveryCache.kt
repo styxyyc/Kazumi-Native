@@ -29,7 +29,7 @@ internal data class FeedPage(val feed:Feed,val updated:Long,val rows:Map<Int,Lis
     fun encode():String {
         val data=JSONObject().put("updated",updated)
         for(day in days){
-            val works=rows.getValue(day).filter {it.id>0 && it.title.isNotBlank()}.distinctBy{it.id}.take(96)
+            val works=rows.getValue(day).filter {it.id>0 && it.title.isNotBlank()}.distinctBy{it.id}.take(240)
             data.put(day.toString(),JSONArray(works.map {
                 it.copy(summary="",tags=emptyList(),title=it.title.take(180),original=it.original.take(180),
                     image=it.image.take(640)).json()
@@ -42,7 +42,7 @@ internal data class FeedPage(val feed:Feed,val updated:Long,val rows:Map<Int,Lis
         fun decode(feed:Feed,input:String,now:Long):FeedPage?=runCatching {
             val data=JSONObject(input)
             val keys=if(feed==Feed.WEEK) 1..7 else 0..0
-            val rows=keys.associateWith {data.getJSONArray(it.toString()).shows().take(96)}
+            val rows=keys.associateWith {data.getJSONArray(it.toString()).shows().take(240)}
             FeedPage(feed,data.getLong("updated"),rows).takeIf {
                 it.freshEnough(now) && it.rows.values.any {works->works.isNotEmpty()}
             }
@@ -51,7 +51,23 @@ internal data class FeedPage(val feed:Feed,val updated:Long,val rows:Map<Int,Lis
 }
 
 internal class DiscoveryCache(private val root:File) {
-    private fun file(feed:Feed)=AtomicFile(root.resolve("v1-"+feed.name+".json"))
+    private fun archiveFile(q:Quarter)=root.resolve("archive-v2-${q.year}-${q.number}.json")
+    suspend fun archive(q:Quarter)=withContext(Dispatchers.IO) {
+        runCatching {
+            val f=archiveFile(q)
+            if(f.length() !in 1L..MAX_BYTES.toLong())return@runCatching null
+            FeedPage.decode(Feed.POPULAR,f.readText(),System.currentTimeMillis())?.rows?.get(0)
+        }.getOrNull()
+    }
+    suspend fun saveArchive(q:Quarter,titles:List<Show>)=withContext(Dispatchers.IO){
+        runCatching {
+            root.mkdirs()
+            val data=FeedPage(Feed.POPULAR,System.currentTimeMillis(),mapOf(0 to titles)).encode()
+            if(data.toByteArray().size<=MAX_BYTES)archiveFile(q).writeText(data)
+        }
+        Unit
+    }
+    private fun file(feed:Feed)=AtomicFile(root.resolve((if(feed==Feed.SEASON)"v2-" else "v1-")+feed.name+".json"))
     suspend fun read(feed:Feed)=withContext(Dispatchers.IO) {
         runCatching {
             val entry=file(feed)

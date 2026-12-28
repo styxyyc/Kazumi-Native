@@ -47,6 +47,12 @@ internal fun artworkChoices(image:String,wide:Boolean,preferMirror:Boolean):List
     val direct=posters(image,wide)
     if(!publicPoster.matches(image) || ".." in image)return direct
     val proxy="https://wsrv.nl/".toHttpUrl().newBuilder()
-        .addQueryParameter("url",image.removePrefix("https://")).build().toString()
+        .addQueryParameter("url",image.removePrefix("https://")).apply {
+            if(!wide) {
+                addQueryParameter("w","320")
+                addQueryParameter("output","webp")
+                addQueryParameter("q","82")
+            }
+        }.build().toString()
     return if(preferMirror)listOf(proxy) else listOf(direct.first(),proxy)
 }

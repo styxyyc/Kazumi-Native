@@ -76,7 +76,9 @@ fun PlayerPage(s: Session, show: Show, activity: MainActivity) {
     LaunchedEffect(layers){layers.restore()}
     key(n,attempt,index) {
         val player = remember {
-            ExoPlayer.Builder(activity).build().apply {
+            val buffer=androidx.media3.exoplayer.DefaultLoadControl.Builder()
+                .setBufferDurationsMs(20_000,60_000,1_000,3_000).build()
+            ExoPlayer.Builder(activity).setLoadControl(buffer).build().apply {
                 setAudioAttributes(AudioAttributes.DEFAULT,true)
                 setHandleAudioBecomingNoisy(true)
             }
@@ -205,7 +207,11 @@ fun PlayerPage(s: Session, show: Show, activity: MainActivity) {
             catch(_:Exception){failure="线路解析失败，请重新搜源";error=true;return@LaunchedEffect}
             if(failed || stalled)return@LaunchedEffect
             resolved=true
-            player.setMediaItem(MediaItem.fromUri(url),time)
+            val item=MediaItem.fromUri(url)
+            val media=try { VideoCache.source(activity,item) }
+                catch(e:kotlinx.coroutines.CancellationException){throw e}
+                catch(_:Exception){null}
+            if(media==null)player.setMediaItem(item,time) else player.setMediaSource(media,time)
             player.prepare()
             player.playWhenReady=lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
         }

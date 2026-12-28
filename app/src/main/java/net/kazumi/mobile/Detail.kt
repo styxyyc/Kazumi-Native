@@ -36,7 +36,7 @@ fun DetailPage(s: Session, show: Show) {
             if(refresh==0 && show.summary.isBlank())s.catalog.cachedInfo(id)?.let {
                 if(s.detail?.id==id)s.detail=it
             }
-            val updated=s.catalog.info(id)
+            val updated=s.catalog.info(id,refresh>0)
             if(s.detail?.id==id){
                 s.detail=updated
                 if(s.library.shows.any {it.id==id})s.library.remember(updated)
@@ -47,7 +47,11 @@ fun DetailPage(s: Session, show: Show) {
     }
     LaunchedEffect(id, refresh) {
         if(id<0){loading=false;return@LaunchedEffect}
-        loading = true
+        if(refresh==0 && published.isNotEmpty() && s.library.freshDirectory(id)){
+            loading=false
+            return@LaunchedEffect
+        }
+        loading = published.isEmpty()
         failed = false
         try {
             val result = s.catalog.episodes(id)

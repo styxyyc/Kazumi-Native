@@ -3,6 +3,7 @@ package net.kazumi.mobile
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.withContext
 import okhttp3.Cache
@@ -95,11 +96,11 @@ class Catalog(context: Context) {
         searchPage(data,offset)
     }
 
-    internal suspend fun popular()=withContext(Dispatchers.IO) {
-        route.load({searchPage(JSONObject(fetch(base+"v0/search/subjects?offset=0&limit=24",
-            SearchSpec("",sort="heat").body())),0).works},{
-            val rows=JSONObject(fetch(mirrorBase+"kazumi/v1/popular/subjects",refresh=true)).getJSONArray("data")
-            JSONArray(rows.rows().map(::mirrorSubject)).shows(publicApi=true).ifEmpty {throw IOException()}
+    internal suspend fun popular(offset:Int=0)=withContext(Dispatchers.IO) {
+        route.load({searchPage(JSONObject(fetch(base+"v0/search/subjects?offset=$offset&limit=24",
+            SearchSpec("",sort="heat").body())),offset).works},{
+            val rows=JSONObject(fetch(mirrorBase+"kazumi/v1/popular/subjects?limit=24&offset=$offset",refresh=true)).getJSONArray("data")
+            JSONArray(rows.rows().map(::mirrorSubject)).shows(publicApi=true)
         })
     }
 
@@ -112,12 +113,18 @@ class Catalog(context: Context) {
             withContext(Dispatchers.IO) {
                 route.load({
                     val spec=SearchSpec("",sort="heat",quarter=q)
-                    searchPage(JSONObject(fetch(base+"v0/search/subjects?offset=0&limit=24",spec.body())),0)
-                        .works.ifEmpty {throw IOException()}
+                    val titles=mutableListOf<Show>()
+                    var offset=0
+                    while(offset<240){
+                        val page=searchPage(JSONObject(fetch(base+"v0/search/subjects?offset=$offset&limit=50",spec.body())),offset)
+                        if(!titles.addAll(page.works))break
+                        offset=page.next ?: break
+                    }
+                    titles.distinctBy {it.id}.ifEmpty {throw IOException()}
                 },{
                     val path="kazumi/v1/calendar/season?start=${q.start}&end=${q.start.plusMonths(3).minusDays(1)}"
                     mirrorDays(fetch(mirrorBase+path),false).values.flatten().distinctBy {it.id}
-                        .sortedByDescending {it.votes}.take(24)
+                        .sortedByDescending {it.votes}
                 })
             }
         } catch(e:IOException){
@@ -148,7 +155,17 @@ class Catalog(context: Context) {
         }.getOrNull()
     }
 
-    suspend fun info(id: Int) = withContext(Dispatchers.IO) {
+    private val detailLocks=Array(16){kotlinx.coroutines.sync.Mutex()}
+    suspend fun info(id: Int,force:Boolean=false) = withContext(Dispatchers.IO) {
+        require(id>0)
+        detailLocks[id%16].withLock {
+            if(!force && recentlyLoaded(details.resolve("$id.json").lastModified(),System.currentTimeMillis(),60))
+                cachedInfo(id)?.let {return@withLock it}
+            downloadInfo(id)
+        }
+    }
+
+    private fun downloadInfo(id:Int):Show {
         require(id>0)
         val result=route.load({readDetail(id,fetch(base+"v0/subjects/$id"))},{
             readDetail(id,mirrorSubject(JSONObject(fetch(mirrorBase+"p1/subjects/$id"))).toString())
@@ -163,7 +180,7 @@ class Catalog(context: Context) {
             details.listFiles()?.filter {it.extension=="json"}?.sortedByDescending {it.lastModified()}
                 ?.drop(100)?.forEach {it.delete()}
         }
-        result
+        return result
     }
 
     private fun readDetail(id:Int,data:String)=Show.read(JSONObject(data)).forDisplay()

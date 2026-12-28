@@ -106,6 +106,8 @@ class Session(val catalog: Catalog, val library: Library) {
     internal val feeds=mutableStateMapOf<Feed,FeedPage>()
     internal var failedFeeds by mutableStateOf<Set<Feed>>(emptySet())
     internal var date by mutableStateOf(java.time.LocalDate.now())
+    internal val morePopular=mutableStateMapOf<Int,List<Show>>()
+    internal val archives=mutableStateMapOf<Quarter,List<Show>>()
     val today get()=week?.get(dayIndex(date))
     var libraryTab by mutableStateOf("喜爱")
     var libraryPanel by mutableStateOf("")

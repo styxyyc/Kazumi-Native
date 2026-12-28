@@ -263,10 +263,11 @@ class Library(context: Context) {
     fun directory(id: Int) = catalogCache.getString("eps:$id",null)?.let {
         JSONArray(it).rows().map(Episode::read)
     }.orEmpty()
+    fun freshDirectory(id:Int)=recentlyLoaded(catalogCache.getLong("loaded:$id",0),System.currentTimeMillis(),30)
     fun cache(id: Int, items: List<Episode>) {
         if (items.isEmpty()) return
         val json = JSONArray()
         items.forEach { json.put(it.json()) }
-        catalogCache.edit().putString("eps:$id",json.toString()).apply()
+        catalogCache.edit().putString("eps:$id",json.toString()).putLong("loaded:$id",System.currentTimeMillis()).apply()
     }
 }
