@@ -44,7 +44,7 @@ class MainActivity : ComponentActivity() {
         if(savedInstanceState==null)openReminder(intent)
         setContent {
             KazumiTheme(appearance) {
-                Surface(Modifier.fillMaxSize()) { CompositionLocalProvider(LocalLibrary provides session.library,LocalArtworkRetry provides session.refresh){Shell(session,this)} }
+                Surface(Modifier.fillMaxSize()) { CompositionLocalProvider(LocalPosterColumns provides appearance.columns,LocalLibrary provides session.library,LocalArtworkRetry provides session.refresh){Shell(session,this)} }
             }
         }
     }

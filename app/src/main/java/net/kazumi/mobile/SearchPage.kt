@@ -190,7 +190,7 @@ internal fun SearchPage(s:Session){
         }
         val gridState=key(local){rememberLazyGridState()}
         LaunchedEffect(local,model.refresh,if(local)model.input else ""){if(gridState.firstVisibleItemIndex>0)gridState.scrollToItem(0)}
-        LazyVerticalGrid(GridCells.Adaptive(99.dp),state=gridState,contentPadding=PaddingValues(16.dp,2.dp,16.dp,100.dp),
+        LazyVerticalGrid(GridCells.Fixed(LocalPosterColumns.current),state=gridState,contentPadding=PaddingValues(16.dp,2.dp,16.dp,100.dp),
             horizontalArrangement=Arrangement.spacedBy(12.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){
             if(!local && browsing){
                 if(history.isNotEmpty())item(span={GridItemSpan(maxLineSpan)}){

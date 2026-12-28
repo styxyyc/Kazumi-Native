@@ -26,13 +26,13 @@ internal fun upcomingRows(date:LocalDate,week:Map<Int,List<Show>>,seen:Set<Int>)
     }
 }
 
-internal fun LazyListScope.posterRows(s:Session,name:String,shows:List<Show>){
-    shows.chunked(3).forEachIndexed {index,row->
+internal fun LazyListScope.posterRows(s:Session,name:String,shows:List<Show>,columns:Int){
+    shows.chunked(columns).forEachIndexed {index,row->
         item(key="$name-$index"){
             Row(Modifier.fillMaxWidth().padding(horizontal=17.dp,vertical=8.dp),
                 horizontalArrangement=Arrangement.spacedBy(12.dp)){
                 for(show in row)Tile(show,s,Modifier.weight(1f))
-                repeat(3-row.size){Spacer(Modifier.weight(1f))}
+                repeat(columns-row.size){Spacer(Modifier.weight(1f))}
             }
         }
     }

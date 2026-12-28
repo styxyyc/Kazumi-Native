@@ -1,0 +1,16 @@
+[
+  {
+    "draft": false,
+    "assets": [
+      {
+        "name": "Kazumi-Android-0.5.0.apk",
+        "size": 27464533,
+        "state": "uploaded",
+        "digest": "sha256:fb36ba446172fce578b7cd96528ed354090d6880254dabf17e0d977e84bf987b",
+        "browser_download_url": "https://github.com/styxyyc/Kazumi-Native/releases/download/android-v0.5.0/Kazumi-Android-0.5.0.apk"
+      }
+    ],
+    "tag_name": "android-v0.5.0",
+    "prerelease": false
+  }
+]

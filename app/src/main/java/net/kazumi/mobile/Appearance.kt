@@ -15,6 +15,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 
+internal val LocalPosterColumns=compositionLocalOf {3}
 internal val NightInk=Color(0xFF15171A)
 internal val Ink: Color @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.onSurface
 internal val Paper: Color @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.surface
@@ -37,6 +38,13 @@ internal val homeSections=listOf("继续观看","精选推荐","今日放送","�
 internal fun orderedSections(order:List<String>)=((if("动画精选" in order && "精选推荐" !in order)homeSections.take(2) else emptyList())+order.filter{it in homeSections}+homeSections).distinct()
 
 internal class Appearance(private val prefs:SharedPreferences){
+    var columns by mutableIntStateOf(if(prefs.getInt("columns",3)==4)4 else 3)
+        private set
+    fun chooseColumns(count:Int){
+        require(count in 3..4)
+        columns=count
+        prefs.edit().putInt("columns",count).apply()
+    }
     var mode by mutableIntStateOf(prefs.getInt("mode",0).coerceIn(0,2))
         private set
     var color by mutableIntStateOf(prefs.getInt("accent",0).takeIf{it in palette.indices} ?: 0)
@@ -93,6 +101,10 @@ internal fun StylePanel(style:Appearance,dismiss:()->Unit){
                 Spacer(Modifier.height(7.dp))
                 Segments(listOf("跟随系统","浅色","深色"),style.mode,choose=style::chooseMode)
                 Spacer(Modifier.height(20.dp))
+                Text("每行封面",fontWeight=FontWeight.Bold,fontSize=17.sp)
+                Spacer(Modifier.height(8.dp))
+                Segments(listOf("3 张","4 张"),style.columns-3){style.chooseColumns(it+3)}
+                Spacer(Modifier.height(18.dp))
                 Text("强调色",fontWeight=FontWeight.Bold,fontSize=17.sp)
                 Row(Modifier.fillMaxWidth().padding(vertical=9.dp),horizontalArrangement=Arrangement.SpaceBetween){
                     palette.forEachIndexed {i,tone->

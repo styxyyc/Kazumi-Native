@@ -77,7 +77,7 @@ internal fun ExploreGrid(s:Session,name:String){
         }catch(e:CancellationException){throw e}
         catch(_:Exception){failed=true}
     }
-    LazyVerticalGrid(GridCells.Adaptive(104.dp),state=state,
+    LazyVerticalGrid(GridCells.Fixed(LocalPosterColumns.current),state=state,
         contentPadding=PaddingValues(16.dp,6.dp,16.dp,104.dp),
         horizontalArrangement=Arrangement.spacedBy(12.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){
         items(shown,key={it.id}){show->

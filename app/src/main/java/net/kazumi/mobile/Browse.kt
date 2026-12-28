@@ -269,6 +269,9 @@ internal fun ProgressRail(value:Float,modifier:Modifier=Modifier,fill:Color=Teal
 
 @Composable
 internal fun Home(s:Session,style:Appearance){
+    val columns=LocalPosterColumns.current
+    var checkingUpdate by rememberSaveable {mutableStateOf(false)}
+    if(checkingUpdate)UpdateDialog {checkingUpdate=false}
     var customizing by rememberSaveable {mutableStateOf(false)}
     if(customizing)StylePanel(style){customizing=false}
     val ongoing=remember(s.library.shows,s.library.revision){s.library.continuations()}
@@ -333,6 +336,7 @@ internal fun Home(s:Session,style:Appearance){
                             DropdownMenuItem({Text("视频源与网络设置")},{settings=false;s.rulePage="manage"})
                             DropdownMenuItem({Text("外观与首页")},{settings=false;customizing=true})
                             DropdownMenuItem({Text("片库备份")},{settings=false;s.switchTo(1,false);s.libraryPanel="备份"})
+                            DropdownMenuItem({Text("检查更新")},{settings=false;checkingUpdate=true})
                             DropdownMenuItem({Text("关于与许可")},{settings=false;about=true})
                         }
                     }
@@ -381,7 +385,7 @@ internal fun Home(s:Session,style:Appearance){
                 }
                 name=="口碑回顾" && list.isNotEmpty()->{
                     item(key=name){Section(name){wall=name}}
-                    posterRows(s,name,list)
+                    posterRows(s,name,list,columns)
                 }
                 name=="往季精选" -> {
                     val excluded=shelves.filterKeys {key->quarters.none {it.archiveTitle==key}}
@@ -395,7 +399,7 @@ internal fun Home(s:Session,style:Appearance){
                         val titles=saved.filter {excluded.add(it.id)}
                         if(titles.isNotEmpty()){
                             item(key=q.archiveTitle){Section(q.archiveTitle){wall=q.archiveTitle}}
-                            posterRows(s,q.archiveTitle,titles.take(6))
+                            posterRows(s,q.archiveTitle,titles.take(columns*2),columns)
                         }
                     }
                 }
@@ -456,7 +460,8 @@ internal fun Section(name:String,open:(()->Unit)?=null) {
 @Composable
 internal fun Posters(s: Session, shows: List<Show>,dates:Boolean=false) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val width = (maxWidth*.326f).coerceIn(112.dp,142.dp)
+        val count=LocalPosterColumns.current
+        val width=(maxWidth-32.dp-12.dp*(count-1))/count
         LazyRow(contentPadding=PaddingValues(horizontal=16.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
             items(shows,key={it.id}) { show->
                 Column(Modifier.width(width)){
@@ -470,7 +475,7 @@ internal fun Posters(s: Session, shows: List<Show>,dates:Boolean=false) {
 
 @Composable
 internal fun Grid(s: Session, shows: List<Show>) {
-    LazyVerticalGrid(GridCells.Adaptive(99.dp),contentPadding=PaddingValues(16.dp,6.dp,16.dp,104.dp),
+    LazyVerticalGrid(GridCells.Fixed(LocalPosterColumns.current),contentPadding=PaddingValues(16.dp,6.dp,16.dp,104.dp),
         horizontalArrangement=Arrangement.spacedBy(12.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
         items(shows,key={it.id}) { Tile(it,s) }
     }
