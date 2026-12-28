@@ -1,33 +1,70 @@
-# 与 iOS、iPadOS 0.2.2 的对照
+# HarmonyOS 0.1.0 与 iOS、iPadOS 0.2.2 的差异
 
-[返回首页](../README.md) · [验收记录](TEST_REPORT.md) · [视频源指南](SOURCES.md)
+[返回首页](../README.md) · [配置视频源](SOURCES.md) · [验收记录](TEST_REPORT.md)
 
-对照依据为同仓库移动端的[界面与交互](https://github.com/styxyyc/Kazumi-Native/blob/23f317de65828b7ae7922dd7d03d8de41d276b0e/DESIGN_SYSTEM.md)、[使用说明](https://github.com/styxyyc/Kazumi-Native/blob/23f317de65828b7ae7922dd7d03d8de41d276b0e/使用说明.md)、[界面截图](https://github.com/styxyyc/Kazumi-Native/tree/23f317de65828b7ae7922dd7d03d8de41d276b0e/Documentation/Screenshots)及相关实现。HarmonyOS 一侧使用本机 SDK Previewer 的 ArkUI 页面。对照范围包括页面层级、常用操作位置和默认行为，未在实体设备上做等比例测量。
+**最容易遇到的差别是搜到作品后能否直接播放。** 两端都有在线片目、详情、追番、喜爱、逐集进度和首页续看。鸿蒙可选的规则少，选不到唯一线路或播放卡顿时，需要手动选源。播放中要跳到不相邻的集数，也要先回详情。
 
-## 视觉与操作
+对照依据包括两端源码、iOS [使用说明](https://github.com/styxyyc/Kazumi-Native/blob/23f317de65828b7ae7922dd7d03d8de41d276b0e/使用说明.md)和[界面规范](https://github.com/styxyyc/Kazumi-Native/blob/23f317de65828b7ae7922dd7d03d8de41d276b0e/DESIGN_SYSTEM.md)。下方左图来自 iOS 项目，右图来自鸿蒙 SDK Previewer 的调试副本，使用片目快照和模拟播放状态。点击可看原图。两端截图的内容、尺寸与系统栏不同，只用于比较布局和操作位置。
 
-| 位置 | iPhone / iPad | HarmonyOS 0.1.0 |
+## 界面和交互
+
+| iOS 首页 | 鸿蒙首页 | iOS 详情 | 鸿蒙详情 |
+| --- | --- | --- | --- |
+| [<img src="https://raw.githubusercontent.com/styxyyc/Kazumi-Native/23f317de65828b7ae7922dd7d03d8de41d276b0e/Documentation/Screenshots/Phone-Home.jpg" alt="iOS 首页" width="180">](https://github.com/styxyyc/Kazumi-Native/blob/23f317de65828b7ae7922dd7d03d8de41d276b0e/Documentation/Screenshots/Phone-Home.jpg) | [<img src="screenshots/Phone-Home.jpg" alt="鸿蒙首页" width="180">](screenshots/Phone-Home.jpg) | [<img src="https://raw.githubusercontent.com/styxyyc/Kazumi-Native/23f317de65828b7ae7922dd7d03d8de41d276b0e/Documentation/Screenshots/Phone-Detail.jpg" alt="iOS 详情" width="180">](https://github.com/styxyyc/Kazumi-Native/blob/23f317de65828b7ae7922dd7d03d8de41d276b0e/Documentation/Screenshots/Phone-Detail.jpg) | [<img src="screenshots/Phone-Detail.jpg" alt="鸿蒙详情" width="180">](screenshots/Phone-Detail.jpg) |
+
+- **首页**沿用大标题、带渐变的推荐图、白色播放键、横排海报和悬浮四栏导航。有进度时，[继续观看](screenshots/Phone-Resume.jpg)排在推荐前。鸿蒙的添加和设置与标题同排，导航底色更实，透出的海报更少。鸿蒙切换标签会离开详情，返回搜索仍能看到上次结果。
+- **详情**保留返回、喜爱、播放、追番和选源。两端都能切换列表与网格、倒序和每 24 集分段。iOS 从菜单选区间，鸿蒙直接把区间排成可点的按钮。鸿蒙右上角只有爱心，缺少「更多」菜单，分集行没有常驻时长和隐藏分集简介的开关。[深色详情](screenshots/Phone-Detail-Dark.jpg)随系统切换。
+- **平板**的[鸿蒙横屏详情](screenshots/Pad-Detail.jpg)与 [iPad 收起侧栏时的布局](https://github.com/styxyyc/Kazumi-Native/blob/23f317de65828b7ae7922dd7d03d8de41d276b0e/Documentation/Screenshots/Pad-Detail.jpg)接近。可用宽度达到 720 vp 时，鸿蒙把导航移至顶部中央，列表变成双列。没有 iPad 可展开的媒体库侧栏，也没有每个标签各自的页面栈。
+
+| iOS 播放器 | 鸿蒙播放器 |
+| --- | --- |
+| [<img src="https://raw.githubusercontent.com/styxyyc/Kazumi-Native/23f317de65828b7ae7922dd7d03d8de41d276b0e/Documentation/Screenshots/Phone-Playback.jpg" alt="iOS 播放控制栏" width="360">](https://github.com/styxyyc/Kazumi-Native/blob/23f317de65828b7ae7922dd7d03d8de41d276b0e/Documentation/Screenshots/Phone-Playback.jpg) | [<img src="screenshots/Phone-Player.jpg" alt="鸿蒙播放控制栏" width="360">](screenshots/Phone-Player.jpg) |
+
+两端都把倍速放在左下，播放与快进、后退放在中央。iOS 把时间放在进度条两端，右上有投屏、选集和更多选项。鸿蒙用深色半透明控制条，时间排到进度条下方，右侧显示总时长，中央加了上一集和下一集，右上只放「换源」。全屏时按系统返回会先退出全屏。
+
+## 已有功能的操作和默认值
+
+| 操作 | iOS / iPadOS 0.2.2 | HarmonyOS 0.1.0 |
 | --- | --- | --- |
-| 手机导航 | 首页、媒体库、时间表、搜索。添加和设置在工具栏 | [底部悬浮四项导航](screenshots/Phone-Home.jpg)，使用相同顺序。右上角「＋」和齿轮与大标题同排。离开详情保留本次搜索词和结果，跨标签不维护四套独立页面栈。 |
-| 首页 | 续看优先，海报大图、渐变保护、白色主按钮和横向片架 | [继续观看](screenshots/Phone-Resume.jpg)在推荐前。点卡片进入详情，点播放键直接续播。海报宽高约 1∶1.42，主操作使用青蓝强调色。 |
-| 详情 | 左上返回、右上喜爱和更多，大图叠海报，主要操作在简介前 | [浅色](screenshots/Phone-Detail.jpg)和[深色](screenshots/Phone-Detail-Dark.jpg)都保留喜爱、追番、播放与选源。剧集支持列表、网格、正倒序和每 24 集分段。未开放的更多功能不显示。 |
-| 平板 | 可收起侧栏，顶部导航，宽屏双列分集 | [横屏详情](screenshots/Pad-Detail.jpg)采用收起侧栏后的布局。宽度达到 720 vp 后使用顶栏，双列分集和居中面板。[竖屏](screenshots/Pad-Home-Portrait-Dark.jpg)按可用宽度调整列数，没有常驻侧栏。 |
-| 播放 | 暗色画面、上下浮层、中央播放与跳转、左下倍速 | [横屏控制条](screenshots/Phone-Player.jpg)同样以进度和播放为中心，另放上一集、下一集和显式换源键。全屏退出使用系统返回。 |
-| 系统风格 | Apple 的材质、符号与系统面板 | ArkUI 系统符号、模糊背景、系统文件选择器、弹出菜单、系统明暗配色。海报和正文直接排版。 |
+| 添加和维护规则 | 可改仓库、批量安装或更新、编辑、测试、排序和回退。支持部分 XPath、JSONPath 规则及 GET、POST 请求。 | 仓库固定为 KazumiRules，手动读取后逐条安装，也可导入单条 JSON。支持本地索引及部分无需网页解析的 API 10 规则，限同站 HTTPS GET、JSON 分集和媒体直链。导入后默认停用，需手动启用。 |
+| 自动匹配 | 默认开启。自动模式最多同时试播三条线路，参考首帧耗时与带宽。持续卡顿时尝试按原进度换源。 | 默认开启。先用已有绑定，未绑定时优先尝试近期成功的规则，再按顺序查找。只接受片名和集号明确的结果，出画后保存自动绑定。没有多路试播和卡顿自动换源。 |
+| 手动选源 | 可搜全部或指定来源，查看线路与分集。 | 逐个来源搜索。可只绑定本集，也可按集号差把同一线路映射到多集。跳过缺号和重号，每集保留一个来源。可以单独换源并保留进度。 |
+| 选集与连播 | 播放中可打开选集面板，8 集起能搜集号、集名或文件名。默认连播，片尾前最多 8 秒提示。 | 播放器可手动切上一集或下一集。默认连播，须有已配源的相邻下一集，使用规则时该规则还须启用。本集播完才倒数 5 秒，可取消。 |
+| 倍速与续播 | 默认 1×，0.5× 到 3× 共九档，可设置默认速度和关闭续播。 | 默认 1×，可选 0.75、1、1.25、1.5、1.75 和 2×。切集沿用本次速度，退出播放器后不保存默认倍速。按集续播，没有全局关闭开关。 |
+| 触控 | 单击显隐，双击两侧默认跳 10 秒，可改为 5、15 或 30 秒。可关闭横滑和长按，本地视频横滑有预览帧。 | 单击显隐，双击中央暂停或继续，左右固定跳 10 秒。支持拖进度条、横滑定位和长按临时 2×，松开恢复。没有预览帧与手势开关。 |
+| 本地文件 | 可导入单个文件或整季文件夹，整理编号、匹配同名字幕、保留应用副本。部分 MKV 可在本机转封装。 | 一次选一个文件或填一个 HTTPS 直链。尝试保留原文件的访问授权，不复制视频，授权失效时需重选。允许选择 MKV，实际能否播放取决于系统解码。 |
+| 首页 | 11 类栏目，可隐藏、排序、还原或换一批推荐。 | 按数据显示续看、精选、今日放送、热门动画、高分佳作五类，顺序固定。缺少追番新集、正在追番、当季新番、根据喜爱推荐、本地视频和我的喜爱栏目。 |
+| 搜索和时间表 | 有类型、年份与排序筛选，以图搜番支持本机文字识别和可选的在线画面识别。本机还能查文件和片单。可选季度、只看追番、设放送提醒。 | 在线和本机按片名或原名查找，保留最近 10 个搜索词，可整体清空。时间表按星期浏览。 |
+| 媒体库 | 在看、想看、看完、搁置、抛弃五种状态，另有喜爱、片单、排序和观看历史。 | 追番和喜爱分别开关。分为追番、喜爱、已配源、历史四栏。可按作品清除进度，移除来源时保留进度。 |
+| 外观与设置 | 可切换显示模式、强调色和图标，按播放、服务、数据等分组设置。 | 采用 ArkUI 系统符号和模糊效果，固定青蓝强调色，随系统明暗变化。[设置](screenshots/Phone-Settings.jpg)有自动匹配和自动连播两个全局开关，另有每条规则的启用开关。 |
 
-## 功能和默认配置
+**规则覆盖范围。** 对同一个 [KazumiRules 索引版本](https://github.com/Predidit/KazumiRules/tree/c825b5b49d1628c4d56687f619da5ce740a17cae)，iOS 的[离线样本](https://github.com/styxyyc/Kazumi-Native/blob/23f317de65828b7ae7922dd7d03d8de41d276b0e/Core/Tests/KazumiCoreTests/ActiveRuleTests.swift)覆盖 14 条活跃规则，鸿蒙的[导入检查](TEST_REPORT.md)中只有 1 条符合格式。两项检查都没有测出站点实际播放成功率。
 
-| 项目 | iOS / iPadOS 0.2.2 | HarmonyOS 0.1.0 |
+## 鸿蒙版尚未提供的功能
+
+| 场景 | iOS / iPadOS 已有，鸿蒙 0.1.0 缺少 |
+| --- | --- |
+| 看剧 | 片头片尾标记与跳过、切换多音轨与内嵌字幕、外挂字幕、字幕偏移、本地及在线弹幕、HLS 清晰度上限、画面比例、锁定控制、定时暂停、播放诊断。 |
+| 多任务与大屏 | 后台音频、锁屏播放信息及控制、画中画、播放器键盘快捷键、DLNA 投屏、Syncplay 一起看。鸿蒙切后台或收到音频打断时暂停，回前台后手动继续。 |
+| 离线与整理 | 选集下载、下载队列、批量清理视频副本、整季导入、自建片单、内置静音测试片。 |
+| 作品资料 | 角色与配音、制作人员、关联作品、TMDB 分集剧照、Bangumi 收藏与评分。两端均可直接查看公开作品的基础资料与评分。 |
+| 账号与数据 | Bangumi 账号接入、WebDAV 同步、媒体库 JSON 备份与合并、应用内代理和缓存管理。鸿蒙的规则 JSON 只配置来源，无法迁移收藏与进度。 |
+| 平台功能 | AirPlay、在 Infuse 中播放、系统快捷指令和特定硬件上的画质增强。可用性取决于平台和已安装的应用。 |
+
+iOS 的在线弹幕、账号同步和剧照等服务需另行配置。以上按功能入口对照，具体媒体能否使用还取决于来源和格式。
+
+## 验证边界
+
+鸿蒙版已通过 43 项主机测试和未签名 HAP 验包。主机测试覆盖了分集映射、跨进程恢复进度和模拟媒体事件。**真机安装、系统播放器实际出画与声音、网络切换、文件权限持久性、旋转和前后台恢复均待验证。** [验收记录](TEST_REPORT.md)列出了每项证据和限制。
+
+## 源码核对入口
+
+| 核对内容 | iOS / iPadOS | HarmonyOS |
 | --- | --- | --- |
-| 添加媒体 | 文件、文件夹、网址、内置静音片 | 从「＋」选单个文件或输入 HTTPS 直链。可从作品详情为不同集关联不同文件。没有整季文件夹导入和内置样片。 |
-| 收藏与记录 | 喜爱、追番、媒体库、历史与续看 | 喜爱与追番独立，按作品和集号记进度，进度和来源可以分别移除。仅保存在本机。 |
-| 搜索 | 在线片目、最近搜索及筛选 | 在线或本机搜索，可清空最近搜索。没有高级筛选和截图识别。 |
-| 规则 | 规则仓库、手动安装与管理 | 手动读取 KazumiRules，筛选可直接解析的 API 10 规则。可粘贴或选择 JSON，也支持本地索引。新规则需明确启用。没有网页规则、自定义仓库、自动升级或回滚。 |
-| 自动匹配 | 默认开启，支持多路首帧和带宽比较、卡顿换源 | 默认开启。优先已有绑定，再尝试最近成功的规则与其余已启用规则。要求唯一片名和明确集号，出画后记录自动绑定。每集保留一个绑定，遇到卡顿可重试或手动换源。 |
-| 播放手势 | 轻点显隐，双击两侧默认 10 秒，可调 5、10、15 或 30 秒。支持横滑与长按 | 单击显隐，双击中央暂停或继续，两侧固定 10 秒。横滑和拖动进度条可定位，长按临时 2×，松手恢复。六档倍速随本次切集保留。没有预览帧或手势开关。 |
-| 自动连播 | 相邻集可用时，在片尾前最多 8 秒提示 | 默认开启，只在相邻下一集已配源且规则已启用时连播。播完后倒数 5 秒，可以取消。尚未设置片头片尾区间。 |
-| 中断 | 后台音频等设置可选 | 切后台或丢失音频焦点时暂停，前台由用户恢复。全屏返回先恢复原方向，再返回详情。中断和旋转由主机模拟，仍需设备验证。 |
-| 扩展功能 | 多音轨、字幕与弹幕、下载、投屏、一起看、同步等 | 首版未提供上述功能，也没有凭据输入、账号登录和额外的解码组件。 |
+| 首页和导航 | [栏目](https://github.com/styxyyc/Kazumi-Native/blob/23f317de65828b7ae7922dd7d03d8de41d276b0e/Kazumi/Settings/HomeCustomization.swift) · [导航](https://github.com/styxyyc/Kazumi-Native/blob/23f317de65828b7ae7922dd7d03d8de41d276b0e/Kazumi/App/KazumiApp.swift) | [首页](../entry/src/main/ets/ui/Home.ets) · [页面与导航](../entry/src/main/ets/pages/Index.ets) |
+| 片目与媒体库 | [搜索](https://github.com/styxyyc/Kazumi-Native/blob/23f317de65828b7ae7922dd7d03d8de41d276b0e/Kazumi/Browse/SearchView.swift) · [详情](https://github.com/styxyyc/Kazumi-Native/blob/23f317de65828b7ae7922dd7d03d8de41d276b0e/Kazumi/Browse/DetailView.swift) · [追番状态](https://github.com/styxyyc/Kazumi-Native/blob/23f317de65828b7ae7922dd7d03d8de41d276b0e/Core/Sources/KazumiCore/Library/Library.swift) | [媒体库与搜索](../entry/src/main/ets/ui/Browse.ets) · [详情](../entry/src/main/ets/ui/Detail.ets) · [本机记录](../entry/src/main/ets/core/Model.ets) |
+| 规则和选线 | [规则引擎](https://github.com/styxyyc/Kazumi-Native/blob/23f317de65828b7ae7922dd7d03d8de41d276b0e/RULE_ENGINE.md) · [自动匹配](https://github.com/styxyyc/Kazumi-Native/blob/23f317de65828b7ae7922dd7d03d8de41d276b0e/Kazumi/Rules/RuleManager.swift) · [卡顿恢复](https://github.com/styxyyc/Kazumi-Native/blob/23f317de65828b7ae7922dd7d03d8de41d276b0e/Kazumi/Playback/PlaybackRecovery.swift) | [规则解析](../entry/src/main/ets/core/Sources.ets) · [自动匹配](../entry/src/main/ets/core/Match.ets) · [手动选源](../entry/src/main/ets/ui/SourcePicker.ets) |
+| 设置与播放 | [设置](https://github.com/styxyyc/Kazumi-Native/blob/23f317de65828b7ae7922dd7d03d8de41d276b0e/Kazumi/Settings/SettingsView.swift) · [倍速](https://github.com/styxyyc/Kazumi-Native/blob/23f317de65828b7ae7922dd7d03d8de41d276b0e/Kazumi/Playback/MediaPreferences.swift) · [选集](https://github.com/styxyyc/Kazumi-Native/blob/23f317de65828b7ae7922dd7d03d8de41d276b0e/Kazumi/Playback/EpisodeSwitcher.swift) | [设置](../entry/src/main/ets/ui/Rules.ets) · [播放控制](../entry/src/main/ets/ui/Player.ets) · [播放器](../entry/src/main/ets/platform/Playback.ets) |
 
 ## 参考版本
 
