@@ -118,7 +118,11 @@ internal fun Shell(s: Session, activity: MainActivity) {
         if(show!=null)s.popDetail() else s.switchTo(0)
     }
     if(show!=null && s.playing){
-        KazumiTheme(activity.appearance,cinema=true){PlayerPage(s,show,activity)}
+        val lookup=s.lookup
+        if(lookup!=null)AutomaticPlayback(s,lookup)
+        if(lookup==null || lookup.picks.isNotEmpty()){
+            KazumiTheme(activity.appearance,cinema=true){PlayerPage(s,show,activity)}
+        }
         return
     }
     val light = !Dark

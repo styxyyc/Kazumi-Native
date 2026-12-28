@@ -70,8 +70,12 @@ class Library(context: Context) {
         StoredRule.read(it)
     })
         private set
-    var auto by mutableStateOf(prefs.getBoolean("auto",false))
+    var auto by mutableStateOf(prefs.getBoolean("auto",true))
         private set
+    internal fun autoLookup(show:Show,n:Int,tried:Set<String> = emptySet())=AutoLookup(show,n,enabledInOrder(rules,prefs.getString("lastRule",null)),tried)
+    internal fun rememberRule(source:Source){
+        source.ref()?.text("id")?.let { prefs.edit().putString("lastRule",it).apply() }
+    }
     fun automatic(value:Boolean) {
         auto=value
         prefs.edit().putBoolean("auto",value).apply()

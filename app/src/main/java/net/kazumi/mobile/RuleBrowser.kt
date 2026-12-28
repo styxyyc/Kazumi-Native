@@ -124,7 +124,7 @@ internal fun RuleBrowser(lib:Library,close:()->Unit,preview:(Rule)->Unit){
                             else -> "一键安装全部  ·  $remaining"
                         })
                     }
-                    Text((active?.origin ?: "")+" · 新规则安装后启用，已有规则不变。仅安装可信且有权使用的规则，搜源时会发送片名。",
+                    Text((active?.origin ?: "")+" · 新规则安装后启用。自动搜源会向启用站点发送公开片名，可在视频源设置关闭。仅安装可信且有权使用的规则。",
                         Modifier.padding(vertical=7.dp),fontSize=12.sp,color=Muted,lineHeight=18.sp)
                 }
                 if(working)LinearProgressIndicator(Modifier.fillMaxWidth().padding(top=6.dp))

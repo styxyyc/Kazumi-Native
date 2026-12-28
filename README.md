@@ -1,8 +1,8 @@
-# Kazumi for Android 0.4.2
+# Kazumi for Android 0.4.3
 
 Android 14（API 34）及以上的手机。使用 Kotlin、Jetpack Compose、Media3 和系统文件选择器。源码在 `android` 分支，其他平台独立维护。
 
-[下载 APK](https://github.com/styxyyc/Kazumi-Native/releases/download/android-v0.4.2/Kazumi-Android-0.4.2-debug.apk) · [版本与校验值](https://github.com/styxyyc/Kazumi-Native/releases/tag/android-v0.4.2) · [验收记录](docs/ACCEPTANCE-042.md) · [路线与进度](docs/ROADMAP.md)
+[下载 APK](https://github.com/styxyyc/Kazumi-Native/releases/download/android-v0.4.3/Kazumi-Android-0.4.3-debug.apk) · [版本与校验值](https://github.com/styxyyc/Kazumi-Native/releases/tag/android-v0.4.3) · [验收记录](docs/ACCEPTANCE-043.md) · [路线与进度](docs/ROADMAP.md)
 
 <p align="center">
   <img src="docs/screenshots/home.png" width="31%" alt="首页与续播" />
@@ -13,6 +13,12 @@ Android 14（API 34）及以上的手机。使用 Kotlin、Jetpack Compose、Med
 <p align="center"><img src="docs/screenshots/player.png" width="96%" alt="横屏播放仓库内的 Dusk 测试视频" /></p>
 
 截图来自 Android 15 模拟器。条目和封面由 Bangumi 提供，演示进度使用测试媒体。应用不附带番剧视频。
+
+## 0.4.3 自动搜源播放
+
+安装并启用可信规则后，点公开番剧「播放」或分集即可。优先播放已有来源。没有绑定或原有规则起播失败时，自动匹配同名作品和明确集号，失败换线，出画后记住来源。不同站点相互独立。无法确定时显示手动选源。
+
+默认开启，保留用户明确关闭的设置。在「首页 → 齿轮 → 视频源与网络设置 → 自动搜源播放」切换。
 
 ## 0.4.2 更新
 
@@ -57,7 +63,7 @@ pwsh -NoProfile -File .\build-local.ps1
 
 ## 联网与许可
 
-在线目录和搜索使用 Bangumi，封面由图片服务提供。可为目录 API 配置 HTTP 代理，其他访问沿用系统网络。在线规则仓库仅在主动读取时访问。启用自动搜源后，无绑定的公开作品会将片名发送到已启用的搜索站点。私人作品缺集不会自动联网搜源。不要粘贴密码、令牌或带长期凭据的链接。
+在线目录和搜索使用 Bangumi，封面由图片服务提供。可为目录 API 配置 HTTP 代理，其他访问沿用系统网络。在线规则仓库仅在主动读取时访问。自动搜源时会将公开片名及必要时的原名发送到已启用的搜索站点。私人作品缺集不会自动联网搜源。不要粘贴密码、令牌或带长期凭据的链接。
 
 [最初的 iOS 差异](docs/IOS-GAPS.md) · [参考分支与取舍](docs/PORT.md) · [第三方归属](app/src/main/assets/NOTICE.txt) · [GPL v3](LICENSE)
 

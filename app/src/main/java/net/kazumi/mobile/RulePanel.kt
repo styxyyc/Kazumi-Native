@@ -30,10 +30,17 @@ fun RulePanel(s:Session) {
     var raw by remember {mutableStateOf("")}
     var proxy by remember {mutableStateOf(s.catalog.proxy)}
     var word by remember {mutableStateOf(show?.title.orEmpty())}
-    var message by remember {mutableStateOf("")}
+    val prior=remember {s.lookup?.takeIf {it.show.id==show?.id && it.n==n && !manage}}
+    var message by remember {mutableStateOf(when {
+        prior==null -> ""
+        prior.picks.isNotEmpty() || prior.tried.isNotEmpty() -> "自动线路未能播放，请手动选择其他来源"
+        prior.hits.isNotEmpty() -> "没有唯一匹配的分集，请手动选择"
+        prior.failures>0 -> "部分来源不可用，未找到可播放的分集"
+        else -> "未找到匹配，请调整片名"
+    })}
     var busy by remember {mutableStateOf(false)}
     var filter by remember {mutableStateOf("")}
-    var hits by remember {mutableStateOf(emptyList<Hit>())}
+    var hits by remember {mutableStateOf(prior?.hits?.toList().orEmpty())}
     var hit by remember {mutableStateOf<Hit?>(null)}
     var clips by remember {mutableStateOf(emptyList<Clip>())}
     var target by remember {mutableStateOf(n.toString())}
@@ -91,7 +98,7 @@ fun RulePanel(s:Session) {
             add(text)
         }
     }
-    fun search(auto:Boolean) {
+    fun search() {
         val subject=show ?: return
         val enabled=lib.rules.filter {it.enabled && (filter.isEmpty() || it.id==filter)}
         runTask {
@@ -116,21 +123,8 @@ fun RulePanel(s:Session) {
                 hits.isEmpty()->"未找到结果，请更换片名"
                 else->"请选择作品"
             }
-            if(auto && errors==0 && hits.isNotEmpty()) {
-                val match=uniqueHit(subject,hits)
-                val all=match?.rule?.clips(match.token).orEmpty()
-                val clip=all.singleOrNull {it.number==n}
-                if(match!=null && clip!=null) {
-                    val entry=enabled.single {it.rule==match.rule}
-                    val source=binding(entry,match,clip)
-                    val available=episodeMap(all,clip,n,subject.count,lib.bound(subject.id).toSet())
-                    lib.bind(subject,available.mapValues {binding(entry,match,it.value)})
-                    play(n,source)
-                } else message="无法唯一确认，请手动选作品和集号。"
-            }
         }
     }
-    LaunchedEffect(Unit){if(s.rulePage=="auto") search(true)}
     if(browse && reviewing==null)RuleBrowser(lib,{browse=false}){candidate->rollback=false;reviewing=candidate}
     reviewing?.let {candidate->
         val old=lib.rules.firstOrNull {it.rule.name==candidate.name}
@@ -174,10 +168,10 @@ fun RulePanel(s:Session) {
                                     TextButton({picker.launch(arrayOf("*/*"))},enabled=!busy){Text("选择文件")}
                                 }
                                 Row(verticalAlignment=Alignment.CenterVertically) {
-                                    Text("无绑定时自动搜源",Modifier.weight(1f))
+                                    Text("自动搜源播放",Modifier.weight(1f))
                                     Switch(lib.auto,{lib.automatic(it)})
                                 }
-                                Text("联网查询会向启用的站点发送片名。",color=Muted)
+                                Text("播放未绑定的公开番剧时，自动向启用的站点查询片名。",color=Muted)
                             }
                             items(lib.rules,key={it.id}) { entry ->
                                 HorizontalDivider()
@@ -229,7 +223,7 @@ fun RulePanel(s:Session) {
                                             }
                                         }
                                     }
-                                    Button({search(false)},enabled=enabled.isNotEmpty() && !busy && word.isNotBlank()){
+                                    Button({search()},enabled=enabled.isNotEmpty() && !busy && word.isNotBlank()){
                                         Text("搜索")
                                     }
                                 }

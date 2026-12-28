@@ -42,7 +42,8 @@ fun PlayerPage(s: Session, show: Show, activity: MainActivity) {
     val horizontal = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val full = forced ?: horizontal
     val n = s.selected
-    val options=remember(n,s.requested) {
+    val lookup=s.lookup
+    val options=lookup?.picks?.map {it.source} ?: remember(n,s.requested) {
         (listOfNotNull(s.requested)+s.library.active(show.id,n)).distinctBy {it.uri}
     }
     var index by remember(n) {mutableIntStateOf(0)}
@@ -139,7 +140,7 @@ fun PlayerPage(s: Session, show: Show, activity: MainActivity) {
                 }
             }
         }
-        val next=remember(n,max){ adjacentEpisode(n,max){s.library.source(show.id,it)!=null} }
+        val next=remember(n,max,accepted){ adjacentEpisode(n,max){s.library.source(show.id,it)!=null} }
         val countdown=ended && rendered && auto && next!=null && !cancel && scrubStart==null && foreground && panel.isEmpty() && !diagnostic && !failed
         LaunchedEffect(ended,failed){if(ended || failed) locked=false else cancel=false}
         LaunchedEffect(countdown){
@@ -182,14 +183,24 @@ fun PlayerPage(s: Session, show: Show, activity: MainActivity) {
         }
 
         fun savePoint()=if(accepted)PlaybackPoint(time,total) else start
-        LaunchedEffect(failed,foreground) {
-            if(failed && foreground)nextCandidate(index,options.size,accepted,recover)?.let {
+        LaunchedEffect(failed,foreground,options.size,lookup?.finished) {
+            if(!failed || !foreground)return@LaunchedEffect
+            val nextIndex=nextCandidate(index,options.size,accepted,recover)
+            if(nextIndex!=null){
                 transfer=savePoint()
-                index=it
+                index=nextIndex
+            }else if(!accepted && lookup==null && s.requested==null && show.id>0 &&
+                s.library.auto && options.all {it.ref()!=null}){
+                s.lookup=s.library.autoLookup(show,n,options.mapTo(mutableSetOf()){it.uri})
+            }else if(!accepted && lookup?.finished==true){
+                s.playing=false
+                s.sourceDialog=true
+                s.rulePage="search"
             }
         }
         LaunchedEffect(source) {
-            val url=try { s.library.resolve(source) }
+            val pick=lookup?.picks?.getOrNull(index)
+            val url=try { if(pick!=null)pick.entry.rule.media(pick.clip) else s.library.resolve(source) }
             catch(e:kotlinx.coroutines.CancellationException){throw e}
             catch(_:Exception){failure="线路解析失败，请重新搜源";error=true;return@LaunchedEffect}
             if(failed || stalled)return@LaunchedEffect
@@ -202,6 +213,12 @@ fun PlayerPage(s: Session, show: Show, activity: MainActivity) {
             if (!ready || error || stalled || mismatch || !rendered) return
             if(!accepted){
                 accepted=true
+                lookup?.let {run->
+                    val pick=run.picks[index]
+                    run.accepted=true
+                    s.library.bind(show,pick.bindings(n,show.count,s.library.bound(show.id).toSet()))
+                }
+                s.library.rememberRule(source)
                 s.library.prefer(show.id,n,source)
             }
             time = if(skippedEnding)total else player.currentPosition
@@ -215,7 +232,13 @@ fun PlayerPage(s: Session, show: Show, activity: MainActivity) {
                     ended = skippedEnding || state == Player.STATE_ENDED
                     if (state == Player.STATE_READY || ended) {
                         total=player.duration.coerceAtLeast(0L)
-                        if(!accepted && index>0 && !start.matches(total)){
+                        if(state==Player.STATE_READY && lookup!=null && !player.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO)){
+                            failure="来源没有视频画面"
+                            error=true
+                            player.pause()
+                            return
+                        }
+                        if(!accepted && (index>0 || lookup!=null) && !start.matches(total)){
                             mismatch=true
                             failure="备选视频时长不符"
                             player.pause()
@@ -348,7 +371,9 @@ fun PlayerPage(s: Session, show: Show, activity: MainActivity) {
                         Modifier.align(Alignment.Center).background(Color.Black.copy(.7f),CircleShape)
                             .padding(12.dp,5.dp),color=white,fontSize=13.sp)
                 }
-                if (failed) {
+                if(failed && lookup!=null && !lookup.finished && !lookup.accepted){
+                    Text("正在尝试其他来源…",Modifier.align(Alignment.Center),color=white)
+                }else if (failed) {
                     Column(Modifier.matchParentSize().background(Color(0xFC101317))
                         .padding(top=42.dp,bottom=6.dp),horizontalAlignment=Alignment.CenterHorizontally,
                         verticalArrangement=Arrangement.Center) {

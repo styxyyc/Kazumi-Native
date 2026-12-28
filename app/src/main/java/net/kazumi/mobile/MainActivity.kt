@@ -137,6 +137,7 @@ class Session(val catalog: Catalog, val library: Library) {
         sourceDialog=false
         incoming=null
         requested=null
+        lookup=null
         rulePage=""
         tab=index
         detail=prior?.work?.let { work->
@@ -157,14 +158,20 @@ class Session(val catalog: Catalog, val library: Library) {
         selected=last?.let {library.continueAt(show,it)?.episode ?: it.episode} ?: library.bound(show.id).firstOrNull() ?:1
         if (play) play(selected)
     }
+    internal var lookup by mutableStateOf<AutoLookup?>(null)
     fun play(n: Int, choice:Source?=null) {
         requested=choice
-        selected = n
-        playing = library.source(requireNotNull(detail).id,n) != null
-        sourceDialog = !playing
-        rulePage=if(!playing && requireNotNull(detail).id>0 && library.auto && library.rules.any {it.enabled}) "auto" else ""
+        selected=n
+        val show=requireNotNull(detail)
+        val bound=library.source(show.id,n)!=null
+        lookup=if(!bound && show.id>0 && library.auto && library.rules.any {it.enabled})
+            library.autoLookup(show,n) else null
+        playing=bound || lookup!=null
+        sourceDialog=!playing
+        rulePage=""
     }
     fun edit(n: Int) {
+        lookup=null
         selected = n
         playing = false
         sourceDialog = true

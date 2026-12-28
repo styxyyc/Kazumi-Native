@@ -16,10 +16,11 @@ data class Clip(val road:String,val label:String,val url:String) {
     val number = Regex("""(?i)^(?:第\s*|ep?\s*)?(\d{1,4})(?:\s*[集话話])?$""")
         .matchEntire(label.trim())?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it>0 }
 }
-fun uniqueHit(show: Show, hits:List<Hit>) = hits.filter {
-    val title=key(it.title)
-    title.isNotBlank() && title in listOf(key(show.title),key(show.original))
-}.singleOrNull()
+fun uniqueHit(show:Show,hits:List<Hit>):Hit?{
+    if(show.id<=0)return null
+    val names=setOf(exactTitle(show.title),exactTitle(show.original))-""
+    return hits.filter {exactTitle(it.title) in names}.distinctBy {it.rule to it.token}.singleOrNull()
+}
 
 fun publicUrl(raw:String):HttpUrl {
     val u=raw.toHttpUrl()
