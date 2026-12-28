@@ -42,7 +42,6 @@ internal fun Discovery(s:Session){
                 val cached=s.feeds[feed]?.takeIf {it.freshEnough(now)} ?: s.catalog.snapshots.read(feed)
                 if(cached!=null)s.feeds[feed]=cached else s.feeds.remove(feed)
                 if(cached!=null && s.refresh==0 && recentlyLoaded(cached.updated,now,15))return@launch
-                if(feed==Feed.RANKED && catalogRoute.preferMirror())return@launch
                 val data=try {
                     when(feed){
                         Feed.WEEK -> s.catalog.week()

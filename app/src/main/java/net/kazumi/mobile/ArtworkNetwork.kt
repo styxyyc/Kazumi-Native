@@ -22,14 +22,27 @@ class KazumiApp:Application(),ImageLoaderFactory {
             coil.disk.DiskCache.Builder().directory(cacheDir.resolve("image_cache"))
                 .maxSizeBytes(128L*1024*1024).build()
         }
-        .okHttpClient(OkHttpClient.Builder().dns(CatalogDns())
-            .addInterceptor { chain ->
-                val host=chain.request().url.host
-                if(artworkRoute.preferMirror() && host in setOf("api.bgm.tv","lain.bgm.tv"))
-                    throw java.io.IOException("Artwork mirror selected")
-                chain.proceed(chain.request())
-            }.followRedirects(false)
-            .connectTimeout(4,TimeUnit.SECONDS).callTimeout(12,TimeUnit.SECONDS).build())
+        .callFactory {
+            val normal=OkHttpClient.Builder().dns(CatalogDns()).followRedirects(false)
+                .addInterceptor {chain->
+                    val request=chain.request()
+                    val response=chain.proceed(request)
+                    val location=response.header("Location")?.let {request.url.resolve(it)}
+                    if(response.isRedirect && location!=null && location.isHttps &&
+                        location.username.isEmpty() && location.password.isEmpty() && location.port==443 &&
+                        request.url.host.startsWith("api.") && location.host=="lain."+request.url.host.removePrefix("api.") &&
+                        location.encodedPath.startsWith("/pic/cover/")){
+                        response.close()
+                        chain.proceed(request.newBuilder().url(location).build())
+                    }else response
+                }
+                .connectTimeout(4,TimeUnit.SECONDS).callTimeout(12,TimeUnit.SECONDS).build()
+            val encrypted=normal.encryptedClient()
+            okhttp3.Call.Factory {request->
+                val client=if(request.url.fragment=="encrypted")encrypted else normal
+                client.newCall(request)
+            }
+        }
         .build()
 }
 

@@ -33,8 +33,8 @@ class WarmCacheTest {
     }
     @Test fun sizes(){
         val url="https://api.bgm.tv/v0/subjects/400602/image?type=large"
-        assertTrue(artworkChoices(url,false,true).single().contains("w=320"))
-        assertFalse(artworkChoices(url,true,true).single().contains("w=320"))
+        assertTrue(artworkChoices(url,false,true).first().contains("w=320"))
+        assertFalse(artworkChoices(url,true,true).first().contains("w=320"))
     }
     @Test fun expiry(){
         assertFalse(recentlyLoaded(0,5,15))

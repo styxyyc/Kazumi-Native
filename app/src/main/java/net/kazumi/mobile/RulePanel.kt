@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -28,6 +29,10 @@ fun RulePanel(s:Session) {
     val scope=rememberCoroutineScope()
     val context=LocalContext.current
     var raw by remember {mutableStateOf("")}
+    var showRoutes by remember {mutableStateOf(false)}
+    var apiRoot by remember {mutableStateOf(s.catalog.custom)}
+    var artRoot by remember {mutableStateOf(customArtwork)}
+    var share by remember {mutableStateOf(s.catalog.shareSearch)}
     var proxy by remember {mutableStateOf(s.catalog.proxy)}
     var word by remember {mutableStateOf(show?.title.orEmpty())}
     val prior=remember {s.lookup?.takeIf {it.show.id==show?.id && it.n==n && !manage}}
@@ -181,8 +186,27 @@ fun RulePanel(s:Session) {
                                         s.refresh++
                                     })
                                 }
-                                Text(if(only)"资料与封面仅走镜像。搜索只查本机，高分榜只显示缓存。"
-                                    else "原站失败后自动切换镜像，下次冷启动再试原站。",color=Muted)
+                                Text(if(only)"跳过官方、自建和加密直连，在内置镜像间自动切换。"
+                                    else "官方 → 自建（选填）→ 加密直连（阿里 DoH + HTTPS）→ 镜像",color=Muted)
+                                TextButton({showRoutes=!showRoutes}){Text(if(showRoutes)"收起线路设置" else "线路设置")}
+                                if(showRoutes){
+                                OutlinedTextField(apiRoot,{apiRoot=it.take(256)},Modifier.fillMaxWidth(),
+                                    label={Text("自建 Bangumi API 根地址 · HTTPS")},singleLine=true)
+                                OutlinedTextField(artRoot,{artRoot=it.take(256)},Modifier.fillMaxWidth(),
+                                    label={Text("自建图床根地址 · HTTPS")},singleLine=true)
+                                Row(verticalAlignment=Alignment.CenterVertically){
+                                    Text("允许社区镜像搜索",Modifier.weight(1f))
+                                    Switch(share,{share=it})
+                                }
+                                Text("资料经 Kazumi、agm.lat、chii.sarl 备用线路加载，封面也可经 wsrv.nl。开启搜索后，社区镜像可收到搜索词。自建地址请仅填写可信服务。",color=Muted,fontSize=12.sp)
+                                TextButton({
+                                    message=runCatching {
+                                        s.catalog.configureLines(apiRoot,artRoot,share)
+                                        s.refresh++
+                                        "线路已保存"
+                                    }.getOrDefault("请填写有效的 HTTPS 根地址，或留空")
+                                }){Text("保存线路")}
+                                }
                             }
                             items(lib.rules,key={it.id}) { entry ->
                                 HorizontalDivider()
@@ -210,7 +234,7 @@ fun RulePanel(s:Session) {
                             item {
                                 HorizontalDivider()
                                 Text("Bangumi 资料 HTTP 代理",Modifier.padding(top=12.dp))
-                                Text("留空跟随系统。资料加载失败时自动尝试 api.kazumi.fyi，公开封面可通过 wsrv.nl 加载。搜索词和视频不走镜像。",color=Muted)
+                                Text("留空跟随系统。加密直连不使用 HTTP 代理。",color=Muted)
                                 OutlinedTextField(proxy,{proxy=it},singleLine=true,placeholder={Text("主机:端口")})
                                 TextButton({
                                     message=runCatching {s.catalog.updateProxy(proxy);s.refresh++;"资料代理已保存，正在刷新"}.getOrDefault("请输入有效主机和端口")

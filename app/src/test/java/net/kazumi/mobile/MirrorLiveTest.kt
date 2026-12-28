@@ -21,11 +21,21 @@ class MirrorLiveTest {
                 it.body!!.bytes()
             }
         fun get(path:String)=String(bytes(mirrorBase+path),Charsets.UTF_8)
-        val route=MirrorRoute()
-        val days=route.load({
-            bytes("https://api.bgm.tv/calendar")
-            throw java.io.IOException("exercise fallback even when upstream is available")
-        },{mirrorDays(get("p1/calendar"),true)})
+        val pool=LinePool()
+        val fallback=pool.run("detail",true,"",true){line->
+            if(line==mirrorBase)throw java.net.SocketTimeoutException()
+            Show.read(JSONObject(String(bytes(line+"v0/subjects/400602"),Charsets.UTF_8)))
+        }
+        assertEquals("葬送的芙莉莲",fallback.title)
+        assertTrue(fallback.image.startsWith("https://lain.bgm.tv/"))
+        val imageUrls=artworkChoices(fallback.image,false,true).drop(1)
+        assertTrue(imageUrls.any {url->runCatching {bytes(url).size>1024}.getOrDefault(false)})
+        val secure=http.encryptedClient()
+        val status=runCatching {
+            secure.newCall(Request.Builder().url(officialApi+"calendar").build()).execute().use {it.code.toString()}
+        }.getOrElse {it.javaClass.simpleName}
+        println("Encrypted DNS + HTTPS: $status")
+        val days=mirrorDays(get("p1/calendar"),true)
         assertTrue(days.values.flatten().any {it.title.isNotBlank()})
         val show=Show.read(mirrorSubject(JSONObject(get("p1/subjects/400602"))))
         assertEquals("葬送的芙莉莲",show.title)

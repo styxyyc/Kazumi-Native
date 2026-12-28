@@ -116,7 +116,7 @@ fun Artwork(show: Show, modifier: Modifier,wide:Boolean=false) {
             }
             AsyncImage(request,null,Modifier.matchParentSize(),contentScale=ContentScale.Crop,
                 onError={
-                    if(choices.size>1 && attempt==0)artworkRoute.failed()
+                    if(choices.size>1)imageFailed(choices[attempt])
                     if(index==attempt && attempt<choices.lastIndex)index++
                 })
         }

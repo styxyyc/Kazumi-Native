@@ -214,7 +214,7 @@ internal fun SearchPage(s:Session){
             }
             if(!local && !browsing && model.found==null && !model.failed)item(span={GridItemSpan(maxLineSpan)}){LinearProgressIndicator(Modifier.fillMaxWidth())}
             if(!local && model.failed && model.found==null)item(span={GridItemSpan(maxLineSpan)}){
-                if(s.catalog.mirrorOnly)Text("仅使用镜像时，只显示本机匹配。")
+                if(s.catalog.mirrorOnly && !s.catalog.shareSearch)Text("镜像搜索未开启，显示本机匹配。")
                 else Notice("在线搜索失败，暂时显示本机匹配。"){submit()}
             }
             if(current.isEmpty() && (local || model.found!=null))item(span={GridItemSpan(maxLineSpan)}){

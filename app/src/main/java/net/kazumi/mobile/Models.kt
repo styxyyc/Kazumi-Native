@@ -25,7 +25,7 @@ data class Show(
             }.orEmpty().replaceFirst("http://", "https://")
             val title = o.text("name_cn").ifBlank { o.text("name") }
             val score = o.optJSONObject("rating")?.optDouble("score", 0.0) ?: 0.0
-            return Show(o.getInt("id"), title, o.text("name"), poster,
+            return Show(o.getInt("id"), title, o.text("name"), canonicalPoster(poster),
                 o.optInt("eps").coerceIn(0, 5000),
                 o.text("date").ifBlank { o.text("air_date") }.take(4),
                 if (score in 0.1..10.0) String.format(Locale.US, "%.1f", score) else "",
