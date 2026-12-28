@@ -19,6 +19,12 @@ internal class CatalogDns(private val system:Dns=Dns.SYSTEM):Dns {
 class KazumiApp:Application(),ImageLoaderFactory {
     override fun newImageLoader()=ImageLoader.Builder(this)
         .okHttpClient(OkHttpClient.Builder().dns(CatalogDns())
+            .addInterceptor { chain ->
+                val host=chain.request().url.host
+                if(artworkRoute.preferMirror() && host in setOf("api.bgm.tv","lain.bgm.tv"))
+                    throw java.io.IOException("Artwork mirror selected")
+                chain.proceed(chain.request())
+            }.followRedirects(false)
             .connectTimeout(4,TimeUnit.SECONDS).callTimeout(12,TimeUnit.SECONDS).build())
         .build()
 }

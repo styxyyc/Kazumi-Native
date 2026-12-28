@@ -113,7 +113,7 @@ fun Artwork(show: Show, modifier: Modifier,wide:Boolean=false) {
             }
             AsyncImage(request,null,Modifier.matchParentSize(),contentScale=ContentScale.Crop,
                 onError={
-                    if(choices.size>1 && choices[attempt].startsWith("https://lain.bgm.tv/"))artworkRoute.failed()
+                    if(choices.size>1 && attempt==0)artworkRoute.failed()
                     if(index==attempt && attempt<choices.lastIndex)index++
                 })
         }
@@ -305,8 +305,6 @@ internal fun Home(s:Session,style:Appearance){
             Text("Kazumi",Modifier.padding(start=17.dp,top=6.dp,bottom=9.dp),fontSize=32.sp,lineHeight=39.sp,
                 fontWeight=FontWeight.Bold,letterSpacing=(-.9).sp)
         }
-        val failed=s.failedFeeds.filterTo(mutableSetOf()) {it.section !in style.hidden}
-        if(failed.isNotEmpty())item{FeedNotice(s,failed)}
         style.order.filterNot {it in style.hidden}.forEach {name->
             val list=shelves[name].orEmpty()
             when {

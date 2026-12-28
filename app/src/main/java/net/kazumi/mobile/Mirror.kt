@@ -7,17 +7,15 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 
 internal const val mirrorBase="https://api.kazumi.fyi/"
 
-internal class MirrorRoute(private val now:()->Long=System::nanoTime) {
-    @Volatile private var failedAt:Long?=null
-    fun preferMirror()=failedAt?.let { now()-it in 0L until 120_000_000_000L } == true
-    fun failed(){failedAt=now()}
-    fun reset(){failedAt=null}
+// Process lifetime: activity recreation and manual refresh must not retry a failed origin.
+internal val catalogRoute=MirrorRoute()
+internal class MirrorRoute {
+    @Volatile var only=false
+    @Volatile private var switched=false
+    fun preferMirror()=only || switched
+    fun failed(){switched=true}
     fun <T> load(primary:()->T,mirror:()->T):T {
-        if(preferMirror()) {
-            try { return mirror() }
-            catch(e:java.util.concurrent.CancellationException){throw e}
-            catch(_:Exception){return primary().also {reset()}}
-        }
+        if(preferMirror())return mirror()
         try { return primary() }
         catch(e:IOException){failed()}
         catch(_:org.json.JSONException){failed()}
@@ -50,5 +48,5 @@ internal fun artworkChoices(image:String,wide:Boolean,preferMirror:Boolean):List
     if(!publicPoster.matches(image) || ".." in image)return direct
     val proxy="https://wsrv.nl/".toHttpUrl().newBuilder()
         .addQueryParameter("url",image.removePrefix("https://")).build().toString()
-    return if(preferMirror)listOf(proxy)+direct else listOf(direct.first(),proxy)+direct.drop(1)
+    return if(preferMirror)listOf(proxy) else listOf(direct.first(),proxy)
 }

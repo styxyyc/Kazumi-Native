@@ -172,6 +172,17 @@ fun RulePanel(s:Session) {
                                     Switch(lib.auto,{lib.automatic(it)})
                                 }
                                 Text("播放未绑定的公开番剧时，自动向启用的站点查询片名。",color=Muted)
+                                var only by remember { mutableStateOf(s.catalog.mirrorOnly) }
+                                Row(verticalAlignment=Alignment.CenterVertically) {
+                                    Text("仅使用镜像",Modifier.weight(1f))
+                                    Switch(only,{
+                                        only=it
+                                        s.catalog.setMirrorOnly(it)
+                                        s.refresh++
+                                    })
+                                }
+                                Text(if(only)"资料与封面仅走镜像。搜索只查本机，高分榜只显示缓存。"
+                                    else "原站失败后自动切换镜像，下次冷启动再试原站。",color=Muted)
                             }
                             items(lib.rules,key={it.id}) { entry ->
                                 HorizontalDivider()

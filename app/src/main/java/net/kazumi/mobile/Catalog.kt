@@ -23,7 +23,13 @@ class Catalog(context: Context) {
     private val preferences=context.getSharedPreferences("network",Context.MODE_PRIVATE)
     var proxy=preferences.getString("api","").orEmpty()
         private set
-    private val route=MirrorRoute()
+    private val route=catalogRoute
+    val mirrorOnly get()=route.only
+    fun setMirrorOnly(enabled:Boolean) {
+        route.only=enabled
+        artworkRoute.only=enabled
+        preferences.edit().putBoolean("mirrorOnly",enabled).apply()
+    }
     fun updateProxy(address:String) {
         val value=address.trim()
         val configured=if(value.isBlank()) null else {
@@ -32,17 +38,22 @@ class Catalog(context: Context) {
             java.net.Proxy(java.net.Proxy.Type.HTTP,java.net.InetSocketAddress.createUnresolved(url.host,url.port))
         }
         http=direct.newBuilder().proxy(configured).build()
-        route.reset()
         proxy=value
         preferences.edit().putString("api",value).apply()
     }
-    private val direct = OkHttpClient.Builder().dns(CatalogDns()).cache(Cache(context.cacheDir.resolve("catalog"), 16L*1024*1024))
+    private val direct = OkHttpClient.Builder().dns(CatalogDns()).followRedirects(false).cache(Cache(context.cacheDir.resolve("catalog"), 16L*1024*1024))
         .connectTimeout(4,TimeUnit.SECONDS).callTimeout(16,TimeUnit.SECONDS).build()
     @Volatile private var http=direct
-    init { runCatching {updateProxy(proxy)} }
+    init {
+        val enabled=preferences.getBoolean("mirrorOnly",false)
+        route.only=enabled
+        artworkRoute.only=enabled
+        runCatching {updateProxy(proxy)}
+    }
     private val base = "https://api.bgm.tv/"
 
     private fun fetch(url: String, payload: JSONObject? = null,refresh:Boolean=false): String {
+        if(mirrorOnly && !url.startsWith(mirrorBase))throw IOException("Mirror only")
         val request = Request.Builder().url(url)
             .header("User-Agent","Kazumi-Android/0.4 (https://github.com/styxyyc/Kazumi-Native)")
         if(refresh)request.cacheControl(okhttp3.CacheControl.FORCE_NETWORK)
@@ -110,6 +121,7 @@ class Catalog(context: Context) {
                 })
             }
         } catch(e:IOException){
+            if(route.preferMirror())throw e
             (0..2).map {i-> async(Dispatchers.IO){
                 try {
                     val data=fetch(base+"v0/subjects?type=2&sort=rank&year=${q.year}&month=${q.month+i}&limit=24",refresh=true)
