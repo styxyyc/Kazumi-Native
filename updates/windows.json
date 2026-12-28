@@ -2,6 +2,44 @@
   {
     "assets": [
       {
+        "browser_download_url": "https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.8/Kazumi-1.0.8-win-x64.msi",
+        "digest": "sha256:0e34abb8ecb5e9e3d4b6bcbc8ab78bcd44e9b913df98e4906340ee67024c9836",
+        "name": "Kazumi-1.0.8-win-x64.msi",
+        "size": 123331724,
+        "state": "uploaded"
+      },
+      {
+        "browser_download_url": "https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.8/Kazumi-1.0.8-win-x64.msi.sha256",
+        "digest": "sha256:212ca724a0e9b7e50357fd512138742e53500e2af2a18a0555471b118fa35803",
+        "name": "Kazumi-1.0.8-win-x64.msi.sha256",
+        "size": 92,
+        "state": "uploaded"
+      },
+      {
+        "browser_download_url": "https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.8/Kazumi-1.0.8-win-x64.zip",
+        "digest": "sha256:0c7097aa57ec1568ccbfbbf120daf55ab3a3c7d8b8f81e1b4af5daafdda2a55e",
+        "name": "Kazumi-1.0.8-win-x64.zip",
+        "size": 146518591,
+        "state": "uploaded"
+      },
+      {
+        "browser_download_url": "https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.8/Kazumi-1.0.8-win-x64.zip.sha256",
+        "digest": "sha256:1a25f6339efd507699546921d311cf3866caeea2d0fc9b002ea692d6dc00ba2f",
+        "name": "Kazumi-1.0.8-win-x64.zip.sha256",
+        "size": 92,
+        "state": "uploaded"
+      }
+    ],
+    "body": "## 1.0.8 · 规则播放与自动换线\n\n- 新增「设置 → 代理与图片 → 规则播放跟随本机 HTTP 代理」，默认开启。没有检测到可用类型的回环代理时直连。更改后请重新打开播放器。\n- 同时启用多条规则时，提前尝试备用线路，减少首选线路无法出画时的等待。\n- 实测同一番剧第 1 集，直连和启用代理均播放达到 30 秒。第 2 集分别用 mifun 和 DM84 验证开播。部分线路仍可能返回 403 或超时，代理组未逐个验证媒体分片的出口。\n\nWindows 10 / 11 x64 未签名预发行版。安装请选择 MSI，便携使用请完整解压 ZIP。请核对对应的 SHA-256。\n",
+    "draft": false,
+    "html_url": "https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v1.0.8",
+    "prerelease": true,
+    "published_at": "2026-12-28T17:17:29Z",
+    "tag_name": "windows-v1.0.8"
+  },
+  {
+    "assets": [
+      {
         "browser_download_url": "https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.7/Kazumi-1.0.7-win-x64.msi",
         "digest": "sha256:d868bbd4a689188f84a89c68099d21a51ee43eaf705fe0efbb2e5fa7f0f0d6fc",
         "name": "Kazumi-1.0.7-win-x64.msi",
