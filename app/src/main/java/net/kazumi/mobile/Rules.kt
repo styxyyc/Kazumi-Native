@@ -39,13 +39,18 @@ fun staticMedia(html:String,page:String):String {
     }.distinct().firstOrNull() ?: error("media")
 }
 
+internal class BlockedRuleAddress:java.net.UnknownHostException("Non-public rule address")
+internal fun checkRuleAddresses(addresses:List<InetAddress>):List<InetAddress> {
+    if(addresses.any { it.isAnyLocalAddress || it.isLoopbackAddress || it.isSiteLocalAddress ||
+        it.isLinkLocalAddress || it.isMulticastAddress ||
+        (it.address.size==16 && (it.address[0].toInt() and 254)==252) })throw BlockedRuleAddress()
+    return addresses
+}
+
 internal val ruleClient=OkHttpClient.Builder().callTimeout(10,TimeUnit.SECONDS)
     .followRedirects(false).followSslRedirects(false)
     .dns(object:Dns {
-        override fun lookup(hostname:String):List<InetAddress> = Dns.SYSTEM.lookup(hostname).also { addresses ->
-            require(addresses.none { it.isAnyLocalAddress || it.isLoopbackAddress || it.isSiteLocalAddress ||
-                it.isLinkLocalAddress || it.isMulticastAddress || (it.address.size==16 && (it.address[0].toInt() and 254)==252) })
-        }
+        override fun lookup(hostname:String)=checkRuleAddresses(Dns.SYSTEM.lookup(hostname))
     }).build()
 
 private fun pathParts(path:String):List<String> {
@@ -122,12 +127,18 @@ class Rule(val raw:JSONObject) {
         }
         return selectXpath(xpath)
     }
+    private fun siteLink(url:HttpUrl,href:String):HttpUrl? {
+        val link=url.resolve(href) ?:return null
+        return if(domain=="www.agedm.io" && link.host==domain && link.scheme=="http" &&
+            link.port==80 && link.username.isEmpty() && link.password.isEmpty())
+            link.newBuilder().scheme("https").port(443).build() else link
+    }
     internal fun htmlHits(html:String,url:HttpUrl):List<Hit>{
         val doc=org.jsoup.Jsoup.parse(html,url.toString())
         return doc.selectXpath(raw.text("searchList")).take(100).mapNotNull { row->
             val link=row.selectWithin(raw.text("searchResult")).firstOrNull() ?: return@mapNotNull null
             val title=row.selectWithin(raw.text("searchName")).firstOrNull()?.text().orEmpty().ifBlank {link.attr("title")}
-            val target=url.resolve(link.attr("href")) ?:return@mapNotNull null
+            val target=siteLink(url,link.attr("href")) ?:return@mapNotNull null
             if(title.isBlank() || target.host!=domain || !target.isHttps || link.attr("href").isBlank())null
             else Hit(this,title,publicUrl(target.toString()).toString())
         }.distinctBy {it.token}
@@ -139,7 +150,7 @@ class Rule(val raw:JSONObject) {
                 val label=link.text().ifBlank {link.attr("title")}
                 val href=link.attr("href")
                 if(label.isBlank() || href.isBlank() || href.startsWith("#"))return@mapNotNull null
-                val target=url.resolve(href) ?:return@mapNotNull null
+                val target=siteLink(url,href) ?:return@mapNotNull null
                 if(target.host!=domain || !target.isHttps)return@mapNotNull null
                 Clip("线路 "+(i+1),label,publicUrl(target.toString()).toString())
             }.distinctBy {it.url}
@@ -162,14 +173,14 @@ class Rule(val raw:JSONObject) {
         val q=r.getJSONObject("query")
         var found=if(post)1 else 0
         for(k in q.keys()) {
-            val v=q.getString(k)
+            val v=q.get(k).also {require(it is String || it is Number)}.toString()
             found+=v.split(token).size-1
             builder.addQueryParameter(k,v.replace(token,value))
         }
         require(found==1)
         return builder.build()
     }
-    private suspend fun read(url:HttpUrl,config:JSONObject?,word:String=""):String {
+    private suspend fun read(url:HttpUrl,config:JSONObject?,word:String="",client:OkHttpClient=ruleClient):String {
         val builder=Request.Builder().url(url)
         val spec=config?.optJSONObject("request")
         if(spec?.text("method")=="POST"){
@@ -179,7 +190,7 @@ class Rule(val raw:JSONObject) {
         val headers=config?.getJSONObject("request")?.optJSONObject("headers")
         headers?.keys()?.forEach {builder.header(it,headers.getString(it))}
         return kotlinx.coroutines.suspendCancellableCoroutine { continuation->
-            val call=ruleClient.newCall(builder.build())
+            val call=client.newCall(builder.build())
             continuation.invokeOnCancellation {call.cancel()}
             call.enqueue(object:okhttp3.Callback {
                 override fun onFailure(call:okhttp3.Call,e:java.io.IOException) {
@@ -188,7 +199,7 @@ class Rule(val raw:JSONObject) {
                 override fun onResponse(call:okhttp3.Call,response:okhttp3.Response) {
                     continuation.resumeWith(runCatching {
                         response.use {
-                            check(it.isSuccessful)
+                            if(!it.isSuccessful)throw RuleHttpError(it.code)
                             val src=requireNotNull(it.body).source()
                             require(!src.request(2097153))
                             src.readUtf8()
@@ -210,13 +221,16 @@ class Rule(val raw:JSONObject) {
                 row.at(config.getString("sourcePath")).toString()) }.getOrNull()
         }.filter {it.title.isNotBlank() && it.token.isNotBlank()}
     }
-    suspend fun find(word:String)=withContext(Dispatchers.IO) {
+    suspend fun find(word:String)=findUsing(word,ruleClient)
+    internal suspend fun findUsing(word:String,client:OkHttpClient)=withContext(Dispatchers.IO) {
         if(local!=null) local.rows().mapIndexed { i,row -> Hit(this@Rule,row.getString("title"),i.toString()) }
             .filter {key(it.title).contains(key(word))}
         else if(search==null){
             val url=sameSite(publicUrl(raw.text("searchURL").replace("@keyword",encoded(word))))
-            htmlHits(read(url,null),url)
-        }else results(JSONObject(read(query(word),search,word)))
+            val page=read(url,null,client=client)
+            if(client!==ruleClient && page.contains("<title>搜索验证"))throw SearchChallenge()
+            htmlHits(page,url)
+        }else results(JSONObject(read(query(word),search,word,client)))
     }
     private val recentClips=RecentValue<String,List<Clip>>()
     suspend fun clips(token:String)=recentClips.get(token){loadClips(token)}

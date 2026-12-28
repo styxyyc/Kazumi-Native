@@ -26,6 +26,29 @@ internal fun RuleBrowser(lib:Library,close:()->Unit,preview:(Rule)->Unit){
     var active by remember {mutableStateOf<RuleRepository?>(null)}
     var message by remember {mutableStateOf("")}
     var working by remember {mutableStateOf(false)}
+    val checks=remember(entries){mutableStateMapOf<CatalogRule,String>()}
+    var checking by remember {mutableStateOf(false)}
+    fun testDirect(){
+        val repo=active ?:return
+        if(custom || working || checking || entries.size>50)return
+        val batch=entries
+        checking=true
+        checks.clear()
+        message=""
+        scope.launch {
+            try {
+                val permits=kotlinx.coroutines.sync.Semaphore(4)
+                batch.map {row->async {
+                    permits.withPermit {
+                        val rule=try {repo.read(row)}
+                        catch(e:CancellationException){throw e}
+                        catch(_:Exception){null}
+                        checks[row]=rule?.checkDirect("柯南") ?: "规则读取失败，未测站点"
+                    }
+                }}.awaitAll()
+            }finally{checking=false}
+        }
+    }
     var completed by remember {mutableIntStateOf(0)}
     var total by remember {mutableIntStateOf(0)}
     fun install(rows:List<CatalogRule>){
@@ -99,7 +122,7 @@ internal fun RuleBrowser(lib:Library,close:()->Unit,preview:(Rule)->Unit){
         confirmButton={},text={
             Column(Modifier.fillMaxWidth()){
                 Segments(listOf("KazumiRules","自定义"),if(custom)1 else 0){i->
-                    if(!working){custom=i==1;entries=emptyList();active=null;message="";query=""}
+                    if(!working && !checking){custom=i==1;entries=emptyList();active=null;message="";query=""}
                 }
                 if(custom)OutlinedTextField(base,{
                         base=it.take(2048);active=null;entries=emptyList();message=""
@@ -116,6 +139,16 @@ internal fun RuleBrowser(lib:Library,close:()->Unit,preview:(Rule)->Unit){
                     OutlinedTextField(query,{query=it.take(80)},Modifier.fillMaxWidth().padding(top=10.dp),
                         singleLine=true,shape=RoundedCornerShape(16.dp),placeholder={Text("搜索 "+entries.size+" 条规则")},
                         leadingIcon={Icon(Icons.Default.Search,null)})
+                    if(!custom && entries.size<=50){
+                        Row(verticalAlignment=Alignment.CenterVertically){
+                            Text(if(checking)"已测 ${checks.size} / ${entries.size}"
+                                else if(checks.isEmpty())"12 月 28 日实测 · 仅标异常"
+                                else "本机结果 · 搜索正常 ${checks.values.count {it==directOK}} / ${entries.size}",
+                                Modifier.weight(1f),fontSize=12.sp,color=Muted)
+                            TextButton({testDirect()},enabled=!working && !checking){Text("检测直连")}
+                        }
+                        if(!checking)Text("检测会向各站搜索“柯南”，不使用 HTTP 代理。",fontSize=12.sp,color=Muted)
+                    }
                     val remaining=entries.count {row->rules.none {it.rule.name.equals(row.name,true)}}
                     Button({install(entries)},Modifier.fillMaxWidth().padding(top=10.dp).heightIn(min=48.dp),enabled=!working && remaining>0){
                         Text(when {
@@ -139,6 +172,9 @@ internal fun RuleBrowser(lib:Library,close:()->Unit,preview:(Rule)->Unit){
                                 verticalAlignment=Alignment.CenterVertically){
                                 Column(Modifier.weight(1f)){
                                     Text(row.name,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis)
+                                    val status=if(custom)null else checks[row] ?: if(!checking)directSnapshot(row) else null
+                                    if(status!=null)Text(status,fontSize=12.sp,lineHeight=16.sp,
+                                        color=if(status==directOK)Teal else MaterialTheme.colorScheme.error)
                                     val version=installed?.rule?.raw?.text("version")?.ifEmpty{"未标注"}
                                     Text("目录 "+row.version+(if(version!=null)"    已装 "+version else ""),
                                         fontSize=13.sp,color=Muted,maxLines=1,overflow=TextOverflow.Ellipsis)
