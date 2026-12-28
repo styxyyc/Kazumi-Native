@@ -4,7 +4,7 @@
 
 ## 本机打包
 
-使用 Windows x64、PowerShell 7、.NET 10 SDK 和系统 Windows Installer。第一次运行要连接 NuGet。打包脚本把 [WiX Toolset 4.0.6](https://www.nuget.org/packages/wix/4.0.6) 放在项目的 `.builds/wix4`，不改全局工具。开发时可以单独构建解决方案。
+使用 Windows x64、PowerShell 7、.NET 10 SDK 和系统 Windows Installer。构建 MSI 还需要 Visual Studio 或 Build Tools 的 x64 C++ 桌面工作负载及 Windows 10 或 11 SDK。编译时静态链接 C++ 运行库，安装向导可独立于主程序运行。第一次运行要连接 NuGet。打包脚本把 [WiX Toolset 4.0.6](https://www.nuget.org/packages/wix/4.0.6) 放在项目的 `.builds/wix4`，不改全局工具。开发时可以单独构建解决方案。
 
 ```powershell
 ./publish.ps1
@@ -13,11 +13,19 @@
 
 - `publish.ps1` 在新目录中构建，拷贝说明与许可，再生成两个独立的 x64 文件。MSI 内嵌安装所需的所有文件，ZIP 只包含可直接运行的程序和便携清单。`out` 中每种文件均附独立的 `.sha256`。同版本的原本机输出目录移动到 `.builds` 中保留。
 - `verify.ps1 -Package` 核对版本、安装器身份、更新选择、ZIP 字节及便携清单，测试前一版本的替换与恢复（若有旧包），并用刚解压的运行时试播。`-Offline` 跳过还原，需要已经还原的 .NET 依赖和 WiX。
-- `-Installer` 包含 `-Package`，需要交互桌面。使用 [Windows Installer 管理映像](https://learn.microsoft.com/en-us/windows/win32/msi/administrative-installation)展开实际 MSI，核对每个文件的 SHA-256。另用同一模板生成两个最小测试产品，在当前账户临时登记随机测试标识，程序目录和菜单目录位于 `.builds/msi`。测试中文向导、取消、安装、文件被阻挡时的事务回滚、升级、拒绝降级及卸载。保留非产品文件，最后移除测试目录。失败时参考本地日志，勿公开含有个人路径的原始日志。
+- `-Installer` 包含 `-Package`，需要交互桌面。使用 [Windows Installer 管理映像](https://learn.microsoft.com/en-us/windows/win32/msi/administrative-installation)展开实际 MSI，核对每个文件的 SHA-256。另用同一模板生成两个最小测试产品和一个完整的测试包，在当前账户临时登记随机测试标识，程序目录和菜单目录位于 `.builds/msi`。测试浅深色向导、目录输入、系统选取与取消、中文空格路径、修复、事务回滚、升级、拒绝降级、静默指定路径和卸载。完整测试包在安装进行中取消并检查提示只渲染一行，再安装到自选目录并核对全部文件。保留非产品文件，最后移除测试目录。失败时参考本地日志，勿公开含有个人路径的原始日志。
 
 ## Windows Installer
 
-安装位置为当前用户的 `%LOCALAPPDATA%\Programs\Kazumi Native`。安装器创建开始菜单快捷方式，在 `HKCU\Software\styxyyc\KazumiNative\Installer` 下记录版本、目录和组件。媒体库、规则、设置、视频与凭据不属于安装器。包内没有自定义执行动作、常驻服务或计划任务。
+默认安装位置为当前用户的 `%LOCALAPPDATA%\Programs\Kazumi Native`，首次安装可修改。安装器创建开始菜单快捷方式，在 `HKCU\Software\styxyyc\KazumiNative\Installer` 下记录版本、目录和组件，同时在 Windows Installer 中登记安装位置。媒体库、规则、设置、视频与凭据不属于安装器。
+
+[原生安装向导](../installer/ui/Wizard.cpp)使用 Windows Installer 的[内嵌界面](https://learn.microsoft.com/en-us/windows/win32/msi/using-an-embedded-ui)。资源只包括应用图标，两种外观跟随系统。界面和[执行阶段](../installer/ui/Validate.cpp)共享[目录检查](../installer/ui/Destination.cpp)。执行阶段只包含一个即时检查动作，按当前用户的权限校验目录并交给 Windows Installer 写入。未添加服务或计划任务。
+
+首次静默安装可在 MSI 所在目录执行下列命令，示例目录可改成其他可写的新目录。后续升级无需指定路径。
+
+```powershell
+msiexec.exe /i "Kazumi-1.0.1-win-x64.msi" /qn /norestart INSTALLFOLDER="D:\Apps\Kazumi Native"
+```
 
 产品系列标识跨版本固定，每个版本有独立产品标识，每个文件按相对路径分配稳定组件。新版本安装完成后、事务结束前移除旧产品，保留 [Windows Installer 回滚](https://learn.microsoft.com/en-us/windows/win32/msi/removeexistingproducts-action)能力。不要复用已经公开的版本号替换文件。
 
@@ -29,7 +37,7 @@
 ./verify.ps1 -Installer -RequireSignature -SigningThumbprint $env:KAZUMI_CERT_THUMBPRINT -TimestampServer $env:KAZUMI_TIMESTAMP_URL
 ```
 
-指纹用于在当前用户的个人证书存储中选择证书。文件摘要和 RFC 3161 时间戳均使用 SHA-256。仅签署本项目的 `Kazumi.exe`、`Kazumi.dll` 和 `Kazumi.Core.dll`，打包后再签署 MSI。签名检查会验证信任链、签名者一致性及时间戳。第三方文件保留原样。签名或验证失败将停止打包。
+指纹用于在当前用户的个人证书存储中选择证书。文件摘要和 RFC 3161 时间戳均使用 SHA-256。签署本项目的 `Kazumi.exe`、`Kazumi.dll`、`Kazumi.Core.dll`、`KazumiWizard.dll` 和 `KazumiDirectory.dll`，打包后再签署 MSI。签名检查会验证信任链、签名者一致性及时间戳。第三方文件保留原样。签名或验证失败将停止打包。
 
 ## 上传与更新索引
 

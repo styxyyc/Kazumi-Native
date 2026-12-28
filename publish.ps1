@@ -61,7 +61,7 @@ try {
     }
     $sign = @{ Source = $out; Thumbprint = $SigningThumbprint; TimestampServer = $TimestampServer }
     if ($SigningThumbprint) { & ./installer/Authenticode.ps1 @sign -Action Application }
-    & ./installer/Build-Msi.ps1 -Source $out -Version $version -NoRestore:$NoRestore
+    & ./installer/Build-Msi.ps1 -Source $out -Version $version -NoRestore:$NoRestore -SigningThumbprint $SigningThumbprint -TimestampServer $TimestampServer
     if ($SigningThumbprint) {
         & ./installer/Authenticode.ps1 @sign -Action Installer
         & ./installer/Authenticode.ps1 @sign -Action Verify

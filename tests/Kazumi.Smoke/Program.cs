@@ -14,9 +14,14 @@ internal static class Program
     [STAThread]
     static int Main(string[] args)
     {
-        if (args is ["--wizard" or "--wizard-install",var identity])
+        if (args is ["--installer-registration",var family,var number])
         {
-            InstallerWizardSmoke.Run(identity,args[0] == "--wizard-install");
+            InstallerWizardSmoke.Registration(family,number);
+            return 0;
+        }
+        if (args is ["--wizard" or "--wizard-dark" or "--wizard-install" or "--wizard-upgrade" or "--wizard-repair" or "--wizard-legacy" or "--wizard-interrupt",var identity])
+        {
+            InstallerWizardSmoke.Run(identity,args[0]);
             return 0;
         }
         if (args is ["--installer",var source])

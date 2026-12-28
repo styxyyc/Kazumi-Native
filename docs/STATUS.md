@@ -1,4 +1,4 @@
-# Windows 1.0.0 功能对照
+# Windows 1.0.1 功能对照
 
 Windows 0.1.0 的[原始统计](Windows-Gaps.md)将 iOS、iPadOS 和 macOS 当时具备的操作合并为 76 项。以下保留原编号，以方便逐条回查。同一行可能包含多个子功能。按这一口径，**54 项可用，13 项有限支持，9 项待实机联调**。
 
@@ -8,7 +8,7 @@ Windows 0.1.0 的[原始统计](Windows-Gaps.md)将 iOS、iPadOS 和 macOS 当�
 | 有限 | 可完成部分或限定场景，需留意格式、设备、平台差异。 |
 | 待联调 | 代码及测试路径已有，仍需真实服务、账号、硬件或跨端操作确认。 |
 
-优先复核备份往返、WebDAV 冲突和账号写入。再用真实电视、外部播放器及第二台设备核对共享播放。Windows 11、触控板及不同显卡仍需独立验证。Windows 1.0.0 仍为预发行版，提供未签名的 x64 安装包和便携包。此表只统计原清单，不把后续 Apple 分支新功能计入覆盖率。
+优先复核备份往返、WebDAV 冲突和账号写入。再用真实电视、外部播放器及第二台设备核对共享播放。Windows 11、触控板及不同显卡仍需独立验证。Windows 1.0.1 仍为预发行版，提供未签名的 x64 安装包和便携包。此表只统计原清单，不把后续 Apple 分支新功能计入覆盖率。
 
 0.6.1 还参照 [macOS 0.2.2](https://github.com/styxyyc/Kazumi-Native/blob/89caa901c2b876e3f76fd20ceb3d924209bebebe/CHANGELOG.md) 和 [iPhone、iPad 0.2.2](https://github.com/styxyyc/Kazumi-Native/blob/68e858d62e478cbcd3a22b2b20c5e82229b90bf0/CHANGELOG.md)，更新了片架翻页、导航记忆、播放进度和卡顿续播。Windows 使用 LibVLC，根据实际出画和时间推进判断备用线路是否可用。各平台的解码器和适用条件有差别。
 

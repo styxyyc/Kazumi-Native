@@ -22,10 +22,21 @@ function Test-KazumiInstallerTables {
     $database = $engine.OpenDatabase($msi,0)
     try {
         $tables = Read-KazumiColumn 'SELECT `Name` FROM `_Tables`'
-        if ($tables -contains 'CustomAction' -or $tables -contains 'ServiceInstall') { throw 'Unexpected custom actions or services.' }
+        if ($tables -contains 'ServiceInstall' -or $tables -notcontains 'MsiEmbeddedUI' -or
+            (Read-KazumiColumn 'SELECT `FileName` FROM `MsiEmbeddedUI`') -ne 'KazumiWizard.dll') {
+            throw 'Expected the native Kazumi installer interface without any services.'
+        }
+        $checks = @(Read-KazumiColumn 'SELECT `Action` FROM `CustomAction`')
+        if ($checks.Count -ne 1 -or $checks[0] -ne 'CheckDestination' -or
+            (Read-KazumiColumn 'SELECT `Type` FROM `CustomAction`') -ne 1 -or
+            (Read-KazumiColumn 'SELECT `Source` FROM `CustomAction`') -ne 'DirectoryCheck' -or
+            (Read-KazumiColumn 'SELECT `Target` FROM `CustomAction`') -ne 'CheckDestination') {
+            throw 'Only the immediate destination check is expected.'
+        }
         if ((Read-KazumiColumn "SELECT Value FROM Property WHERE Property='ProductVersion'") -ne $Version.ToString(3) -or
             (Read-KazumiColumn "SELECT Value FROM Property WHERE Property='UpgradeCode'") -ne '{8213CBBD-EA76-4579-B377-FDFC77A8323F}' -or
             (Read-KazumiColumn "SELECT Value FROM Property WHERE Property='ALLUSERS'") -or
+            (Read-KazumiColumn "SELECT Value FROM Property WHERE Property='KazumiTestRoot'") -or
             (Read-KazumiColumn "SELECT Value FROM Property WHERE Property='INSTALLFOLDER'") -or
             (Read-KazumiColumn "SELECT Value FROM Property WHERE Property='SHORTCUTDIR'") -or
             (Read-KazumiColumn 'SELECT `Cabinet` FROM `Media`') -notlike '#*' -or
@@ -35,6 +46,9 @@ function Test-KazumiInstallerTables {
             throw 'Unexpected Windows Installer payload.'
         }
         $actions = @(Read-KazumiColumn 'SELECT `Action` FROM `InstallExecuteSequence` ORDER BY `Sequence`')
+        if ($actions.IndexOf('CheckDestination') -lt 0 -or $actions.IndexOf('CheckDestination') -ge $actions.IndexOf('CostInitialize')) {
+            throw 'Directory validation must run before path resolution and file changes.'
+        }
         if ($actions.IndexOf('InstallExecute') -lt 0 -or $actions.IndexOf('RemoveExistingProducts') -le $actions.IndexOf('InstallExecute') -or
             $actions.IndexOf('RemoveExistingProducts') -ge $actions.IndexOf('InstallFinalize')) { throw 'Unsafe major upgrade order.' }
         Write-Output "Verified Windows Installer metadata, per-user scope, transaction and $($files.Count) files."

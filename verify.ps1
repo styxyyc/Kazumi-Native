@@ -47,6 +47,7 @@ try {
         if ($Installer) {
             & ./installer/Test-Msi.ps1 -Source $directory -Version $version -Layout
             & ./installer/Test-Lifecycle.ps1 -Source $directory
+            & ./installer/Test-WizardPayload.ps1 -Source $directory
         }
         $zip = [IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath "out/$name.zip").Path)
         try {

@@ -128,7 +128,7 @@ public partial class MainWindow
         }
         if (MessageBox.Show(preferences as Window ?? this,
             WindowsInstallation.Current
-                ? $"将退出并打开 {release.Version} 安装向导。安装完成后，请从开始菜单重新打开 Kazumi。媒体库保留在本机。继续？"
+                ? $"将退出并打开 {release.Version} 安装向导。将沿用当前安装位置，完成后可直接打开 Kazumi。媒体库保留在本机。继续？"
                 : $"将退出并在当前程序目录安装 {release.Version}。上一个程序目录将保留为同级备份。媒体库保留在本机数据目录。确认重启？",
             "更新 Kazumi", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK) return;
         installing = true;
@@ -163,6 +163,14 @@ public partial class MainWindow
             received.Text = progress.ToString("P0");
         }
 
+        private void ShowProgramFolder()
+        {
+            string path = System.IO.Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
+            try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose(); }
+            catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
+            { MessageBox.Show(this,"无法打开程序目录。请在资源管理器查看以下位置。\n" + path,"Kazumi"); }
+        }
+
         private void Updates()
         {
             bool managed = WindowsInstallation.Current;
@@ -184,6 +192,10 @@ public partial class MainWindow
                 Switch("启动时检查更新",Settings.CheckUpdatesOnStartup,v => Settings.CheckUpdatesOnStartup = v),
                 preview
             };
+            var location = Link(managed ? "安装位置" : "程序位置","打开文件夹",ShowProgramFolder);
+            location.ToolTip = System.IO.Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
+            System.Windows.Automation.AutomationProperties.SetHelpText(location,(string)location.ToolTip);
+            commands.Insert(1,location);
             if (main.updateWork != null)
                 commands.Add(Link("取消",main.receiveProgress < 0 ? "正在检查" : "正在下载",() => main.updateWork?.Cancel()));
             else if (!main.installing)
@@ -211,7 +223,7 @@ public partial class MainWindow
                 Link("浏览全部版本","Releases",() => main.OpenProject(Repository + "/releases")),
                 Link("反馈问题","Issues",() => main.OpenProject(Repository + "/issues")));
             Note(managed
-                ? "更新由 Windows Installer 完成。卸载应用会保留本机媒体库和视频。"
+                ? "更新和修复会沿用原目录。更换位置时，请先卸载再运行 MSI。卸载应用会保留本机媒体库和视频。"
                 : "便携版更新会在同级目录保留原版。如需安装到开始菜单，请从 GitHub 发布页下载独立 MSI。");
         }
     }

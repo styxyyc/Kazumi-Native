@@ -13,9 +13,9 @@
 
 主窗口按 Ctrl + Shift + P 打开快速命令。播放时支持[触屏操作](PLAYER.md#触屏播放)。迷你窗口在[显示器工作区](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-monitorinfo)内定位，允许显示器位于主屏左侧或上方。位置使用桌面像素，尺寸按[窗口 DPI](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getdpiforwindow)换算。配置改变后重新检查标题栏能否拖动。
 
-## 1.0.0 安装与状态
+## 1.0.1 安装与状态
 
-[安装版和便携版](UPDATES.md)共用同一套 Windows 10 / 11 客户端。新装推荐 MSI。内置更新器保留当前安装方式。打开「设置 → 关于 Kazumi」可核对系统版本、主窗口缩放比例和侧栏背景。关闭系统透明、高对比度、远程桌面或接口不可用时会显示实色回退原因。该信息反映系统接口和应用设置，实际合成效果仍需肉眼确认。
+[安装版和便携版](UPDATES.md)共用同一套 Windows 10 / 11 客户端。新装推荐 MSI，可选目录。升级时会保留当前安装方式和位置。安装向导跟随 Windows 浅深色，Windows 10 使用直角窗口，Windows 11 由系统处理外角。打开「设置 → 关于 Kazumi」可核对系统版本、主窗口缩放比例和侧栏背景。关闭系统透明、高对比度、远程桌面或接口不可用时会显示实色回退原因。该信息反映系统接口和应用设置，实际合成效果仍需肉眼确认。
 
 [Windows 10 上的窗口与显示状态](screenshots/windows-about.png)
 

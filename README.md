@@ -2,8 +2,8 @@
   <img src="docs/screenshots/icon.png" width="86" alt="Kazumi 暖霞琥珀图标">
   <h1>Kazumi for Windows</h1>
   <p>在 Windows 上整理动画、匹配分集，接着上次的进度看。</p>
-  <p><strong>1.0.0 未签名预发行版 · Windows 10 / 11 x64 · 简体中文</strong></p>
-  <p><a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.0/Kazumi-1.0.0-win-x64.msi"><strong>下载 Windows x64 安装包</strong></a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.0/Kazumi-1.0.0-win-x64.zip">便携 ZIP</a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v1.0.0">校验值与版本说明</a></p>
+  <p><strong>1.0.1 未签名预发行版 · Windows 10 / 11 x64 · 简体中文</strong></p>
+  <p><a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.1/Kazumi-1.0.1-win-x64.msi"><strong>下载 Windows x64 安装包</strong></a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.1/Kazumi-1.0.1-win-x64.zip">便携 ZIP</a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v1.0.1">校验值与版本说明</a></p>
   <p><a href="https://github.com/styxyyc/Kazumi-Native/tree/main">iPhone 和 iPad</a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/tree/macos">Mac</a>　·　<a href="CHANGELOG.md">Windows 版本记录</a></p>
 </div>
 
@@ -14,12 +14,15 @@
 
 [首页与片库](docs/LIBRARY.md) · [播放指南](docs/PLAYER.md) · [画面增强、投屏与一起看](docs/ADVANCED.md) · [下载与同步](docs/SYNC.md) · [软件更新](docs/UPDATES.md) · [来源与隐私](docs/SOURCES.md) · [Windows 11 适配与跨端差异](docs/WINDOWS11.md) · [开发计划](docs/PLAN.md) · [76 项功能对照](docs/STATUS.md) · [验收记录](docs/VERIFICATION.md) · [许可](docs/NOTICE.md)
 
-## 1.0.0 新增内容
+## 1.0.1 自选安装目录
 
-- 新增独立的 Windows x64 安装包。双击 MSI 安装到当前账户，从开始菜单打开。偏好直接运行的用户可继续使用便携 ZIP。
-- 「设置 → 软件更新」按当前安装方式选择 MSI 或 ZIP。两种文件分别核对 GitHub 摘要和 SHA-256 校验文件。
-- 大型媒体库在播放中只定期写入当前分集进度，正常关闭时再保存完整数据。清空观看记录保留其他作品的排序、喜爱、追番、片单和文件。
-- 「设置 → 关于 Kazumi」显示 Windows 版本、主窗口缩放与侧栏背景。Win11 的系统材质不可用时会标明回退原因。
+- 首次安装时可直接输入路径，例如 `D:\Apps\Kazumi Native`，或点「浏览…」选择文件夹。「恢复默认」可回到当前用户的程序目录。
+- 安装向导使用应用图标、纯色背景和与主程序一致的青色按钮，跟随 Windows 浅色、深色外观。安装完成后可直接打开 Kazumi。
+- 更新和修复会沿用原位置。打开「设置 → 软件更新」可在资源管理器中查看当前程序目录。
+
+**已有安装想换盘**　请先退出 Kazumi，在 Windows「设置 → 应用」中卸载 Kazumi Native，再运行新版 MSI 选择新位置。卸载会保留媒体库、设置和视频。程序目录与数据目录 `%LOCALAPPDATA%\Kazumi.Native` 分开存放。
+
+[浅色安装向导](docs/screenshots/installer-light.png) · [深色安装向导](docs/screenshots/installer-dark.png) · [安装与更新指南](docs/UPDATES.md)
 
 ## 画面增强与共享播放
 
@@ -36,8 +39,8 @@
 
 | 包类型 | 下载与校验 | 如何使用 |
 | --- | --- | --- |
-| 安装版 | [MSI](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.0/Kazumi-1.0.0-win-x64.msi) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.0/Kazumi-1.0.0-win-x64.msi.sha256) | 双击安装包，完成后从开始菜单打开 Kazumi Native。 |
-| 便携版 | [ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.0/Kazumi-1.0.0-win-x64.zip) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.0/Kazumi-1.0.0-win-x64.zip.sha256) | 完整解压到独立可写目录，运行 `Kazumi.exe`。请保留同目录的运行时和资源。 |
+| 安装版 | [MSI](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.1/Kazumi-1.0.1-win-x64.msi) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.1/Kazumi-1.0.1-win-x64.msi.sha256) | 双击安装包，在「安装位置」选择可写的新目录或空文件夹，完成后打开 Kazumi。 |
+| 便携版 | [ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.1/Kazumi-1.0.1-win-x64.zip) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.1/Kazumi-1.0.1-win-x64.zip.sha256) | 完整解压到独立可写目录，运行 `Kazumi.exe`。请保留同目录的运行时和资源。 |
 
 1. 如要从便携版切换至安装版，请先退出 Kazumi 并备份用户数据，再运行 MSI。两者共用本机媒体库。详见[安装、更新与回退](docs/UPDATES.md)。
 2. 从右上角「打开视频」旁的下拉菜单选「播放测试片」试播 40 秒静音短片《暮色湖畔》。也可将视频或单季文件夹拖入窗口，核对顺序和字幕后入库。仅扫描目录第一层。默认引用原视频，也可选[复制到媒体库](docs/screenshots/windows-copy-import.png)。
@@ -95,4 +98,4 @@ dotnet run --project src/Kazumi -c Release
 
 窗口测试需要交互桌面。临时数据使用项目 `.builds` 与系统临时目录。可合用 `./verify.ps1 -Online -Recovery -Background -Stress -Installer` 检查公开目录、双线路 HLS 断流、BITS 跨进程接续、万部作品的播放与安装回滚。安装测试会临时登记独立的当前用户测试产品并卸载。已还原依赖时可加 `-Offline` 跳过还原。
 
-运行 `./publish.ps1` 首次在项目目录还原 WiX 4.0.6，生成 x64 MSI、ZIP 及各自的 SHA-256 文件到 `out`。具体流程见[打包与签名](docs/PACKAGING.md)。实际测试和未覆盖场景见[验收记录](docs/VERIFICATION.md)。
+打包需要 MSVC x64 C++ 工具和 Windows SDK。运行 `./publish.ps1` 首次在项目目录还原 WiX 4.0.6，生成 x64 MSI、ZIP 及各自的 SHA-256 文件到 `out`。具体流程见[打包与签名](docs/PACKAGING.md)。实际测试和未覆盖场景见[验收记录](docs/VERIFICATION.md)。

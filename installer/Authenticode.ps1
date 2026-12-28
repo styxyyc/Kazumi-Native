@@ -1,12 +1,13 @@
 param(
     [Parameter(Mandatory)][string]$Source,
-    [ValidateSet('Application','Installer','Verify')][string]$Action = 'Verify',
+    [ValidateSet('Application','Interface','Installer','Verify')][string]$Action = 'Verify',
     [string]$Thumbprint,
     [string]$TimestampServer
 )
 $ErrorActionPreference = 'Stop'
 $targets = switch ($Action) {
     'Application' { 'Kazumi.exe','Kazumi.dll','Kazumi.Core.dll' }
+    'Interface'   { 'KazumiWizard.dll','KazumiDirectory.dll' }
     'Installer'   { 'Kazumi-Setup.msi' }
     'Verify'      { 'Kazumi.exe','Kazumi.dll','Kazumi.Core.dll','Kazumi-Setup.msi' }
 }

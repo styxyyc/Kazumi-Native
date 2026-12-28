@@ -12,27 +12,46 @@ internal static class WindowsInstallation
 {
     private const string Registration = @"Software\styxyyc\KazumiNative\Installer";
     private const string UpgradeCode = "8213cbbd-ea76-4579-b377-fdfc77a8323f";
-    private static readonly string Target = Path.Combine(Environment.GetFolderPath(
+    private static readonly string DefaultDirectory = Path.Combine(Environment.GetFolderPath(
         Environment.SpecialFolder.LocalApplicationData),"Programs","Kazumi Native");
 
     internal static bool Current => Registered(AppContext.BaseDirectory,Version.Parse(BuildInfo.Version));
 
-    internal static bool IsTarget(string path) => string.Equals(
-        Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)),Target,StringComparison.OrdinalIgnoreCase);
-
-    private static Guid ProductId(Version version) =>
-        new(SHA256.HashData(Encoding.UTF8.GetBytes(UpgradeCode + "/product/" + version.ToString(3))).AsSpan(0,16));
-
-    internal static bool Registered(string path, Version version)
+    private static bool SameDirectory(string path, string? other)
     {
-        if (!IsTarget(path)) return false;
+        if (string.IsNullOrWhiteSpace(other) || !Path.IsPathFullyQualified(other) || !Path.IsPathFullyQualified(path))
+            return false;
+        return string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)),
+            Path.TrimEndingDirectorySeparator(Path.GetFullPath(other)),StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static Guid ProductId(Version version,string family = UpgradeCode) =>
+        new(SHA256.HashData(Encoding.UTF8.GetBytes(family + "/product/" + version.ToString(3))).AsSpan(0,16));
+
+    private static string? Location(string product)
+    {
+        var value = new StringBuilder(512);
+        uint length = (uint)value.Capacity;
+        return MsiGetProductInfo(product,"InstallLocation",value,ref length) == 0 ? value.ToString() : null;
+    }
+
+    internal static bool Registered(string path,Version version) =>
+        MatchesInstallation(path,version,Registration,Guid.Parse(UpgradeCode));
+
+    // Require agreement between this directory, the app's per-user marker and
+    // Windows Installer. Moving or copying an installed folder is not an update.
+    internal static bool MatchesInstallation(string path,Version version,string registration,Guid family)
+    {
         try
         {
-            using var key = Registry.CurrentUser.OpenSubKey(Registration);
-            return key?.GetValue("Location") is string location && IsTarget(location)
-                && key.GetValue("Version") as string == version.ToString(3)
-                && Guid.TryParse(key.GetValue("Product") as string,out var product) && product == ProductId(version)
-                && MsiQueryProductState(product.ToString("B").ToUpperInvariant()) == 5
+            using var key = Registry.CurrentUser.OpenSubKey(registration);
+            if (!SameDirectory(path,key?.GetValue("Location") as string) || key == null
+                || key.GetValue("Version") as string != version.ToString(3)
+                || !Guid.TryParse(key.GetValue("Product") as string,out var product)
+                || product != ProductId(version,family.ToString("D"))) return false;
+            string id = product.ToString("B").ToUpperInvariant();
+            return MsiQueryProductState(id) == 5
+                && (version == new Version(1,0,0) && SameDirectory(path,DefaultDirectory) || SameDirectory(path,Location(id)))
                 && !File.Exists(Path.Combine(path,PortableUpdate.Inventory))
                 && (File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0;
         }
@@ -43,8 +62,13 @@ internal static class WindowsInstallation
     internal static bool ValidateTarget(string directory,Version version)
     {
         if (Registered(directory,version)) return true;
-        if (IsTarget(directory))
-            throw new InvalidDataException("安装记录与应用不一致。请退出应用，用同一版本的 MSI 修复后再试。");
+        // A stale app marker or a missing portable inventory must never allow
+        // directory replacement of an installed or partly repaired copy.
+        using var key = Registry.CurrentUser.OpenSubKey(Registration);
+        if (SameDirectory(directory,DefaultDirectory) || SameDirectory(directory,key?.GetValue("Location") as string)
+            || SameDirectory(directory,Location(ProductId(version).ToString("B").ToUpperInvariant()))
+            || !File.Exists(Path.Combine(directory,PortableUpdate.Inventory)))
+            throw new InvalidDataException("无法确认当前安装位置。安装版请使用同版本 MSI 修复，便携版请重新完整解压。");
         PortableUpdate.ValidateDirectory(directory,version);
         return false;
     }
@@ -143,7 +167,7 @@ internal static class WindowsInstallation
         await using var locked = await VerifyAsync(package,digest,version,token);
         token.ThrowIfCancellationRequested();
         await File.WriteAllTextAsync(Path.Combine(Path.GetDirectoryName(package)!,"installed.sha256"),$"{version} {digest}",token);
-        // The standard wizard asks for confirmation. The app closes before any files are copied.
+        // The MSI wizard confirms the registered destination before copying files.
         using var setup = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"msiexec.exe"))
         {
             UseShellExecute = false, WorkingDirectory = Environment.SystemDirectory,
@@ -153,6 +177,8 @@ internal static class WindowsInstallation
 
     [DllImport("msi.dll",CharSet=CharSet.Unicode)]
     private static extern int MsiQueryProductState(string product);
+    [DllImport("msi.dll",CharSet=CharSet.Unicode)]
+    private static extern uint MsiGetProductInfo(string product,string property,StringBuilder value,ref uint length);
     [DllImport("msi.dll",CharSet=CharSet.Unicode)]
     private static extern uint MsiOpenDatabase(string file, IntPtr readOnly, out uint database);
     [DllImport("msi.dll",CharSet=CharSet.Unicode)]

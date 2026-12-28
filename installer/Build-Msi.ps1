@@ -3,6 +3,8 @@ param(
     [Parameter(Mandatory)][version]$Version,
     [switch]$NoRestore,
     [string]$OutputFile,
+    [string]$SigningThumbprint,
+    [string]$TimestampServer,
     [Guid]$TestIdentity = [Guid]::Empty
 )
 $ErrorActionPreference = 'Stop'
@@ -47,6 +49,8 @@ $components = [Text.StringBuilder]::new()
 [void]$components.AppendLine('<ComponentGroup Id="Payload">')
 $directories = @{ '.' = 'INSTALLFOLDER' }
 $count = 0
+$payloadBytes = 0L
+$longestPath = 0
 foreach ($folder in @((Get-Item -LiteralPath $package)) + @(Get-ChildItem -LiteralPath $package -Directory -Recurse | Sort-Object FullName)) {
     if ($folder.LinkType) { throw 'Links are not allowed in the package.' }
     $relative = [IO.Path]::GetRelativePath($package,$folder.FullName)
@@ -65,6 +69,8 @@ foreach ($folder in @((Get-Item -LiteralPath $package)) + @(Get-ChildItem -Liter
     foreach ($file in $files) {
         if ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Reparse points are not allowed in the package.' }
         $path = [IO.Path]::GetRelativePath($package,$file.FullName)
+        $payloadBytes += $file.Length
+        $longestPath = [Math]::Max($longestPath,$path.Length)
         $component = Get-KazumiInstallId "path/$path"
         $key = $component.ToString('N')
         $fileId = if ($path -eq 'Kazumi.exe') { 'Application' } else { "F$key" }
@@ -84,32 +90,18 @@ $manifest = Join-Path $work 'Files.wxs'
 $tree.ToString() | Set-Content -LiteralPath $manifest -Encoding utf8NoBOM
 $target = Join-Path $work 'Kazumi-Setup.msi'
 $icon = Join-Path $repository 'src/Kazumi/Assets/Kazumi.ico'
-# Windows Installer's fixed 48px dialog control may upscale the first (16px)
-# image in the multi-resolution .ico. Package the existing 48px frame on its own.
-$dialogIcon = Join-Path $work 'Dialog.ico'
-$bytes = [IO.File]::ReadAllBytes($icon)
-foreach ($i in 0..([BitConverter]::ToUInt16($bytes,4)-1)) {
-    $index = 6 + 16*$i
-    if ($bytes[$index] -ne 48 -or $bytes[$index+1] -ne 48) { continue }
-    $length = [BitConverter]::ToUInt32($bytes,$index+8)
-    $offset = [BitConverter]::ToUInt32($bytes,$index+12)
-    $frame = [byte[]]::new(22+$length)
-    [Array]::Copy($bytes,$frame,4)
-    $frame[4] = 1
-    [Array]::Copy($bytes,$index,$frame,6,12)
-    $frame[18] = 22
-    [Array]::Copy($bytes,$offset,$frame,22,$length)
-    [IO.File]::WriteAllBytes($dialogIcon,$frame)
-    break
+& "$PSScriptRoot/Build-Interface.ps1" -OutputDirectory $work
+if ($SigningThumbprint) {
+    & "$PSScriptRoot/Authenticode.ps1" -Source $work -Action Interface -Thumbprint $SigningThumbprint -TimestampServer $TimestampServer
 }
-if (!(Test-Path -LiteralPath $dialogIcon)) { throw 'Missing 48px application icon.' }
 $roll = $env:DOTNET_ROLL_FORWARD
 try {
     $env:DOTNET_ROLL_FORWARD = 'Major'
     if ((& $wix --version) -notmatch '^4\.0\.6\+') { throw 'Unexpected WiX version.' }
     & $wix build "$PSScriptRoot/Kazumi.wxs" $manifest -arch x64 -intermediateFolder $work -o $target -pdbtype none -wx `
         -d "Version=$($Version.ToString(3))" -d "Name=$name" -d "UpgradeCode=$upgrade" -d "Registry=$registry" `
-        -d "TestRoot=$testRoot" -d "ProductCode=$(Get-KazumiInstallId "product/$Version")" -d "Icon=$icon" -d "DialogIcon=$dialogIcon" -d "MenuGuid=$(Get-KazumiInstallId 'menu')"
+        -d "TestRoot=$testRoot" -d "ProductCode=$(Get-KazumiInstallId "product/$Version")" -d "Icon=$icon" -d "MenuGuid=$(Get-KazumiInstallId 'menu')" `
+        -d "PayloadBytes=$payloadBytes" -d "LongestPath=$longestPath" -d "Wizard=$work/KazumiWizard.dll" -d "DirectoryCheck=$work/KazumiDirectory.dll"
     if ($LASTEXITCODE -or !(Test-Path -LiteralPath $target)) { throw 'Windows Installer build failed.' }
 } finally {
     $env:DOTNET_ROLL_FORWARD = $roll

@@ -4,18 +4,31 @@ Windows 使用单独的 `windows-v主.次.修订` 标签。Windows 预发行版�
 
 ## 首次安装
 
-[下载 x64 安装包](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.0/Kazumi-1.0.0-win-x64.msi) · [MSI 校验值](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.0/Kazumi-1.0.0-win-x64.msi.sha256) · [便携 ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.0/Kazumi-1.0.0-win-x64.zip) · [ZIP 校验值](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.0/Kazumi-1.0.0-win-x64.zip.sha256) · [预发行说明](https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v1.0.0)
+[下载 x64 安装包](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.1/Kazumi-1.0.1-win-x64.msi) · [MSI 校验值](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.1/Kazumi-1.0.1-win-x64.msi.sha256) · [便携 ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.1/Kazumi-1.0.1-win-x64.zip) · [ZIP 校验值](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.1/Kazumi-1.0.1-win-x64.zip.sha256) · [预发行说明](https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v1.0.1)
 
-- **安装版**　双击 MSI 确认安装，从开始菜单打开 Kazumi Native。程序位于 `%LOCALAPPDATA%\Programs\Kazumi Native`，在 Windows「设置 → 应用」中卸载。
+- **安装版**　双击 MSI，在「安装位置」输入路径或点「浏览…」。默认值为 `%LOCALAPPDATA%\Programs\Kazumi Native`。点击「安装」，完成后可直接打开 Kazumi。
 - **便携版**　完整解压 ZIP 到独立可写目录，运行 `Kazumi.exe`。保留 `Kazumi.portable`、运行时和全部随附文件。退出后可以移除这个目录。
 - 从便携版迁移时，先退出并备份 `%LOCALAPPDATA%\Kazumi.Native`，再运行 MSI。两种版本共用这一数据目录，保留播放进度和片单。安装和卸载均不清除用户媒体库。
+
+## 选择安装位置
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/installer-dark.png">
+  <img src="screenshots/installer-light.png" alt="Kazumi 安装位置、浏览和恢复默认按钮" width="596">
+</picture>
+
+- 键入完整的本地路径，如 `D:\Apps\Kazumi Native`，支持中文和空格。可指定尚未创建的目录。选择空文件夹时会直接使用。浏览到磁盘根目录或普通非空父目录时，向导会建议使用其中的 `Kazumi Native` 子目录。点击安装前以输入框显示的最终路径为准。
+- 向导会显示所需空间和磁盘可用空间。首次安装需要可写的新目录或空文件夹。请避开网络共享、目录链接、便携版和媒体库。若路径过长，请改用较短路径。
+- 安装后，打开「设置 → 软件更新 → 安装位置」即可在资源管理器中查看程序。便携版对应「程序位置」。同一版本的 MSI 可修复原位置缺失的文件。升级也会沿用原位置。
+
+**已有安装想换盘**　请先退出 Kazumi，在 Windows「设置 → 应用」中卸载 Kazumi Native，再运行新版 MSI 选择新位置。卸载会保留媒体库、设置和视频。程序目录与数据目录 `%LOCALAPPDATA%\Kazumi.Native` 分开存放。
 
 ## 在应用里更新
 
 从 0.2.1 起，在「设置 → 软件更新」点「检查更新」。默认包含预发行版，可关闭。启动时检查默认关闭，启用后按 24 小时间隔查询。关闭自动检查仍可手动检查。应用不需要 GitHub 账号或访问令牌。
 
 1. 查看新版本的说明与包大小，点击「下载更新」。可以取消，未通过校验的包不会用于安装。
-2. 先关闭播放器。安装版选择「退出并安装」，应用重新校验摘要、产品系列和版本，打开 Windows 安装向导。完成后从开始菜单打开。安装版保留当前更新包供修复，下一版本启动后仅清理已核实的旧安装缓存。
+2. 先关闭播放器。安装版选择「退出并安装」，应用重新校验摘要、产品系列和版本，打开 Kazumi 安装向导。完成后可直接打开应用。安装版保留当前更新包供修复，下一版本启动后仅清理已核实的旧安装缓存。
 3. 便携版选择「退出并更新」。检查清单和组件版本后，应用将原程序目录保留到同级备份目录，更新后在原路径重新启动。目录内有额外文件、缺少清单或没有写入权限时，改为从发布页下载并单独解压。请勿将旧版程序直接覆盖到新版目录。
 
 ## 下载中断时

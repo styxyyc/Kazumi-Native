@@ -10,15 +10,16 @@ $root = Join-Path $base "test-$token"
 $registry = "HKCU:\Software\KazumiTest$token"
 if ((Test-Path -LiteralPath $root) -or (Test-Path -LiteralPath $registry)) { throw 'Test identity in use.' }
 $executable = Join-Path ([Environment]::SystemDirectory) 'msiexec.exe'
-$app = Join-Path $root 'app'
+$app = Join-Path $root '我的 应用\Kazumi Native'
 $link = Join-Path $root "menu/Kazumi Test $token.lnk"
 $old = Join-Path $root 'old'
 $next = Join-Path $root 'new'
 
-function Invoke-KazumiMsiTest([string]$Action,[string]$Package,[string]$Step,[bool]$ShouldFail = $false) {
+function Invoke-KazumiMsiTest([string]$Action,[string]$Package,[string]$Step,[bool]$ShouldFail = $false,[string]$Destination) {
     if ($Action -eq 'i') { $Package = (Resolve-Path -LiteralPath $Package).Path }
     $log = Join-Path $root "$Step.log"
     $arguments = '/{0} "{1}" /qn /norestart /L*v "{2}"' -f $Action,$Package,$log
+    if ($Destination) { $arguments += ' INSTALLFOLDER="{0}"' -f $Destination }
     # Match the updater, which holds the package read-only through handoff.
     $stream = if ($Action -eq 'i') { [IO.File]::OpenRead($Package) }
     try {
@@ -39,12 +40,15 @@ function Assert-KazumiTestProduct([string]$Version) {
         (Get-FileHash -LiteralPath "$app/Kazumi.exe").Hash -ne (Get-FileHash -LiteralPath "$sourcePath/Kazumi.exe").Hash) {
         throw "Unexpected installation at $Version"
     }
+    dotnet run --project tests/Kazumi.Smoke --no-build -c Release -- --installer-registration $token $Version
+    if ($LASTEXITCODE) { throw 'Failed to recognize registered install path.' }
     $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
     if ($shortcut.TargetPath -ne (Join-Path $app 'Kazumi.exe')) { throw 'Invalid Start menu target.' }
 }
 $passed = $false
 try {
-    foreach ($item in @(@($old, '1.0.0'), @($next, '1.0.1'))) {
+    Write-Output "Testing isolated installation $token"
+    foreach ($item in @(@($old, '1.0.1'), @($next, '1.0.2'))) {
         $folder,$version = $item
         [void][IO.Directory]::CreateDirectory("$folder/test")
         Copy-Item -LiteralPath "$sourcePath/Kazumi.exe" -Destination $folder
@@ -52,24 +56,45 @@ try {
         $version | Set-Content -LiteralPath "$folder/test/$version.txt" -Encoding utf8NoBOM
         & "$PSScriptRoot/Build-Msi.ps1" -Source $folder -Version $version -TestIdentity $test -NoRestore
     }
+    Invoke-KazumiMsiTest i "$old.msi" 'reject-occupied' $true $old
+    if ((Test-Path -LiteralPath $registry) -or (Test-Path -LiteralPath $link)) { throw 'Unexpected install over occupied directory.' }
+    dotnet run --project tests/Kazumi.Smoke --no-build -c Release -- --wizard-dark $token
+    if ($LASTEXITCODE -or (Test-Path -LiteralPath $registry)) { throw 'Dark wizard cancel failed.' }
     dotnet run --project tests/Kazumi.Smoke --no-build -c Release -- --wizard $token
     if ($LASTEXITCODE -or (Test-Path -LiteralPath $registry)) { throw 'Wizard cancel or identity isolation failed.' }
     dotnet run --project tests/Kazumi.Smoke --no-build -c Release -- --wizard-install $token
     if ($LASTEXITCODE) { throw 'Interactive installer did not finish.' }
-    Assert-KazumiTestProduct '1.0.0'
+    Assert-KazumiTestProduct '1.0.1'
+    [IO.File]::Delete("$app/test/1.0.1.txt")
+    dotnet run --project tests/Kazumi.Smoke --no-build -c Release -- --wizard-repair $token
+    if ($LASTEXITCODE) { throw 'Repair wizard did not finish.' }
+    Assert-KazumiTestProduct '1.0.1'
     'untouched' | Set-Content -LiteralPath "$app/unmanaged.txt"
     # Block the incoming file with a temporary directory. The older product must
     # remain registered, with the original files, even after a failed copy.
-    [void][IO.Directory]::CreateDirectory("$app/test/1.0.1.txt")
+    [void][IO.Directory]::CreateDirectory("$app/test/1.0.2.txt")
     Invoke-KazumiMsiTest i "$next.msi" 'rollback' $true
-    Assert-KazumiTestProduct '1.0.0'
-    if (!(Select-String -LiteralPath "$root/rollback.log" -SimpleMatch '1.0.1.txt' -Quiet)) { throw 'Failure did not exercise blocked file.' }
-    [IO.Directory]::Delete("$app/test/1.0.1.txt")
-    Invoke-KazumiMsiTest i "$next.msi" 'upgrade'
     Assert-KazumiTestProduct '1.0.1'
-    if (Test-Path -LiteralPath "$app/test/1.0.0.txt") { throw 'Superseded file retained' }
+    if (!(Select-String -LiteralPath "$root/rollback.log" -SimpleMatch '1.0.2.txt' -Quiet)) { throw 'Failure did not exercise blocked file.' }
+    [IO.Directory]::Delete("$app/test/1.0.2.txt")
+    dotnet run --project tests/Kazumi.Smoke --no-build -c Release -- --wizard-upgrade $token
+    if ($LASTEXITCODE) { throw 'Upgrade wizard did not finish.' }
+    Assert-KazumiTestProduct '1.0.2'
+    if (Test-Path -LiteralPath "$app/test/1.0.1.txt") { throw 'Superseded file retained' }
     Invoke-KazumiMsiTest i "$old.msi" 'reject-downgrade' $true
+    Assert-KazumiTestProduct '1.0.2'
+    Invoke-KazumiMsiTest x (Get-ItemProperty -LiteralPath $registry).Product 'uninstall-custom'
+    if ((Test-Path -LiteralPath $registry) -or (Test-Path -LiteralPath $link) -or
+        (Test-Path -LiteralPath "$app/Kazumi.exe") -or (Get-Content -LiteralPath "$app/unmanaged.txt") -ne 'untouched') {
+        throw 'Custom uninstall lost unrelated files or left product files.'
+    }
+    # A separate quiet installation must remember the specified folder without any UI.
+    [IO.File]::Delete("$app/unmanaged.txt")
+    Invoke-KazumiMsiTest i "$old.msi" 'custom-quiet' $false $app
     Assert-KazumiTestProduct '1.0.1'
+    'untouched' | Set-Content -LiteralPath "$app/unmanaged.txt"
+    Invoke-KazumiMsiTest i "$next.msi" 'upgrade-quiet'
+    Assert-KazumiTestProduct '1.0.2'
     $passed = $true
 } finally {
     if (Test-Path -LiteralPath $registry) {
