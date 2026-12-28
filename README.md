@@ -2,8 +2,8 @@
   <img src="docs/screenshots/icon.png" width="86" alt="Kazumi 暖霞琥珀图标">
   <h1>Kazumi for Windows</h1>
   <p>在 Windows 上整理动画、匹配分集，接着上次的进度看。</p>
-  <p><strong>1.0.3 未签名预发行版 · Windows 10 / 11 x64 · 简体中文</strong></p>
-  <p><a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.3/Kazumi-1.0.3-win-x64.msi"><strong>下载 Windows x64 安装包</strong></a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.3/Kazumi-1.0.3-win-x64.zip">便携 ZIP</a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v1.0.3">校验值与版本说明</a></p>
+  <p><strong>1.0.4 未签名预发行版 · Windows 10 / 11 x64 · 简体中文</strong></p>
+  <p><a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.4/Kazumi-1.0.4-win-x64.msi"><strong>下载 Windows x64 安装包</strong></a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.4/Kazumi-1.0.4-win-x64.zip">便携 ZIP</a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v1.0.4">校验值与版本说明</a></p>
   <p><a href="https://github.com/styxyyc/Kazumi-Native/tree/main">iPhone 和 iPad</a>　·　<a href="https://github.com/styxyyc/Kazumi-Native/tree/macos">Mac</a>　·　<a href="CHANGELOG.md">Windows 版本记录</a></p>
 </div>
 
@@ -14,7 +14,15 @@
 
 [首页与片库](docs/LIBRARY.md) · [播放指南](docs/PLAYER.md) · [画面增强、投屏与一起看](docs/ADVANCED.md) · [下载与同步](docs/SYNC.md) · [软件更新](docs/UPDATES.md) · [来源与隐私](docs/SOURCES.md) · [Windows 11 适配与跨端差异](docs/WINDOWS11.md) · [开发计划](docs/PLAN.md) · [76 项功能对照](docs/STATUS.md) · [验收记录](docs/VERIFICATION.md) · [许可](docs/NOTICE.md)
 
-## 1.0.3 直连规则与播放修复
+## 1.0.4 播放声音与任务栏图标
+
+在播放器「更多 → 画面与画质」切换画质上限后，进度、暂停状态和音量会保留。手动静音时切换仍保持静音。若升级后看到 Windows 静音提示，点击播放器扬声器或按 **M** 恢复 Kazumi 的声音。[查看播放指南](docs/PLAYER.md)
+
+任务栏和侧栏去掉白色底板。播放键沿用软件原图的渐变和折痕，与原版 K 形阴影一起等比例放大。
+
+![浅色与深色背景下的 Windows 图标对比](docs/screenshots/windows-taskbar.png)
+
+## 直连规则与选源
 
 **首次选源**　打开「设置 → 视频源规则 → 直连规则」，核对站点后点「安装并启用 3 条」，或只启用要用的来源。guangsu、mdzy、lzizy 随客户端提供，安装时无需连接 GitHub。已有同名规则会保留。
 
@@ -23,7 +31,6 @@
 | [![选择规则并启用](docs/screenshots/windows-quick-rules.png)](docs/SOURCES.md) | [![按状态筛选和安装](docs/screenshots/windows-rule-catalog.png)](docs/SOURCES.md) |
 
 - 自动选源时先打开可用线路。慢站点不再阻塞其他候选，整轮超时后可在当前播放器重试或切换来源。
-- 主窗口标志改为 32 个逻辑像素，任务栏、开始菜单和播放器共用 18 个尺寸的 Windows 图标，去掉多余透明留白。
 - 播放器去掉了四周额外的黑边。拖动窗口边缘时保留当前画面，主窗口在拖动结束后再排版。
 - 首页优先加载大图和可见海报。竖版人物图按顶部裁剪，减少圆形头像只显示衣服的情况。
 - 「设置 → 代理与图片」可分别控制公开资料备用线路和图片加速。普通搜索遇到原站故障时可改用本机片名索引，结果会标明范围。
@@ -65,8 +72,8 @@
 
 | 包类型 | 下载与校验 | 如何使用 |
 | --- | --- | --- |
-| 安装版 | [MSI](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.3/Kazumi-1.0.3-win-x64.msi) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.3/Kazumi-1.0.3-win-x64.msi.sha256) | 双击安装包，在「安装位置」选择可写的新目录或空文件夹，完成后打开 Kazumi。 |
-| 便携版 | [ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.3/Kazumi-1.0.3-win-x64.zip) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.3/Kazumi-1.0.3-win-x64.zip.sha256) | 完整解压到独立可写目录，运行 `Kazumi.exe`。请保留同目录的运行时和资源。 |
+| 安装版 | [MSI](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.4/Kazumi-1.0.4-win-x64.msi) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.4/Kazumi-1.0.4-win-x64.msi.sha256) | 双击安装包，在「安装位置」选择可写的新目录或空文件夹，完成后打开 Kazumi。 |
+| 便携版 | [ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.4/Kazumi-1.0.4-win-x64.zip) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.4/Kazumi-1.0.4-win-x64.zip.sha256) | 完整解压到独立可写目录，运行 `Kazumi.exe`。请保留同目录的运行时和资源。 |
 
 1. 如要从便携版切换至安装版，请先退出 Kazumi 并备份用户数据，再运行 MSI。两者共用本机媒体库。详见[安装、更新与回退](docs/UPDATES.md)。
 2. 从右上角「打开视频」旁的下拉菜单选「播放测试片」试播 40 秒静音短片《暮色湖畔》。也可将视频或单季文件夹拖入窗口，核对顺序和字幕后入库。仅扫描目录第一层。默认引用原视频，也可选[复制到媒体库](docs/screenshots/windows-copy-import.png)。
@@ -122,6 +129,6 @@ dotnet run --project src/Kazumi -c Release
 ./verify.ps1 -Package
 ```
 
-窗口测试需要交互桌面。默认验证还会在独立测试库检查窗口图标、首页滚轮、设置导航、选源超时、头像裁剪与离线安装规则。加上 `-Resize` 检查窗口缩放，`-Direct` 在单独测试进程中关闭代理检查公开资料和官方规则仓库，`-OnlineRules` 访问三条规则对应的站点并检查媒体响应头。临时数据使用项目 `.builds` 与系统临时目录。可合用 `./verify.ps1 -Online -Recovery -Background -Stress -Installer` 检查公开目录、双线路 HLS 断流、BITS 跨进程接续、万部作品的播放与安装回滚。安装测试会临时登记独立的当前用户测试产品并卸载。已还原依赖时可加 `-Offline` 跳过还原。
+窗口测试需要交互桌面。默认验证还会在独立测试库检查窗口图标、首页滚轮、设置导航、选源超时、头像裁剪与离线安装规则。加上 `-Audio` 用本机双画质视频检查音频输出和断流接管，`-Resize` 检查窗口缩放，`-Direct` 在单独测试进程中关闭代理检查公开资料和官方规则仓库，`-OnlineRules` 访问三条规则对应的站点并检查媒体响应头。临时数据使用项目 `.builds` 与系统临时目录。可合用 `./verify.ps1 -Online -Recovery -Background -Stress -Installer` 检查公开目录、双线路 HLS 断流、BITS 跨进程接续、万部作品的播放与安装回滚。安装测试会临时登记独立的当前用户测试产品并卸载。已还原依赖时可加 `-Offline` 跳过还原。
 
 打包需要 MSVC x64 C++ 工具和 Windows SDK。运行 `./publish.ps1` 首次在项目目录还原 WiX 4.0.6，生成 x64 MSI、ZIP 及各自的 SHA-256 文件到 `out`。具体流程见[打包与签名](docs/PACKAGING.md)。实际测试和未覆盖场景见[验收记录](docs/VERIFICATION.md)。

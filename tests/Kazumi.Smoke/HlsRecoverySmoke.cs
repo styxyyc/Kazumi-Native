@@ -114,11 +114,14 @@ internal static class HlsRecoverySmoke
         }
     }
 
+    internal static Task AudioTakeover(string folder) => new Trial(Scenario.Takeover, folder, audible: true).RunAsync();
+
     private sealed class Trial
     {
         internal PlayerWindow Window { get; }
         private readonly HlsFixture fixture;
         private readonly Scenario scenario;
+        private readonly bool audible;
         private readonly Entry item;
         private readonly Episode episode;
         private readonly TestSources sources;
@@ -130,15 +133,16 @@ internal static class HlsRecoverySmoke
         private MediaPlayer? original;
         private nint primaryHandle, hostHandle;
 
-        internal Trial(Scenario scenario, string root)
+        internal Trial(Scenario scenario, string root, bool audible = false)
         {
             this.scenario = scenario;
+            this.audible = audible;
             string data = Directory.CreateDirectory(Path.Combine(root, scenario.ToString())).FullName;
             store = new(data);
             var library = new Library
             {
                 Online = false, ProbeSources = true, AutoMatch = true, AutoNext = false,
-                DefaultSpeed = 1, Volume = 0, Resume = false, SystemMediaControls = false
+                DefaultSpeed = 1, Volume = audible ? 62 : 0, Resume = false, SystemMediaControls = false
             };
             var fixtureRule = RuleBookSamples.Template.Replace("video.example.invalid", "video.example.com");
             var client = new RuleClient(fixtureRule);
@@ -236,7 +240,8 @@ internal static class HlsRecoverySmoke
                 await Until(() => Window.PlayButton.IsEnabled && Window.CurrentPlayer is { IsPlaying: true, Time: > 500 },
                     "Main stream did not start", 12000);
                 Require(Application.Current.Windows.OfType<PlayerWindow>().Count() == 1 &&
-                    !Application.Current.Windows.OfType<MainWindow>().Any(), "Unexpected application window");
+                    Application.Current.Windows.OfType<MainWindow>().Count() == (audible ? 1 : 0), "Unexpected application window");
+                if (audible) await CheckAudio("primary");
                 original = Window.CurrentPlayer!;
                 primaryHandle = original.Hwnd;
                 hostHandle = GetParent(primaryHandle);
@@ -291,6 +296,14 @@ internal static class HlsRecoverySmoke
                 $"UI gap {worstGap} ms.");
         }
 
+        private async Task CheckAudio(string stage)
+        {
+            await Until(() => Window.CurrentPlayer is { AudioTrack: >= 0, Mute: false, Volume: >= 61 and <= 63 }
+                && SessionMeter.Read() is { Muted: false, Peak: > .000001f, Gain: > 0 },
+                $"No audible output on {stage}");
+            Console.WriteLine($"Audio HLS {stage}: active track and nonzero output.");
+        }
+
         private async Task Takeover()
         {
             await Until(() =>
@@ -313,6 +326,7 @@ internal static class HlsRecoverySmoke
             await Task.Delay(550);
             Require(ReferenceEquals(Window.CurrentPlayer, selected) && episode.Source == Backup && selected.IsPlaying,
                 "Late original data reverted committed source");
+            if (audible) await CheckAudio("takeover");
         }
 
         private async Task Cancel()

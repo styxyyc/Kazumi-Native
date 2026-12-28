@@ -54,7 +54,8 @@ internal sealed class NativeVideoSlot
     {
         if (retired) return;
         retired = true;
-        player.Mute = true;
+        // Never mute the Windows session shared by the replacement decoder.
+        if (player.IsPlaying && player.CanPause) player.SetPause(true);
         SetWindowPos(handle, 0, 0, 0, 0, 0, NoActivate | NoMove | NoSize | NoZOrder | HideWindow);
         // Keep the render child alive beyond its WPF owner until libVLC finishes Stop().
         nint messages = new(-3);

@@ -1,5 +1,16 @@
 # Windows 构建与验收记录
 
+## 1.0.4
+
+在 Windows 10 x64 build 19045、150% 缩放下复测。Windows 11、蓝牙耳机、HDMI 音频及中途拔插声卡仍待实机验证。
+
+- 旧版复现时，同一 HLS 在画质切换前后音量均为 62，切换后音轨仍存在且音频缓冲继续增加，但播放器和 Windows 应用会话的静音标志变成了真。另一轮中首帧先到，时长先为 0，约一秒后才变为 23.8 秒。
+- 正常播放和备用线路用 [DirectSound 的独立缓冲区音量](https://github.com/videolan/vlc/blob/3.0.x/modules/audio_output/directsound.c#L869-L920)，避免退出播放器时写入 [MMDevice 的会话静音开关](https://github.com/videolan/vlc/blob/3.0.x/modules/audio_output/mmdevice.c#L768-L789)。只允许通过明确的恢复操作解除当前进程的静音，跳过[跨进程共享的会话](https://learn.microsoft.com/en-us/windows/win32/api/audiopolicy/nf-audiopolicy-iaudiosessioncontrol2-getprocessid)。
+- `./verify.ps1 -Audio` 需要可用的默认音频输出设备和系统媒体编码器。用随包静音样片和临时生成的低电平测试信号编码 360p、720p 两档 HLS。仅在本机回环提供分片，操作实际播放菜单，核对视频轨、音轨、播放进度、解码缓冲、滑块、应用会话静音状态与输出峰值。测试不录制系统声音。
+- 从 720p 切至 360p、切回 720p、静音换档、取消静音、暂停切到自动再恢复，均符合预期。静音后输出为零，恢复后重新测得非零峰值。额外在旧版留下静音的独立测试程序里用 `--audio --legacy-muted` 检查提示，只有点击扬声器后才解除本进程静音，未改变应用会话音量。
+- 带声音的断流测试在 5525 ms 处阻塞主线路，备用线路于 5859 ms 接管，旧线路释放后仍测得有效音轨和非零输出。以上时间仅代表一次本机运行。
+- `--icons` 检查 18 个 ICO 尺寸、窗口图标、宽窄侧栏与半透明折影。核对三个折面与原图的颜色，并确认 K 形阴影的竖笔和两条斜笔都在原位。36 像素图标中，播放键不透明区域约为 22 × 24 像素，半透明阴影另计。可在 `--icons` 后传入旧版 EXE 路径，直接读取资源生成[浅深色对照图](screenshots/windows-taskbar.png)，无需启动旧程序。
+
 ## 1.0.3
 
 在 Windows 10 x64 build 19045、150% 缩放下用隔离媒体库验证。Windows 11 的贴靠、系统材质与多显示器效果仍待实机确认。

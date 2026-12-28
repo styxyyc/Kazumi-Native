@@ -6,11 +6,11 @@ using LibVLCSharp.Shared;
 
 internal sealed class HlsFixture : IAsyncDisposable
 {
-    // Remux the bundled silent video with its existing keyframes. No external encoder or network.
-    internal static void Generate(string root)
+    // Remux with the existing keyframes. No external encoder or network.
+    internal static void Generate(string root, string? input = null)
     {
         using var engine = new LibVLC("--quiet", "--no-video-title-show");
-        using var media = new Media(engine, new Uri(Path.Combine(AppContext.BaseDirectory, "Assets", "Dusk.mp4")));
+        using var media = new Media(engine, new Uri(input ?? Path.Combine(AppContext.BaseDirectory, "Assets", "Dusk.mp4")));
         using var mux = new MediaPlayer(engine);
         string folder = root.Replace('\\', '/');
         media.AddOption(":sout=#std{access=livehttp{seglen=1,delsegs=false,numsegs=0,index=\"" +
@@ -36,20 +36,37 @@ internal sealed class HlsFixture : IAsyncDisposable
     internal bool PrimaryBlocked => primaryBlocked;
     internal bool BackupStarted => backupStarted;
 
-    internal HlsFixture(string root, bool holdBackup)
+    private void AddPlaylist(string root, string prefix, int minimum)
     {
-        // VLC cuts at the next keyframe (about 1.875 seconds), but writes the requested minimum as the target.
-        var playlist = File.ReadAllText(Path.Combine(root, "playlist.m3u8"))
-            .Replace("#EXT-X-TARGETDURATION:1", "#EXT-X-TARGETDURATION:2");
-        files["playlist.m3u8"] = (0, Encoding.UTF8.GetBytes(playlist));
+        var playlist = File.ReadAllText(Path.Combine(root, "playlist.m3u8")).ReplaceLineEndings("\n");
+        // livehttp advertises the minimum, not the actual duration up to the next keyframe.
+        int target = 2, count = 0;
         foreach (string line in playlist.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
         {
+            if (line.StartsWith("#EXTINF:"))
+                target = Math.Max(target, (int)Math.Ceiling(double.Parse(line[8..].Split(',')[0], System.Globalization.CultureInfo.InvariantCulture)));
             if (line.StartsWith('#')) continue;
-            int index = files.Count;
-            if (line != $"dusk-{index:0000}.ts") throw new InvalidDataException("Unexpected HLS fixture file.");
-            files.Add(line, (index, File.ReadAllBytes(Path.Combine(root, line))));
+            if (line != $"dusk-{++count:0000}.ts") throw new InvalidDataException("Unexpected HLS fixture file.");
+            files.Add(prefix + line, (count, File.ReadAllBytes(Path.Combine(root, line))));
         }
-        if (files.Count < 8 || !playlist.Contains("#EXT-X-ENDLIST")) throw new InvalidDataException("Incomplete fixture.");
+        if (count < minimum || !playlist.Contains("#EXT-X-ENDLIST")) throw new InvalidDataException($"Incomplete HLS fixture ({count} segments).");
+        playlist = playlist.Replace("#EXT-X-TARGETDURATION:1\n", $"#EXT-X-TARGETDURATION:{target}\n")
+            .Replace("dusk-", prefix + "dusk-");
+        files[prefix + "playlist.m3u8"] = (0, Encoding.UTF8.GetBytes(playlist));
+    }
+
+    internal HlsFixture(string root, bool holdBackup, bool adaptive = false)
+    {
+        if (adaptive)
+        {
+            AddPlaylist(Path.Combine(root, "360"), "low-", 2);
+            AddPlaylist(Path.Combine(root, "720"), "high-", 2);
+            files["playlist.m3u8"] = (0, Encoding.UTF8.GetBytes(
+                "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=450000,RESOLUTION=640x360\nlow-playlist.m3u8\n" +
+                "#EXT-X-STREAM-INF:BANDWIDTH=1300000,RESOLUTION=1280x720\nhigh-playlist.m3u8\n"));
+            ReleasePrimary();
+        }
+        else AddPlaylist(root, "", 7);
         if (!holdBackup) ReleaseBackup();
         listener.Start(16);
         var origin = new Uri($"http://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}/");

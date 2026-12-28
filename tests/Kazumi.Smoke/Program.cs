@@ -78,7 +78,7 @@ internal static class Program
         app.InitializeComponent();
         var sample = Path.Combine(AppContext.BaseDirectory,"Assets","Dusk.mp4");
         bool empty = live || wheel || settings || direct ||
-            args.Any(arg => arg is "--icons" or "--resize" or "--selection" or "--quick-rules" or "--edges" or "--stress" or "--frame" or "--media" or "--transfers" or "--player" or "--probes");
+            args.Any(arg => arg is "--audio" or "--icons" or "--resize" or "--selection" or "--quick-rules" or "--edges" or "--stress" or "--frame" or "--media" or "--transfers" or "--player" or "--probes");
         var w = new MainWindow(root, empty ? [] : [sample])
             { Width = 1180, Height = 780, ShowActivated = false, ShowInTaskbar = false };
         Window scope = w;
@@ -93,9 +93,15 @@ internal static class Program
             try
             {
                 if (app.Windows.Count != 1 || app.MainWindow != w) throw new Exception("Unexpected window outside isolated smoke");
+                if (args.Contains("--audio"))
+                {
+                    await AudioSwitchSmoke.Run(w, sample, args.Contains("--legacy-muted"));
+                    status = 0;
+                    return;
+                }
                 if (args.Contains("--icons"))
                 {
-                    await IconSmoke.Run(w, output);
+                    await IconSmoke.Run(w, output, args is ["--icons", var previous] ? previous : null);
                     status = 0;
                     return;
                 }

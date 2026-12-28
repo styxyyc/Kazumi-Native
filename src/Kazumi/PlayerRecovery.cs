@@ -109,7 +109,7 @@ public partial class PlayerWindow
         bool accepted = false;
         try
         {
-            var options = SubtitleEngineOptions();
+            var options = PlaybackEngineOptions();
             owner = await Task.Run(() => new LibVLC(options), work.Token);
             work.Token.ThrowIfCancellationRequested();
             media = new Media(owner, new Uri(backup.Playable, UriKind.Absolute));
@@ -122,7 +122,6 @@ public partial class PlayerWindow
             if (slot == null) return false;
             spare.Buffering += OnBuffering;
             spare.Volume = 0;
-            spare.Mute = true;
             if (!spare.Play(media)) return false;
             bool checkedSeek = false;
             var gate = new RecoveryGate(target, previousDuration);
@@ -141,7 +140,7 @@ public partial class PlayerWindow
                 if (!checkedSeek)
                 {
                     checkedSeek = true;
-                    spare.Mute = true;
+                    spare.Volume = 0;
                     // HLS often reports the preceding keyframe while applying :start-time.
                     // Let the decoder advance naturally when it is already near that point.
                     if (time < start - 2600 || time > target + 500)
@@ -186,8 +185,8 @@ public partial class PlayerWindow
                 sources.AddTrial(backup.Source, sample, "已接管");
                 ResetTrackSelection(episode, subtitles);
                 player.SetRate(speed);
-                player.Volume = library.Volume;
-                player.Mute = false;
+                nextSessionCheck = 0;
+                player.Volume = PlaybackVolume;
                 duration = length;
                 position = Math.Max(target, time);
                 resumeAt = position;

@@ -2,9 +2,13 @@
 
 Windows 使用单独的 `windows-v主.次.修订` 标签。Windows 预发行版不修改仓库的 Latest。仅从 [Kazumi Native 的 Releases](https://github.com/styxyyc/Kazumi-Native/releases) 获取 x64 MSI 或便携 ZIP，其他平台的包与分支源码都不会被选中。
 
+## 从旧版升级
+
+建议先退出正在播放的窗口再更新。若旧版曾在切换画质后失声，Windows 可能会保留 Kazumi 的静音状态。播放时按提示点扬声器或按 M 即可恢复。系统总音量保持不变。若固定的任务栏图标仍带旧白底，可在退出后取消固定，再从新版开始菜单重新固定。
+
 ## 首次安装
 
-[下载 x64 安装包](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.3/Kazumi-1.0.3-win-x64.msi) · [MSI 校验值](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.3/Kazumi-1.0.3-win-x64.msi.sha256) · [便携 ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.3/Kazumi-1.0.3-win-x64.zip) · [ZIP 校验值](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.3/Kazumi-1.0.3-win-x64.zip.sha256) · [预发行说明](https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v1.0.3)
+[下载 x64 安装包](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.4/Kazumi-1.0.4-win-x64.msi) · [MSI 校验值](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.4/Kazumi-1.0.4-win-x64.msi.sha256) · [便携 ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.4/Kazumi-1.0.4-win-x64.zip) · [ZIP 校验值](https://github.com/styxyyc/Kazumi-Native/releases/download/windows-v1.0.4/Kazumi-1.0.4-win-x64.zip.sha256) · [预发行说明](https://github.com/styxyyc/Kazumi-Native/releases/tag/windows-v1.0.4)
 
 - **安装版**　双击 MSI，在「安装位置」输入路径或点「浏览…」。默认值为 `%LOCALAPPDATA%\Programs\Kazumi Native`。点击「安装」，完成后可直接打开 Kazumi。
 - **便携版**　完整解压 ZIP 到独立可写目录，运行 `Kazumi.exe`。保留 `Kazumi.portable`、运行时和全部随附文件。退出后可以移除这个目录。

@@ -37,7 +37,7 @@ public partial class PlayerWindow : Window
     private long duration, position, lastSave, lastInput, toastUntil, seekUntil;
     private bool ready, stopped, dragging, fullscreen;
     private bool? playingBeforeClick;
-    private int restoreVolume = 65;
+    private long metadataDeadline;
     private float speed = 1;
     private WindowState beforeFull;
     private Button? openMenu;
@@ -200,7 +200,7 @@ public partial class PlayerWindow : Window
         var target = episode;
         ResetWait();
         lastSave = lastAdvance = Now;
-        position = duration = seekUntil = 0;
+        position = duration = seekUntil = metadataDeadline = 0;
         stalls = new();
         ready = stopped = dragging = false;
         Message.Text = choice.Source.Rule is { } r ? $"正在打开 {r.Name} · {r.Line}" : "正在打开视频";
@@ -213,7 +213,7 @@ public partial class PlayerWindow : Window
         {
             if (engine == null)
             {
-                var options = SubtitleEngineOptions();
+                var options = PlaybackEngineOptions();
                 var created = await Task.Run(() => new LibVLC(options));
                 if (closing || pending != run || !ReferenceEquals(chosen, choice))
                 {
@@ -234,7 +234,8 @@ public partial class PlayerWindow : Window
                 onlineSlot?.Fit(true);
             }
             backgroundMuted = false;
-            player.Volume = pauseAfterSwitch || PauseInBackground ? 0 : library.Volume;
+            nextSessionCheck = 0;
+            player.Volume = PlaybackVolume;
             if (!player.Play(activeMedia)) Failed();
         }
         catch (Exception ex) when (ex is VLCException or DllNotFoundException or BadImageFormatException or UriFormatException)
@@ -294,10 +295,20 @@ public partial class PlayerWindow : Window
         if (!ready)
         {
             if (activeMedia == null || activeMedia.Statistics.DecodedVideo <= 0 && (player.VoutCount == 0 || player.Time <= 0)) return;
-            if ((switching || chosen?.Source.CanProbe == true) && resumeAt > 0 && (!player.IsSeekable || !SourcePerformance.Compatible(resumeAt, duration, resumeDuration)))
+            if ((switching || chosen?.Source.CanProbe == true) && resumeAt > 0)
             {
-                Failed("备选视频时长不同，已保留原进度。");
-                return;
+                // HLS can deliver a frame before the manifest supplies length and seekability.
+                // Give those properties a bounded chance to settle before comparing durations.
+                if (chosen?.Source.Online == true && (duration <= 0 || !player.IsSeekable))
+                {
+                    if (metadataDeadline == 0) metadataDeadline = Now + 2400;
+                    if (Now < metadataDeadline) return;
+                }
+                if (!player.IsSeekable || !SourcePerformance.Compatible(resumeAt, duration, resumeDuration))
+                {
+                    Failed("备选视频时长不同，已保留原进度。");
+                    return;
+                }
             }
             if (chosen == null) return;
             retryPlayback = false;
@@ -313,13 +324,13 @@ public partial class PlayerWindow : Window
             TracksButton.IsEnabled = SpeedButton.IsEnabled = PlayButton.IsEnabled = true;
             if (pauseAfterSwitch && player.CanPause) player.SetPause(true);
             pauseAfterSwitch = false;
-            player.Volume = PauseInBackground || backgroundMuted ? 0 : library.Volume;
             if (speed != 1) player.SetRate(speed);
             if (resumeAt > 0 && player.IsSeekable && (duration == 0 || resumeAt < duration))
             {
                 Seek(resumeAt);
                 Notify($"已续播至 {Format(position)}");
             }
+            player.Volume = PlaybackVolume;
             TransportReady();
             FromStart = false;
             UpdateCrop();
@@ -337,6 +348,7 @@ public partial class PlayerWindow : Window
         if (playbackState == VLCState.Paused && !pausedIntent) SaveProgress(capture: true);
         if (playbackState is VLCState.Playing or VLCState.Paused) pausedIntent = !playing;
         SetPlaying(playing);
+        if (playing) CheckWindowsMute();
         Timeline.IsEnabled = player.IsSeekable && duration > 0;
         if (!dragging)
         {
@@ -562,35 +574,6 @@ public partial class PlayerWindow : Window
         }
         else Notify("此来源不支持暂停");
         Reveal();
-    }
-
-    private void UpdateVolume()
-    {
-        library.Volume = (int)Math.Round(Volume.Value);
-        if (player != null) player.Volume = PauseInBackground || backgroundMuted ? 0 : library.Volume;
-        SoundWave.Visibility = library.Volume == 0 ? Visibility.Hidden : Visibility.Visible;
-        SoundOff.Visibility = library.Volume == 0 ? Visibility.Visible : Visibility.Hidden;
-        SoundButton.ToolTip = library.Volume == 0 ? "取消静音  M" : "静音  M";
-        Volume.ToolTip = $"音量 {library.Volume}%";
-    }
-
-    private void VolumeChanged(object sender, RoutedPropertyChangedEventArgs<double> e) => UpdateVolume();
-
-    private void SoundClick(object sender, RoutedEventArgs e)
-    {
-        if (library.Volume == 0) Volume.Value = restoreVolume;
-        else { restoreVolume = library.Volume; Volume.Value = 0; }
-    }
-
-    private void VolumeWheel(object sender, MouseWheelEventArgs e)
-    {
-        if (!MenuPanel.IsMouseOver) AdjustVolume(Math.Sign(e.Delta) * 5);
-    }
-
-    private void AdjustVolume(int delta)
-    {
-        Volume.Value = Math.Clamp(library.Volume + delta, 0, 100);
-        Notify($"音量 {library.Volume}%");
     }
 
     private bool ToggleMenu(object sender)

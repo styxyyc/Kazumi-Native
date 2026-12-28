@@ -1,6 +1,6 @@
 param(
     [switch]$Offline, [switch]$Online, [switch]$Recovery, [switch]$Package, [switch]$Background,
-    [switch]$Installer, [switch]$Stress, [switch]$Resize, [switch]$Direct, [switch]$OnlineRules,
+    [switch]$Installer, [switch]$Stress, [switch]$Resize, [switch]$Audio, [switch]$Direct, [switch]$OnlineRules,
     [switch]$RequireSignature,
     [string]$SigningThumbprint,
     [string]$TimestampServer
@@ -23,6 +23,7 @@ try {
     dotnet run --project tests/Kazumi.Smoke --no-build -c Release -- --settings
     if ($LASTEXITCODE) { throw 'Inline settings navigation failed' }
     $extra = @('--icons','--selection','--quick-rules')
+    if ($Audio) { $extra += '--audio' }
     if ($Resize) { $extra += '--resize' }
     if ($Direct) { $extra += '--direct','--direct-home' }
     if ($OnlineRules) { $extra += '--rules-online' }

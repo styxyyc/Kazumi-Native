@@ -4,7 +4,9 @@
 
 ## Windows 图标
 
-应用、开始菜单快捷方式、卸载项和安装向导使用 `src/Kazumi/Assets/Kazumi.ico`。从原有 `AppIcon.png` 编译图标时运行 `./installer/Build-Icon.ps1`。脚本保留安装向导用的原始 PNG，按图标底板边界生成 16 到 256 像素的 18 档资源。使用 `-Check` 可以在相同工具环境中核对现有 ICO。更换原图时需复核脚本中的底板位置。
+在 PowerShell 7 的 STA 线程中运行 `./installer/Build-Icon.ps1`。脚本按 [Foot.svg](../installer/Brand/Foot.svg) 的轮廓显示 [应用原图](../src/Kazumi/Assets/AppIcon.png) 的播放键，使用 [Light.png](../installer/Brand/Light.png) 的原始透明度和日间颜色。前景和阴影统一缩放，保留折面比例与色彩。
+
+应用、开始菜单、卸载项与安装向导共用 `src/Kazumi/Assets/Kazumi.ico` 的 18 档尺寸（16 至 256 像素）。向导正文的 `WindowsMark.png` 与随包 README 的 `docs/screenshots/icon.png` 直接复用 256 像素帧。使用 `./installer/Build-Icon.ps1 -Check` 在原环境检查所有输出。
 
 ## 本机打包
 
@@ -28,7 +30,7 @@
 首次静默安装可在 MSI 所在目录执行下列命令，示例目录可改成其他可写的新目录。后续升级无需指定路径。
 
 ```powershell
-msiexec.exe /i "Kazumi-1.0.3-win-x64.msi" /qn /norestart INSTALLFOLDER="D:\Apps\Kazumi Native"
+msiexec.exe /i "Kazumi-1.0.4-win-x64.msi" /qn /norestart INSTALLFOLDER="D:\Apps\Kazumi Native"
 ```
 
 产品系列标识跨版本固定，每个版本有独立产品标识，每个文件按相对路径分配稳定组件。新版本安装完成后、事务结束前移除旧产品，保留 [Windows Installer 回滚](https://learn.microsoft.com/en-us/windows/win32/msi/removeexistingproducts-action)能力。不要复用已经公开的版本号替换文件。

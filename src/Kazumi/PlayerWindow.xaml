@@ -221,7 +221,8 @@
                 </StackPanel>
                 <Border x:Name="Toast" Background="#BD080A0F" Visibility="Collapsed" CornerRadius="20"
                         Padding="16,10" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
-                    <TextBlock x:Name="ToastLabel" FontSize="14" Foreground="White" FontWeight="SemiBold"/>
+                    <TextBlock x:Name="ToastLabel" FontSize="14" Foreground="White" FontWeight="SemiBold"
+                               TextWrapping="Wrap" TextAlignment="Center"/>
                 </Border>
                 <Border x:Name="BottomBar" VerticalAlignment="Bottom" MaxWidth="840" CornerRadius="31"
                         Padding="19,8,19,10" Margin="18,0,18,18">

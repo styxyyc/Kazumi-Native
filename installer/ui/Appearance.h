@@ -68,9 +68,9 @@ struct Artwork {
         stream = nullptr;
     }
     ~Artwork() { Reset(); }
-    void Load(HINSTANCE module, bool dark) {
+    void Load(HINSTANCE module) {
         Reset();
-        HRSRC resource = FindResourceW(module, MAKEINTRESOURCEW(dark ? 103 : 102), RT_RCDATA);
+        HRSRC resource = FindResourceW(module, MAKEINTRESOURCEW(102), RT_RCDATA);
         if (!resource) return;
         const auto bytes = static_cast<BYTE*>(LockResource(LoadResource(module, resource)));
         if (!bytes) return;

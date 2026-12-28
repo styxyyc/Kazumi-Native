@@ -51,8 +51,26 @@ public partial class PlayerWindow
     private string VideoSize()
     {
         if (Enhanced is { } scale) return $"{scale.Plan.OutputWidth} × {scale.Plan.OutputHeight}";
+        if (!ready || stopped || player == null) return "";
+        if (chosen?.Source.Online == true && activeMedia != null)
+        {
+            // Adaptive playback retains old tracks. Size(0) may still describe
+            // the first low-resolution segment after switching to a higher tier.
+            var tracks = activeMedia.Tracks.Where(t => t.TrackType == LibVLCSharp.Shared.TrackType.Video &&
+                t.Data.Video.Width > 0 && t.Data.Video.Height > 0).ToArray();
+            if (tracks.Length > 1)
+            {
+                int selected = player.VideoTrack;
+                foreach (var track in tracks)
+                    if (selected >= 0 && track.Id == selected)
+                        return $"{track.Data.Video.Width} × {track.Data.Video.Height}";
+                if (tracks.Any(t => t.Data.Video.Width != tracks[0].Data.Video.Width ||
+                                    t.Data.Video.Height != tracks[0].Data.Video.Height))
+                    return library.MaxStreamHeight > 0 ? $"自适应 · 上限 {library.MaxStreamHeight}p" : "自适应 · 自动";
+            }
+        }
         uint w = 0, h = 0;
-        if (ready && !stopped) player?.Size(0, ref w, ref h);
+        player.Size(0, ref w, ref h);
         return w > 0 && h > 0 ? $"{w} × {h}" : "";
     }
 

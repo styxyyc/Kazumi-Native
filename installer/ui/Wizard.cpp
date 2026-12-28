@@ -90,7 +90,7 @@ struct Wizard {
         // Keep native non-client composition for a shadow around the custom caption.
         const MARGINS frame{1,1,1,1};
         DwmExtendFrameIntoClientArea(window,&frame);
-        logo.Load(module, colors.dark);
+        logo.Load(module);
         backdrop = CreateSolidBrush(colors.background);
         field = CreateSolidBrush(colors.field);
         auto font = [&](int size, int weight, const wchar_t* name) {
@@ -375,7 +375,7 @@ struct Wizard {
         g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
         g.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
         if (logo.bitmap)
-            g.DrawImage(logo.bitmap.get(),Px(26),Px(27),Px(76),Px(76));
+            g.DrawImage(logo.bitmap.get(),Px(32),Px(33),Px(64),Px(64));
         Gdiplus::Pen hairline(ColorOf(colors.line));
         g.DrawLine(&hairline,Px(32),Px(243),Px(Width-32),Px(243));
         if (page == Page::Choose) {

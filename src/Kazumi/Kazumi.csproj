@@ -30,7 +30,7 @@
     <PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.24" />
     <ProjectReference Include="../Kazumi.Core/Kazumi.Core.csproj" />
     <Resource Include="Assets/Kazumi.ico" />
-    <Content Include="Assets/*.png;Assets/Dusk.mp4;../../LICENSE;../../docs/NOTICE.md;../../docs/LGPL-2.1.txt" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets/Dusk.png;Assets/Dusk.mp4;../../LICENSE;../../docs/NOTICE.md;../../docs/LGPL-2.1.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <!-- The .NET wrapper only uses the native DLLs. Do not redistribute the unrelated CLI. -->
   <Target Name="OmitOcrCli" BeforeTargets="CopyFilesToOutputDirectory;ComputeFilesToPublish" AfterTargets="ResolvePackageAssets">

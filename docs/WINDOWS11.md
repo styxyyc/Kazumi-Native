@@ -13,6 +13,10 @@
 
 主窗口按 Ctrl + Shift + P 打开快速命令。播放时支持[触屏操作](PLAYER.md#触屏播放)。迷你窗口在[显示器工作区](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-monitorinfo)内定位，允许显示器位于主屏左侧或上方。位置使用桌面像素，尺寸按[窗口 DPI](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getdpiforwindow)换算。配置改变后重新检查标题栏能否拖动。
 
+## 1.0.4 任务栏与应用图标
+
+任务栏和开始菜单显示透明播放键与 K 形折影。[浅色和深色对比](screenshots/windows-taskbar.png)按各自像素尺寸绘制。主窗口侧栏保留 32 个逻辑像素的布局，安装向导、播放器和主窗口共用同一套轮廓。应用不修改任务栏尺寸或系统图标缓存。
+
 ## 1.0.3 连续缩放与播放器边缘
 
 播放画面铺满客户区，去除固定的黑色内边距。视频控件上层会把四边、四角的拖动交给系统窗口。窗口大小改变时保留视频输出和当前主页面，拖动结束后再调整页面布局。窗口阴影与外轮廓继续交由系统处理。视频与窗口宽高比不同时，保留比例仍可能产生上下或左右留黑。

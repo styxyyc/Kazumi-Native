@@ -117,7 +117,7 @@ public partial class PlayerWindow
             using var lib = new LibVLC("--no-audio", "--no-spu", "--no-osd", "--no-video-title-show",
                 "--no-sub-autodetect-file", "--avcodec-hw=none");
             using var media = new Media(lib, new Uri(path));
-            using var decoder = new VlcPlayer(lib) { EnableHardwareDecoding = false, Mute = true };
+            using var decoder = new VlcPlayer(lib) { EnableHardwareDecoding = false };
             decoder.SetVideoFormat("RV32", (uint)width, (uint)height, (uint)pitch);
             decoder.SetVideoCallbacks((_, planes) =>
             {
