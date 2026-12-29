@@ -15,7 +15,7 @@ struct MacRulePick: Decodable, Identifiable, Sendable {
 
     static func load(bundle: Bundle = .main) throws -> [Self] {
         guard let url = bundle.url(forResource: "MacRulePicks", withExtension: "json") else {
-            throw MediaError.message("找不到随附的直连备选，可切换至当前仓库。")
+            throw MediaError.message("找不到随附规则，可切换至当前仓库。")
         }
         return try decode(Data(contentsOf: url))
     }

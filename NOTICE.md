@@ -11,7 +11,7 @@
 | Kazumi | 参考 [2.5.1 的固定版本](https://github.com/Predidit/Kazumi/tree/3f28ae8b90579a71b5d28e3c7e588fb578c78566) 和 [GPL 第 3 版许可](https://github.com/Predidit/Kazumi/blob/3f28ae8b90579a71b5d28e3c7e588fb578c78566/LICENSE)。原项目权利归各贡献者所有。 |
 | Kazumi Native | © 2026 Kazumi Native 贡献者。2026-12-27 的移动版使用 SwiftUI 重建导航与界面，采用 AVFoundation、AVKit 和 VideoToolbox 处理播放与画面，重新实现媒体库、分集、数据同步和规则解析。0.2.0 增加首页轮换和按启用顺序自动匹配来源。0.2.1 改进剧照匹配、自动选源、续播入口与日期切换。0.2.2 按实测起播耗时和带宽选源，支持卡顿时保留进度自动换线。0.2.3 增加连续翻页、封面预取和排行榜，改进冷启动过渡、返回位置与换线试播。0.2.4 增加同集备用源预备、流量设置、断流接续和透明底折纸启动动画。具体差异见[功能对照](FEATURE_PARITY.md)和[变更记录](CHANGELOG.md)。 |
 | KazumiRules | [独立规则仓库](https://github.com/Predidit/KazumiRules/tree/c825b5b49d1628c4d56687f619da5ce740a17cae)采用 [MIT 许可](Licenses/KazumiRules-MIT.txt)，© 2024 Predidit。不分发用户安装的规则、账号或站点会话。 |
-| 0.2.3 直连备选 | 四条可选规则来自 violetACER 和 JHeyzo 的 GitHub 仓库，分别保留 © 2026 violet 与 © 2024 Predidit 的 [MIT 许可和来源](KazumiMac/MacRulePicks-MIT.txt)。仅调整打包格式，未自动安装。 |
+| 0.2.3 随附规则 | 四条可选规则来自 violetACER 和 JHeyzo 的 GitHub 仓库，分别保留 © 2026 violet 与 © 2024 Predidit 的 [MIT 许可和来源](KazumiMac/MacRulePicks-MIT.txt)。仅调整打包格式，未自动安装。 |
 | Apple 工程 | 整合桌面版的 AppKit 窗口、菜单、键盘、目录及可选追番同步。原版功能和来源记录见 [Mac 0.2.4 声明](https://github.com/styxyyc/Kazumi-Native/blob/macos-v0.2.4/NOTICE.md)。 |
 | 图标与字体 | [上游美术说明](https://github.com/Predidit/Kazumi#美术资源)列明官方图标归 Yuquanaaa 所有，需单独获得授权。本项目使用自行设计的[分层图标](Kazumi/Kazumi.icon)及系统字体，不打包官方角色插画、图标或 Mi Sans 字体。 |
 | 演示及界面截图 | 《暮色湖畔》为本项目制作的静音演示片。播放截图使用《Big Buck Bunny》无声节选，© 2008 Blender Foundation，详见[素材归属和许可](THIRD_PARTY_LICENSES.md)。画面中出现的番剧海报、剧照、标志与条目资料等第三方内容，权利归各自权利人所有。 |

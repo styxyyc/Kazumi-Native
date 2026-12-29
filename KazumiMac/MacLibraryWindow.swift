@@ -171,7 +171,7 @@ struct MacLibraryWindow: View {
                 }
                 .font(.system(size: 13, weight: .medium)).buttonStyle(.plain)
                 .disabled(!workspace.canOpen)
-                .help("从直连备选或当前仓库选择要安装的规则")
+                .help("离线安装随附规则，或从当前仓库选择规则")
                 .accessibilityIdentifier("macBrowseRules")
                 if let session = workspace.player {
                     Button {

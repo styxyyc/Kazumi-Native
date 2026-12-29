@@ -21,7 +21,7 @@ struct RuleManager: View {
                     Label("逐条安装规则", systemImage: "checklist")
                 }.accessibilityIdentifier("macChooseRules")
             } footer: {
-                Text("一键安装只补齐当前仓库中的规则。逐条安装可从离线直连备选或当前仓库选择。新规则可用时会启用，已有规则和开关保持不变。")
+                Text("一键安装只补齐当前仓库中的规则。逐条安装时，可离线安装随附规则，也可从当前仓库选择。新规则可用时会启用，已有规则和开关保持不变。")
             }
             #endif
             Section {

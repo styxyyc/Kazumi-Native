@@ -10,7 +10,7 @@ struct MacRuleBrowser: View {
     var body: some View {
         VStack(spacing: 0) {
             Picker("规则来源", selection: $online) {
-                Text("直连备选").tag(false)
+                Text("随附规则").tag(false)
                 Text("当前仓库").tag(true)
             }
             .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 320)
@@ -43,7 +43,7 @@ private struct MacRulePickList: View {
         switch Self.loaded {
         case .failure:
             ContentUnavailableView(
-                "无法读取直连备选", systemImage: "exclamationmark.triangle",
+                "无法读取随附规则", systemImage: "exclamationmark.triangle",
                 description: Text("请切换至当前仓库，或重新安装完整应用。"))
         case .success(let picks):
             let remaining = picks.filter { item in !store.rules.contains { $0.id == item.id } }
@@ -64,15 +64,15 @@ private struct MacRulePickList: View {
                         if remaining.isEmpty {
                             Label("均已添加", systemImage: "checkmark.circle").foregroundStyle(.secondary)
                         } else {
-                            Button("安装全部备选（\(remaining.count)）") { install(remaining) }
+                            Button("安装全部随附规则（\(remaining.count)）") { install(remaining) }
                                 .buttonStyle(.bordered).disabled(locked)
                                 .accessibilityIdentifier("macInstallPicks")
                         }
                     }.padding(.vertical, 6)
                 } footer: {
                     VStack(alignment: .leading, spacing: 5) {
-                        Text("点右侧“安装”只添加这一条。安装无需联网，会启用新规则，保留已装规则和开关。")
-                        Text("检测遵循公开内容代理设置，向下列站点查询“\(MacRuleProbe.keyword)”和分集。结果仅代表当前网络，不验证视频能否播放。")
+                        Text("随附规则可离线安装。点“安装”只添加并启用这一条，已装规则及开关保持不变。")
+                        Text("检测沿用当前公开内容代理设置，仅在下列站点搜索“\(MacRuleProbe.keyword)”并查询分集，不测试播放。")
                         if app.network.route == .invalid {
                             Text("指定代理配置无效，请先检查网络设置。").foregroundStyle(.red)
                         }
@@ -83,7 +83,7 @@ private struct MacRulePickList: View {
                         }
                     }.font(.system(size: 12))
                 }
-                Section("随附的社区规则") {
+                Section("随附规则") {
                     ForEach(picks) { pick in
                         MacRulePickRow(
                             pick: pick, existing: store.rules.first { $0.id == pick.id },
