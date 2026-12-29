@@ -6,6 +6,12 @@
 
 正式发版先核对候选提交的主线三端结果。若托管机排队满 15 分钟仍未分配，按[同一提交的本机标准验收](CI.md#发版前最多排队-15-分钟)放行并记录未执行项。真实编译或测试失败须先修复。
 
+## 0.2.8 · 构建 12
+
+[Apple 统一发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.8) · [打包源码 c024c6044a5c](https://github.com/styxyyc/Kazumi-Native/tree/c024c6044a5cfd9f6091570d8fa4a8b161e163b7) · [附件校验清单](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.8/SHA256SUMS.txt)
+
+iPhone 和 iPad 共用未签名 IPA，Mac 使用临时签名的 DMG 或应用 ZIP。移动端横滑时上移可精细定位，外接键盘用 ⌘← 或 ⌘→ 按列表切集。Mac 滑块获得焦点时优先处理按键。
+
 ## 0.2.7 · 构建 11
 
 [Apple 统一发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.7) · [打包源码 9d8f537e0cd0](https://github.com/styxyyc/Kazumi-Native/tree/9d8f537e0cd0fce794fe8e808bf47864ebf9a612) · [附件校验清单](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.7/SHA256SUMS.txt)
