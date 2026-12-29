@@ -1,10 +1,10 @@
 # Kazumi for Mac 开发计划
 
-2026-12-27，接续 [0.1.0 交接](Archive/HANDOFF.md)。规划采用 Xcode 27.3 和 macOS SDK 27.3。采用 macOS 26.0 起的原生 SwiftUI 与 AppKit，直接使用系统玻璃材质和窗口控件。保留 KazumiCore 的 macOS 15 下限和 iOS/iPadOS 27 应用配置。
+2026-12-27，早期桌面规划。现行工程见[三端整合](AppleIntegration.md)。规划采用 Xcode 27.3 和 macOS SDK 27.3。采用 macOS 26.0 起的原生 SwiftUI 与 AppKit，直接使用系统玻璃材质和窗口控件。保留 KazumiCore 的 macOS 15 下限和 iOS/iPadOS 27 应用配置。
 
 ## 依据与设计
 
-- [路线图](Archive/PROJECT_ROADMAP.md)要求用户首次打开即可看片。首页同时保留本机入口和公开条目，断网、未登录、未装规则都能导入和播放。元数据、视频来源和观看记录分别保存。
+- 用户首次打开即可看片。首页同时保留本机入口和公开条目，断网、未登录、未装规则都能导入和播放。元数据、视频来源和观看记录分别保存。
 - [架构](../ARCHITECTURE.md)已有可在 Mac 编译的 Swift 包、按集编号、媒体库及规则解析。复用现有应用层导入事务、缓存、播放会话和服务，平台差异放在设备入口、系统桥接与视图。用户文件按现有约定复制入库，应用沙盒仅申请必要的网络和用户选择文件权限。两端本机资料隔离，备份格式沿用原有版本。
 - [设计规范](../DESIGN_SYSTEM.md)和上游 2.5.1 的 `pages/player/player_pointer_interaction.dart`、`player_item_panel.dart` 提示桌面需要鼠标、键盘和宽窗口布局。使用可折叠侧栏、工具栏、原生菜单、可调整窗口、独立设置窗口。播放时减少遮挡，常用操作可用键盘完成，编辑框和弹窗优先接收输入。
 

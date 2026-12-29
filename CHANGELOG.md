@@ -1,13 +1,16 @@
 # 开发变更
 
-## 开发中 · Apple 三端整合
+## 0.2.5 · 构建 9 · Apple 三端整合
+
+- 分开设置资料、封面与规则仓库的网络路径。默认规则索引在切网时可在原预算内重试。改进同集断流恢复，拖动到正在预取的 HLS 分片时复用传输。
+- 为符合条件的低清 SDR HLS 点播增加可选的 [Metal 画面增强](Documentation/SuperResolution.md)。
 
 - [本地 MKV](Documentation/Matroska.md) 导入前可核对需要跳过的副轨，添加 Opus、AC-3、E-AC-3 和硬件 AV1 的导入路径，补充 HEVC Main10 验证。
 - 外挂 [ASS / SSA](Documentation/Danmaku.md) 支持对齐、画面定位、双语字号与配色、描边、阴影和重叠避让。
 - 手机、平板和桌面应用共用一份 [KazumiCore](Core/Package.swift)。追番分页、断流恢复和进度保护有对应的[三端回归](TEST_REPORT.md#apple-工程整合验证)。
 - **新 Mac 包只支持 Apple 芯片（arm64），最低 macOS 26。** iPhone 和 iPad 仍需 iOS 或 iPadOS 27 及以上。此前发布的 0.2.4 保留原包和原标签。
 - 版本号和构建号改为统一配置，安装包、校验清单和源码使用相同提交。升级前请保留原始视频及媒体库备份，详见[历史版本、升级和回退](Documentation/Releases.md)。
-- 当前为开发演练，尚未发布。移动端需要重签，Mac 包使用临时签名且未经 Apple 公证。
+- 移动端需要重签，Mac 包使用临时签名且未经 Apple 公证。
 
 ## 0.2.4 · 提前准备备用源，卡顿后接着看
 

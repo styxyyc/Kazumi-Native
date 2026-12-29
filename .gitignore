@@ -66,3 +66,12 @@ Kazumi-Library*.json
 /Kazumi/Assets.xcassets/HomeIcons/**/*.png
 /Kazumi/HomeIcons.xcassets/**/*.png
 /Documentation/Screenshots/*.png
+
+# 本机交接与发行临时文件
+/HANDOFF.md
+/Documentation/Archive/HANDOFF.md
+/Documentation/Archive/PROGRESS.md
+/Documentation/Archive/TASKS.md
+*.xcresult.zip
+*.orig
+*.rej

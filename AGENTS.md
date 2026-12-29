@@ -2,10 +2,10 @@
 
 ## 接手顺序
 
-1. 读[交接](Documentation/Archive/HANDOFF.md)、[路线](Documentation/Archive/PROJECT_ROADMAP.md)和[待办](Documentation/Archive/TASKS.md)，再看[已知问题](KNOWN_ISSUES.md)、[最新验证](TEST_REPORT.md)及工作树变更。用户可见文案默认使用简体中文。
+1. 先读[开发入口](DEVELOPMENT.md)、[已知问题](KNOWN_ISSUES.md)、[验证记录](TEST_REPORT.md)和当前工作树变更。用户可见文案默认使用简体中文。
 2. 本工程支持 iOS / iPadOS 27+ 和搭载 Apple 芯片（arm64）的 macOS 26+ 设备。优先验证 iPhone 17 Pro Max 与 iPad Air 11 英寸 (M4)，常规字号。桌面专属窗口在 [KazumiMac](KazumiMac)。两个应用共用一份核心，参见[合并记录](Documentation/AppleIntegration.md)。
-3. [早期开发规范](Documentation/Archive/Kazumi%20ios端开发规范.md)和[早期提示词](Documentation/Archive/Kazumi%20ios端开发提示词.md)是脱敏历史需求。文中的角色说明、签名、平台、发布和授权设想仅作为背景。按本次用户要求和当前代码执行。
-4. 每个小阶段结束及提交前，如本地存在 `.local/review_feedback.md`，读取新增评审建议，按代码、实测和产品目标判断取舍。保留作者原文，不把意见箱纳入 Git。可在[进度](Documentation/Archive/PROGRESS.md)或[测试记录](TEST_REPORT.md)中简记结论。
+3. 功能范围见[功能对照](FEATURE_PARITY.md)和[变更记录](CHANGELOG.md)。用户可见改动同步更新 README 与使用说明。下载区由[发布流程](Documentation/Releases.md)维护。
+4. 每个小阶段结束及提交前，如本地存在 `.local/review_feedback.md`，读取新增评审建议，按代码、实测和产品目标判断取舍。保留作者原文，不把意见箱纳入 Git。可在[测试记录](TEST_REPORT.md)中简记结论。
 
 ## 合入与发布
 

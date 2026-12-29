@@ -2,6 +2,14 @@
 
 欢迎从一个可以复现的问题开始。运行应用、提供复现步骤或补充测试都能帮助维护者定位问题。
 
+## 维护与贡献
+
+本项目由个人利用业余时间维护，回复和更新没有固定周期。欢迎提交可复现的问题、真机测试结果、单元测试、文档修正和范围明确的小型 PR。首次贡献可以从 [good first issue](https://github.com/styxyyc/Kazumi-Native/labels/good%20first%20issue) 选题，在任务下留言说明计划，减少重复工作。
+
+项目优先使用 Apple 原生框架。新增第三方依赖或调整架构前，请先开 Issue 说明用途、替代方案和维护成本。项目不提供第三方片源、账号共享或第三方服务支持。
+
+[新建反馈](https://github.com/styxyyc/Kazumi-Native/issues/new/choose)时，遇到故障选「问题报告」，完成一轮设备验证选「真机实测」，希望改善某个操作选「功能建议」。
+
 ## 选择开发入口
 
 iPhone、iPad 和 Mac 在同一个 [Xcode 工程](Kazumi.xcodeproj)中开发，共用 [Core](Core/Package.swift)。日常从最新的 `main` 检出。旧 macos 分支和平台标签用于复现历史版本。

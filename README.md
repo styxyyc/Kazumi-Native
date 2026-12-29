@@ -16,12 +16,15 @@
   <a href="Documentation/Brand/AppleDevices.svg"><img src="Documentation/Brand/AppleDevices.svg" width="100%" alt="Kazumi Native 在 iPhone、iPad 和 Mac 上的界面"></a>
 </p>
 
-<p align="center">
-  <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.4/Kazumi-0.2.4-build8-Unsigned.ipa"><img src="Documentation/Brand/DownloadMobile.svg" width="210" alt="下载 iOS / iPadOS 0.2.4 未签名 IPA"></a>
-  <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.3/Kazumi-macOS-0.2.4.dmg"><img src="Documentation/Brand/DownloadMac.svg" width="210" alt="下载 macOS 0.2.4 DMG"></a>
-</p>
+<!-- release ios button 0.2.4.8 -->
+<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.4"><img src="Documentation/Brand/DownloadMobile.svg" width="210" alt="iPhone / iPad 0.2.4 · 构建 8 · IPA 发布页"></a>
+<!-- /release -->
+<!-- release macos button 0.2.4.0 -->
+<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.3"><img src="Documentation/Brand/DownloadMac.svg" width="210" alt="Mac 0.2.4 · DMG 发布页"></a>
+<!-- /release -->
 
 <p align="center">
+  按钮打开对应平台发布页，在 Assets 选择附件。<br>
   <a href="#安装到设备">安装与校验</a> · <a href="使用说明.md">使用说明</a> · <a href="KNOWN_ISSUES.md">已知问题</a> · <a href="CONTRIBUTING.md">参与开发</a>
 </p>
 
@@ -33,31 +36,41 @@
 - **[iPad](Documentation/Screenshots/Pad-Detail.jpg)**　横屏收起侧栏，两列并排选集。从[顶部导航](Documentation/Screenshots/Pad-HomeLandscape.jpg)打开时间表。
 - **[Mac](Documentation/Screenshots/Mac-Library.jpg)**　按观看状态筛选媒体库。按 ⌘O 打开单个视频，按 ⇧⌘O 导入整季，在独立窗口播放。
 
+**当前源码的播放功能**　导入 MKV 前可检查不兼容的副轨。外挂 ASS / SSA 支持双语字号和定位。符合条件的低清 SDR HLS 点播可选用 [Metal 增强](Documentation/SuperResolution.md)。在设置中分别选择资料、图片与规则仓库的访问方式，遇到断流可查看[分阶段诊断](Documentation/NetworkAcceptance.md)。规则安装成功不保证每集都能播放。
+
 [![Mac 上的葬送的芙莉莲，播放、追番和双列分集](Documentation/Screenshots/Mac-Detail.jpg)](Documentation/Screenshots/Mac-Detail.jpg)
 
 [播放手势与键盘](使用说明.md#播放操作) · [跳过片头片尾](使用说明.md#续播和片头片尾) · [离线观看](使用说明.md#离线观看) · [清理缓存](使用说明.md#清理海报和缩略图)
 
 ## 安装到设备
 
-### iPhone 与 iPad · iOS / iPadOS 27+
+<!-- release ios links 0.2.4.8 -->
+[iPhone / iPad 0.2.4 · 构建 8](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.4) · [IPA](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.4/Kazumi-0.2.4-build8-Unsigned.ipa) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.4/Kazumi-0.2.4-build8-Unsigned.ipa.sha256)
+<!-- /release -->
 
-1. [下载未签名 IPA](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.4/Kazumi-0.2.4-build8-Unsigned.ipa)。iPhone 和 iPad 共用一个文件，图标已经包含在内。
-2. 将 IPA 导入你信任的侧载工具，用自己的有效签名重签并安装。详细步骤见[安装说明](使用说明.md#安装到设备)。
-3. 打开 Kazumi，点 **＋ → 从“文件”选取** 播放自己的视频。手边没有视频时，选 **播放测试片** 即可试播。
+<!-- release macos links 0.2.4.0 -->
+[Mac 0.2.4](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.3) · [DMG](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.3/Kazumi-macOS-0.2.4.dmg) · [ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.3/Kazumi-macOS-0.2.4.zip) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.3/Kazumi-macOS-0.2.4-SHA256SUMS.txt)
+<!-- /release -->
 
-若直链打不开，到 [移动版发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.4)，展开 **Assets**，选 `Kazumi-0.2.4-build8-Unsigned.ipa`。本版已通过模拟器回归，真机重签安装仍待验证。
+[其他平台与预览版](Documentation/OtherPlatforms.md) · [全部发布](https://github.com/styxyyc/Kazumi-Native/releases)
 
-[iPhone 与 iPad 版 0.2.4 · 构建 8](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.4) · 29.50 MiB · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.4/Kazumi-0.2.4-build8-Unsigned.ipa.sha256)
+安装前核对同一发布页的 SHA-256。
 
-### Mac · macOS 26+
+| 设备 | 当前源码最低要求 | 选择附件 | 安装方式 |
+| --- | --- | --- | --- |
+| iPhone | iOS 27 · arm64 | `Unsigned.ipa` | 自行重签后侧载 |
+| iPad | iPadOS 27 · arm64 | 与 iPhone 共用 IPA | 自行重签后侧载 |
+| Mac | macOS 26 · Apple 芯片 | `.dmg` 或应用 `.zip` | 退出旧版，将应用拖入「应用程序」 |
 
-**整合版仅支持 Apple 芯片（arm64）。** 下方下载链接仍指向历史版本 0.2.4。
+Mac 整合版使用临时签名，未经 Apple 公证，系统可能阻止启动。[历史 Mac 0.2.4 发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.3)中的安装包另含未经实机验证的 Intel 架构。移动版 0.2.4 构建 8 已通过模拟器回归，真机重签待验证。其他版本请查阅对应发布说明与[测试记录](TEST_REPORT.md)。
 
-**macOS 0.2.4 · 构建 7**　[下载 DMG](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.3/Kazumi-macOS-0.2.4.dmg) · [应用 ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.3/Kazumi-macOS-0.2.4.zip) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.3/Kazumi-macOS-0.2.4-SHA256SUMS.txt) · [使用说明](https://github.com/styxyyc/Kazumi-Native/blob/macos-v0.2.4/使用说明.md)
+[安装步骤](使用说明.md#安装到设备) · [安装与升级自查](使用说明.md#安装与升级自查) · [历史安装包与校验值](Documentation/Releases.md)
 
-打开 DMG，将 Kazumi 拖入「应用程序」。升级时请先退出旧版。历史 0.2.4 包含 Apple 芯片和 Intel 两种架构，Intel 未经实机验证。该版使用 ad hoc 临时签名，未经 Apple 公证，系统可能阻止启动。
+## 技术架构
 
-Mac 0.2.4 的安装包保留在 [v0.2.3 发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.3)。页尾自动生成的 Source code 对应移动版。如需复现该版，请使用 [Mac 源码与文档 ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.3/Kazumi-macOS-0.2.4-Source.zip) 或 [macos-v0.2.4 标签](https://github.com/styxyyc/Kazumi-Native/tree/macos-v0.2.4)。[当前三端工程](DEVELOPMENT.md)
+- **界面与共享逻辑**　从[工程架构](ARCHITECTURE.md)了解 SwiftUI 界面与 Mac 窗口分工，再看[两个应用如何共用 KazumiCore](Documentation/AppleIntegration.md)。
+- **媒体播放**　查看 [AVFoundation 在线播放流程](Documentation/RemotePlayback.md)和 [Matroska 解析与换封装限制](Documentation/Matroska.md)。
+- **验证与发布**　按[播放检查清单](Documentation/PlaybackChecks.md)复现问题，提交前核对 [CI 检查](Documentation/CI.md)。
 
 ## 参与维护
 

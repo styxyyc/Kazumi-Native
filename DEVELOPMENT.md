@@ -102,7 +102,7 @@ python3 Scripts/CheckDocumentation.py
 
 | 任务 | 从这里开始 |
 | --- | --- |
-| 了解项目和下一步 | [AGENTS.md](AGENTS.md) · [交接记录](Documentation/Archive/HANDOFF.md) · [开发路线](Documentation/Archive/PROJECT_ROADMAP.md) · [待办](Documentation/Archive/TASKS.md) |
+| 了解项目和下一步 | [AGENTS.md](AGENTS.md) · [架构](ARCHITECTURE.md) · [已知问题](KNOWN_ISSUES.md) |
 | 修改播放器或规则 | [架构](ARCHITECTURE.md) · [规则引擎](RULE_ENGINE.md) · [MKV](Documentation/Matroska.md) · [播放复测](Documentation/PlaybackChecks.md) |
 | 调整界面 | [设计规范](DESIGN_SYSTEM.md) · [图标源文件与界面对照](Documentation/Review.md#主屏图标) |
-| 追查已知问题 | [功能对照](FEATURE_PARITY.md) · [决策](DECISIONS.md) · [进度](Documentation/Archive/PROGRESS.md) · [变更](CHANGELOG.md) |
+| 追查已知问题 | [功能对照](FEATURE_PARITY.md) · [决策](DECISIONS.md) · [验收](TEST_REPORT.md) · [变更](CHANGELOG.md) |
