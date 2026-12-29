@@ -5,6 +5,7 @@ import SwiftUI
 struct PlaybackRecovery: View {
     let session: PlaybackSession
     let chooseSource: () -> Void
+    @Environment(AppModel.self) private var app
 
     private var message: String {
         if session.recoveringSource { return "正在当前进度试播备用源，原视频恢复后会停止切换。" }
@@ -79,6 +80,11 @@ struct PlaybackRecovery: View {
             .tint(.white).foregroundStyle(.black).buttonStyle(.glassProminent)
             .accessibilityIdentifier("retryPlayback")
         if !session.queue.isTest {
+            if !app.discovery.offline, session.recoveryRoad != nil {
+                let token = session.playbackToken
+                Button("换线路") { session.changeRecoveryRoad(for: token) }
+                    .accessibilityIdentifier("changeFailedRoad")
+            }
             Button("换源", action: chooseSource).accessibilityIdentifier("changeFailedSource")
         }
         if session.allowsExport, session.issue != nil, let url = session.resolvedURL, WebAddress.allowed(url),
@@ -87,5 +93,35 @@ struct PlaybackRecovery: View {
             Button("用 Infuse 打开") { Task { await session.external() } }
                 .accessibilityIdentifier("externalRecovery")
         }
+    }
+}
+
+extension PlaybackSession {
+    var recoveryRoad: Playlist? {
+        guard let failure, !failure.blocksAutomaticRetry, !failure.reason.proxy,
+            failure.stage != .matching, !recoveringSource, !resolving, !queue.isTest,
+            queue.roads.count > 1, let rule = track.rule, permitsRule(rule)
+        else { return nil }
+        let network = CatalogRouting.shared.snapshot
+        guard network.route != .invalid, network.path?.status != .unsatisfied else { return nil }
+
+        // A different episode can be playing while queue.initial still points at the first one.
+        let seed = Playlist(
+            request: request, tracks: queue.tracks, initial: index, binding: queue.binding, roads: queue.roads)
+        return SourceSelection.alternatives(seed).first { other in
+            let next = other.tracks[other.initial]
+            guard next.number == track.number, next.url != resolvedURL, WebAddress.allowed(next.url) else {
+                return false
+            }
+            if case .proxy = network.route, !rule.useWebView || PageResolver.direct(next.url) {
+                return HLSGrant.hasPlaylistExtension(next.url)
+            }
+            return true
+        }
+    }
+
+    func changeRecoveryRoad(for token: PlaybackToken) {
+        guard accepts(token), let next = recoveryRoad else { return }
+        replace(next)
     }
 }

@@ -242,12 +242,14 @@ extension PlaybackLab {
         try Self.check(
             rows.contains { $0.step == .playback(.audio) && $0.result == .notObserved },
             "静音样片不能确认声音")
+        let connection = CatalogRouting(.proxy(proxy))
+        session.play(false)
         session.scrubbing(true)
         let confirmed = engine.position
         let length = engine.duration
         session.seeking = 4
-        session.networkChanged(configurationChanged: false)
-        session.play(false)
+        connection.observe(.init(status: .unsatisfied, interfaces: []))
+        session.networkChanged(configurationChanged: false, snapshot: connection.snapshot)
         session.cancelScrubbing()
         try Self.check(
             fixture.closed.withLock { $0 } && !engine.ready && engine.player.currentItem == nil
@@ -258,10 +260,18 @@ extension PlaybackLab {
         session.seeking = 4
         session.scrubbing(false)
         try Self.check(
-            session.recoveryPosition == 4 && app.library.entries[show.id]?.progress[1]?.elapsed == 4
+            session.failure?.reason.kind == .offline && session.recoveryPosition == 4
+                && app.library.entries[show.id]?.progress[1]?.elapsed == 4
                 && !engine.isSeeking && !engine.intendsPlayback && engine.player.currentItem == nil,
-            "暂停期间的定位未保存或触发了播放")
-        session.play(true)
+            "离线拖动丢失了离线提示、定位或暂停状态")
+        connection.observe(.init(status: .satisfied, interfaces: [.wifi]))
+        session.networkChanged(configurationChanged: false, snapshot: connection.snapshot)
+        try Self.check(
+            session.issue == nil && engine.waitingForConnection && !session.resolving
+                && !engine.intendsPlayback && engine.player.currentItem == nil
+                && session.track.number == number && session.recoveryPosition == 4,
+            "重连后仍提示离线，或未保持原集、定位和暂停状态")
+        session.toggle()
         try Self.check(session.recoveryPosition == 4, "打开新回环时丢失了定位")
         var firstReady: Double?
         var firstSettled: Double?
@@ -274,7 +284,7 @@ extension PlaybackLab {
                 if firstSettled == nil { firstSettled = engine.position }
                 guard engine.playing else { return false }
                 if firstPlaying == nil { firstPlaying = engine.position }
-                return abs(engine.position - 4) < 1.5
+                return session.track.number == number && abs(engine.position - 4) < 1.5
             }
         } catch {
             print(
@@ -284,6 +294,7 @@ extension PlaybackLab {
                     + " failure=\(session.failure?.reason.kind.rawValue ?? "-")")
             throw error
         }
+        let resumedFrame = try await Self.decodedTime(engine, after: 4)
         let old = session.playbackToken
         session.select(1, fromBeginning: true)
         try await Self.wait("切集后本地文件未播放") { session.engine.playing && session.track.number == 2 }
@@ -294,7 +305,9 @@ extension PlaybackLab {
             app.network.playback !== diagnostics
                 && app.network.playback?.summary.allSatisfy { $0.target == .local && !$0.proxyObserved } == true,
             "上一集的诊断记录污染本地播放")
-        print("KAZUMI_RELAY decoded=\(frame) audio=2 text=2 scoped=1 cdn=1 simulated_proxy=1 retired=1")
+        print(
+            "KAZUMI_RELAY decoded=\(frame) audio=2 text=2 scoped=1 cdn=1 simulated_proxy=1 retired=1"
+                + " resumed=\(firstPlaying ?? -1) resumed_frame=\(resumedFrame)")
     }
 }
 #endif

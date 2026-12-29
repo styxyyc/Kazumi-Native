@@ -30,6 +30,10 @@ extension PlaybackLab {
     func testDragEpisodeSheetAndGraceRaces() async throws {
         try await PlaybackLab.withSample { try await $0.exerciseRaces() }
     }
+
+    func testManualRoadRecoveryUsesCurrentEpisode() async throws {
+        try await PlaybackLab.withSample { try await $0.manualRoadAfterEpisodeChange() }
+    }
 }
 
 @MainActor final class PlaybackLoopbackTests: XCTestCase {

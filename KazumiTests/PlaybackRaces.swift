@@ -80,6 +80,55 @@ extension PlaybackLab {
         #endif
     }
 
+    func manualRoadAfterEpisodeChange() async throws {
+        let lookup = PlaybackLookup(
+            request: PlayRequest(show), binding: nil, store: app.ruleStore,
+            transport: PlaybackFixture(), lastSuccessful: nil)
+        guard var seed = try await lookup.next(), seed.roads.count == 2 else {
+            throw PlaybackProbeFailure("未取得同集线路")
+        }
+        seed.lookup = nil
+        let sample = sample
+        app.resolveTrack = { _ in sample }
+        let session = start(seed)
+        defer { session.stop() }
+        try await Self.wait("第一集未就绪") { session.engine.ready }
+        let first = session.playbackToken
+        session.select(1, fromBeginning: true)
+        try await Self.wait("第二集未就绪") { session.engine.ready }
+        session.play(false)
+        session.seek(to: 12)
+        try await Self.wait("暂停定位未完成") { !session.engine.isSeeking }
+        try Self.check(session.track.url.path == "/a/2.mp4" && session.recoveryRoad == nil, "正常播放时出现换线")
+        NotificationCenter.default.post(
+            name: AVPlayerItem.failedToPlayToEndTimeNotification, object: session.engine.player.currentItem)
+        try await Self.wait("第二集未收到断流事件") { session.failure != nil }
+        let failed = session.playbackToken
+        session.changeRecoveryRoad(for: first)
+        try Self.check(session.accepts(failed) && session.recoveryRoad != nil, "旧集操作生效或未提供换线")
+        session.changeRecoveryRoad(for: failed)
+        try await Self.wait("同集换线未就绪") { session.engine.ready && !session.engine.isSeeking }
+        try Self.check(
+            session.queue.request.number == 2 && session.track.url.path == "/b/2.m3u8"
+                && session.issue == nil && abs(session.engine.position - 12) < 0.3
+                && !session.engine.intendsPlayback && session.engine.player.rate == 0,
+            "换线未保留第二集、暂停和续播位置")
+
+        for reason in [NetworkFailure(.offline), .http(403), .http(407)] {
+            session.failOpening(.init(.segment, reason))
+            try Self.check(session.recoveryRoad == nil, "离线或无访问权限时仍提示换线")
+        }
+        // The only different URL belongs to episode one.
+        var duplicate = session.queue
+        duplicate.roads[0] = SourceRoad(name: "重复线路", episodes: [
+            SourceEpisode(name: "EP01", url: seed.tracks[0].url),
+            SourceEpisode(name: "EP02", url: session.track.url),
+        ])
+        session.replace(duplicate)
+        session.failOpening(.init(.segment, .init(.segment)))
+        try Self.check(session.recoveryRoad == nil, "把当前地址或其他集当成备用线路")
+    }
+
     private func interruptedDrag() async throws {
         let sample = sample
         app.resolveTrack = { track in

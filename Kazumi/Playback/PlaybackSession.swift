@@ -828,10 +828,11 @@ final class PlaybackSession {
 extension PlaybackSession {
     typealias SelectionPlan = PlaybackRecoveryCoordinator.Plan
 
-    func networkChanged(configurationChanged: Bool) {
+    private static let offlineHint = PlaybackFailure(.segment, .init(.offline))
+
+    func networkChanged(configurationChanged: Bool, snapshot: NetworkSnapshot = CatalogRouting.shared.snapshot) {
         guard !closed, !track.url.isFileURL else { return }
         queue.lookup?.cancelPending()
-        let snapshot = CatalogRouting.shared.snapshot
         let requiresNewAsset =
             engine.usesRelay || (configurationChanged && snapshot.route != .system && resolvedURL != nil)
         guard requiresNewAsset || engine.waitingForConnection || (resolving && !engine.ready) else { return }
@@ -846,10 +847,16 @@ extension PlaybackSession {
             resolvedURL = nil
             resolving = false
             comparingSources = false
-            if snapshot.path?.status == .unsatisfied { openingFailure = .init(.segment, .init(.offline)) }
-            return
         }
         if engine.waitingForConnection {
+            if snapshot.path?.status == .unsatisfied {
+                if openingFailure == nil { openingFailure = Self.offlineHint }
+                return
+            }
+            // A paused session won't reopen until Play, but its offline hint expires now.
+            if snapshot.path?.status == .satisfied, openingFailure == Self.offlineHint {
+                openingFailure = nil
+            }
             guard !finished else { return }
             _ = resumeConnection()
             return
@@ -862,7 +869,7 @@ extension PlaybackSession {
     private func resumeConnection() -> Bool {
         guard engine.waitingForConnection, intent.shouldPlay, !closed, !renderer.active else { return false }
         guard CatalogRouting.shared.snapshot.path?.status != .unsatisfied else {
-            openingFailure = .init(.segment, .init(.offline))
+            if openingFailure == nil { openingFailure = Self.offlineHint }
             return true
         }
         open(index, resume: finished ? 0 : recoveryPosition, keepChoice: true)

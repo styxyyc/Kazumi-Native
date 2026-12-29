@@ -36,11 +36,13 @@
 - **[iPad](Documentation/Screenshots/Pad-Detail.jpg)**　横屏收起侧栏，两列并排选集。从[顶部导航](Documentation/Screenshots/Pad-HomeLandscape.jpg)打开时间表。
 - **[Mac](Documentation/Screenshots/Mac-Library.jpg)**　按观看状态筛选媒体库。按 ⌘O 打开单个视频，按 ⇧⌘O 导入整季，在独立窗口播放。可在「逐条安装规则」中[离线安装随附规则](使用说明.md#获取视频源规则)。
 
-**当前源码的播放功能**　导入 MKV 前可检查不兼容的副轨。外挂 ASS / SSA 支持双语字号和定位。符合条件的低清 SDR HLS 点播可选用 [Metal 增强](Documentation/SuperResolution.md)。在设置中分别选择资料、图片与规则仓库的访问方式，遇到断流可查看[分阶段诊断](Documentation/NetworkAcceptance.md)。规则安装成功不保证每集都能播放。
+**当前源码的播放功能**　导入 MKV 前可检查不兼容的副轨。外挂 ASS / SSA 支持双语字号和定位。符合条件的低清 SDR HLS 点播可选用 [Metal 增强](Documentation/SuperResolution.md)。在设置中分别选择资料、图片与规则仓库的访问方式，遇到断流可查看[分阶段诊断](Documentation/NetworkAcceptance.md)。失败面板出现「换线路」时，可从当前进度尝试同集的另一条线路。规则安装成功不保证每集都能播放。
 
 使用[指定代理](Documentation/PlaybackNetwork.md#指定代理下的能力)时，首次自动匹配遇到已核准来源的普通 MP4 时，会跳过该文件并继续查找同一集的 HLS 点播。此模式不支持直接播放远程 MP4。手动选择的来源保持不变。无法确认代理出口时停止播放。
 
 [![Mac 上的葬送的芙莉莲，播放、追番和双列分集](Documentation/Screenshots/Mac-Detail.jpg)](Documentation/Screenshots/Mac-Detail.jpg)
+
+**暂停后重连（0.2.7 开发中）**　使用回环播放时，暂停期间断网再恢复，过期的离线提示会消失。点播放后才会尝试续播。
 
 **首次在线播放（0.2.6）**　选集时若没有可用规则，请先[安装并启用可信规则](使用说明.md#获取视频源规则)。开启自动匹配并保留原片名时，核对集号后点「自动匹配并播放第 … 集」，才会向参与匹配的站点发送片名。也可以点「返回选源」手动选择。
 
