@@ -16,6 +16,10 @@ private final class CapturedText: NSObject, @preconcurrency AVPlayerItemLegibleO
 @MainActor
 final class HLSSelectionTests: XCTestCase {
     #if DEBUG && (targetEnvironment(simulator) || os(macOS))
+    func testProxySkipsOnlyAutomaticMP4ForTheSameEpisode() async throws {
+        try await PlaybackLab.withSample { try await $0.proxyMP4Selection() }
+    }
+
     func testRelayDecodesTracksSeeksAndRetires() async throws {
         try await checkRelay(expiring: false)
     }

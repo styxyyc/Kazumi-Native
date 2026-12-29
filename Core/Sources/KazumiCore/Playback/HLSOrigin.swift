@@ -10,6 +10,21 @@ public struct HLSGrant: Sendable {
     let token: PlaybackToken
     let resumeAt: Double?
 
+    public static func hasPlaylistExtension(_ media: URL) -> Bool {
+        ["m3u8", "m3u"].contains(media.pathExtension.lowercased())
+    }
+
+    /// A format mismatch can be skipped only after the same origin and header
+    /// checks as an HLS grant. A denied request must still stop selection.
+    public static func canSkipProxyMP4(
+        page: URL, media: URL, rule: SourceRule, snapshot: NetworkSnapshot
+    ) throws -> Bool {
+        guard case .proxy = snapshot.route, !media.isFileURL, media.pathExtension.lowercased() == "mp4"
+        else { return false }
+        _ = try validateOriginAndReferer(page: page, media: media, rule: rule, proxy: true)
+        return true
+    }
+
     public static func selected(
         page: URL, media: URL, rule: SourceRule?, snapshot: NetworkSnapshot, token: PlaybackToken,
         resumeAt: Double? = nil
@@ -17,10 +32,19 @@ public struct HLSGrant: Sendable {
         let denied = PlaybackFailure(.preparing, .init(.policy, proxy: snapshot.route != .system))
         if media.isFileURL { return nil }
         guard snapshot.route != .invalid else { throw denied }
-        let playlist = ["m3u8", "m3u"].contains(media.pathExtension.lowercased())
+        let playlist = hasPlaylistExtension(media)
         if snapshot.route == .system && (!playlist || rule?.referrer == nil) { return nil }
 
         guard playlist || (rule?.useWebView == true && media.pathExtension.isEmpty) else { throw denied }
+        let referer = try validateOriginAndReferer(
+            page: page, media: media, rule: rule, proxy: snapshot.route != .system)
+        return Self(root: media, rule: rule, referer: referer, snapshot: snapshot, token: token, resumeAt: resumeAt)
+    }
+
+    private static func validateOriginAndReferer(
+        page: URL, media: URL, rule: SourceRule?, proxy: Bool
+    ) throws -> URL? {
+        let denied = PlaybackFailure(.preparing, .init(.policy, proxy: proxy))
         if let rule {
             guard rule.canExecute, WebAddress.sameOrigin(rule.base, page),
                 WebAddress.sameOrigin(page, media) || (rule.useWebView && Self.publicCDN(media))
@@ -29,14 +53,13 @@ public struct HLSGrant: Sendable {
             guard page == media, WebAddress.allowed(media) else { throw denied }
         }
         guard media.fragment == nil, media.absoluteString.utf8.count <= 16384 else { throw denied }
-        var referer: URL?
         if let raw = rule?.referrer {
             guard let value = URL(string: raw), WebAddress.sameOrigin(value, page),
                 value.fragment == nil
             else { throw denied }
-            referer = value
+            return value
         }
-        return Self(root: media, rule: rule, referer: referer, snapshot: snapshot, token: token, resumeAt: resumeAt)
+        return nil
     }
 
     // Cross-origin access is scoped to HTTPS media references. It never

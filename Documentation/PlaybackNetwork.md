@@ -16,6 +16,8 @@
 
 ## 指定代理下的能力
 
+首次自动选源时，若解析结果明确为远程 `.mp4`，先核对规则、页面、媒体地址和 Referer。核对通过后跳过该文件，不请求 MP4。优先从已取得的线路中按明确集号选择同集 HLS，再按需沿用本次查找剩余的来源，原 25 秒总时限不变。HLS 仍须通过回环授权及逐请求代理检查。手动选择和刷新失效地址不走这条路径。代理或权限校验失败时停止。
+
 | 环节 | 处理 | 仍待验证 |
 | --- | --- | --- |
 | 公开 HTTP 请求与站点网页 | 使用 [URLSession 代理配置](https://developer.apple.com/documentation/foundation/urlsessionconfiguration/proxyconfigurations) 与 [WebKit 代理配置](https://developer.apple.com/documentation/webkit/wkwebsitedatastore/proxyconfigurations-cdc1)，关闭 [allowFailover](https://developer.apple.com/documentation/network/proxyconfiguration/allowfailover)。每站临时隔离。网页主文档失败单独处理，第三方子帧不能把 Cookie 带回规则。 | 真机用自有代理核对成功和拒绝，另查跨站重定向、证书错误和断线。 |

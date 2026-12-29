@@ -67,6 +67,45 @@ private final class OwnedHLS: HLSFetching {
 }
 
 extension PlaybackLab {
+    func proxyMP4Selection() async throws {
+        let previous = CatalogRouting.shared.route
+        let proxy = try CatalogProxy(kind: .http, host: "127.0.0.1", port: 18374)
+        CatalogRouting.shared.select(.proxy(proxy))
+        defer { CatalogRouting.shared.select(previous) }
+
+        // Road A starts with a trailer. Road B lists the episodes backwards.
+        let seed = try await automaticQueue()
+        let attempts = Mutex<[PlaybackToken]>([])
+        let denied = PlaybackFailure(.manifest, .init(.policy, proxy: true))
+        let open: PlaybackStartupCoordinator.OpenRelay = { grant in
+            guard grant.snapshot.route == .proxy(proxy), grant.root.path == "/b/2.m3u8" else {
+                throw PlaybackProbeFailure("回环收到了错误的剧集或代理配置")
+            }
+            attempts.withLock { $0.append(grant.token) }
+            // A real policy denial after selection must still stop immediately.
+            throw denied
+        }
+        let session = PlaybackSession(queue: seed, openRelay: open)
+        defer { session.stop() }
+        session.start(app)
+        try await Self.wait("未处理首条 MP4") { session.failure != nil }
+        try Self.check(
+            session.currentRoad == 1 && session.track.number == 2 && session.failure == denied
+                && attempts.withLock({ $0 }) == [session.playbackToken] && session.engine.player.currentItem == nil,
+            "未按集号选中 HLS，或代理拒绝后仍在播放")
+
+        var manual = seed
+        manual.lookup = nil
+        let selected = PlaybackSession(queue: manual, openRelay: open)
+        defer { selected.stop() }
+        selected.start(app)
+        try await Self.wait("手选 MP4 未提示代理限制") { selected.failure != nil }
+        try Self.check(
+            selected.currentRoad == 0 && selected.failure == PlaybackFailure(.preparing, .init(.policy, proxy: true))
+                && attempts.withLock({ $0.count }) == 1 && selected.engine.player.currentItem == nil,
+            "手选来源被替换或绕过了指定代理")
+    }
+
     func relayPlayback(expiring: Bool = false, read: @escaping @Sendable (String) async throws -> Data) async throws
     {
         var fields = try PlaybackFixture.makeRule("本机分轨").raw.object

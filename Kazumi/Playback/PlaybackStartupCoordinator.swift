@@ -133,6 +133,13 @@ import KazumiCore
                         throw NetworkFailure(.policy)
                     }
                 }
+                if automatic, !renewingRelay, let rule = track.rule,
+                    try HLSGrant.canSkipProxyMP4(page: track.url, media: url, rule: rule, snapshot: snapshot)
+                {
+                    guard let self, let session, self.valid(session, token, epoch: epoch) else { return }
+                    self.skipProgressiveMP4(in: session, rule: rule)
+                    return
+                }
                 var relay: PlaybackRelay?
                 if let grant = try HLSGrant.selected(
                     page: track.url, media: url, rule: track.rule,
@@ -159,6 +166,28 @@ import KazumiCore
                 let failure = PlaybackFailure(self.stage, error: error)
                 if !session.tryNextSource(after: failure) { session.failOpening(failure) }
             }
+        }
+    }
+
+    /// Nothing was sent for this media URL. Prefer an already listed HLS road
+    /// for the exact episode, without previewing it or resolving extra pages.
+    private func skipProgressiveMP4(in session: PlaybackSession, rule: SourceRule) {
+        let unavailable = PlaybackFailure(.preparing, .init(.policy, proxy: true))
+        let seed = session.queue
+        guard !session.showingSheet, !session.engine.ready, !seed.isTest, !seed.request.download,
+            seed.show.id > 0, seed.request.number == session.track.number,
+            let lookup = seed.lookup, lookup.permits(rule), let budget
+        else { session.failOpening(unavailable); return }
+        if var other = SourceSelection.alternatives(seed).first(where: {
+            HLSGrant.hasPlaylistExtension($0.tracks[$0.initial].url)
+        }) {
+            other.lookup = lookup
+            session.replace(other, continuing: budget)
+        } else if lookup.hasNext {
+            // Only the existing lookup may advance. This message is for exhaustion.
+            next(lookup, in: session, after: unavailable)
+        } else {
+            session.failOpening(unavailable)
         }
     }
 

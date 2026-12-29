@@ -98,7 +98,7 @@ final class SourceSelection {
 
     /// Use exactly the same numbering checks for alternate roads as for a
     /// first match. Never infer an episode by its position in another list.
-    private func alternatives(_ seed: Playlist) -> [Playlist] {
+    static func alternatives(_ seed: Playlist, blocked: Set<Route> = []) -> [Playlist] {
         guard let binding = seed.binding, binding.requiresExplicitNumbers == true,
             let rule = seed.tracks[seed.initial].rule
         else { return [] }
@@ -148,7 +148,7 @@ final class SourceSelection {
         else { return nil }
         // A relay may only be opened for the selected item. Do not send a
         // speculative direct request when the site requires scoped headers.
-        if rule.referrer != nil && ["m3u8", "m3u"].contains(url.pathExtension.lowercased()) {
+        if rule.referrer != nil && HLSGrant.hasPlaylistExtension(url) {
             if queue.id == seed && !target.recovering {
                 relaySeedURL = url
                 resolvedSeed = true
@@ -300,7 +300,7 @@ final class SourceSelection {
         var primary = target.recovering ? [proven].compactMap { $0 } : [seed]
         var rules = available.prefix(capacity - primary.count)
         var reserve = available.dropFirst(rules.count)
-        var spare = alternatives(seed).filter { Route($0.binding) != Route(proven?.binding) }
+        var spare = Self.alternatives(seed, blocked: blocked).filter { Route($0.binding) != Route(proven?.binding) }
         guard proven != nil || !rules.isEmpty || !spare.isEmpty else { return nil }
         #if os(macOS)
         // Desktop tries another road before opening more providers.
@@ -396,7 +396,7 @@ final class SourceSelection {
                     if result == nil, let reason = search.lastFailure { record(reason, at: .matching) }
                     if let result {
                         primary.append(result)
-                        spare.append(contentsOf: alternatives(result))
+                        spare.append(contentsOf: Self.alternatives(result, blocked: blocked))
                     }
                 case .measured(let result):
                     guard let result else { continue }

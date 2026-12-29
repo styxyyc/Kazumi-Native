@@ -137,6 +137,16 @@ import Testing
         let token = PlaybackToken(showID: 3, episode: 1)
         let system = CatalogRouting()
         let cdn = try WebAddress.checked("https://master.example.org/entry.m3u8")
+        let proxy = try explicit().snapshot
+        let mp4 = cdn.deletingLastPathComponent().appending(path: "movie.MP4")
+        #expect(try HLSGrant.canSkipProxyMP4(page: page, media: mp4, rule: rule, snapshot: proxy))
+        #expect(try !HLSGrant.canSkipProxyMP4(page: page, media: mp4, rule: rule, snapshot: system.snapshot))
+        #expect(throws: PlaybackFailure.self) {
+            try HLSGrant.canSkipProxyMP4(page: cdn, media: mp4, rule: rule, snapshot: proxy)
+        }
+        #expect(throws: PlaybackFailure.self) {
+            try HLSGrant.selected(page: page, media: mp4, rule: rule, snapshot: proxy, token: token)
+        }
         let grant = try #require(
             try HLSGrant.selected(
                 page: page, media: cdn, rule: rule, snapshot: system.snapshot, token: token, resumeAt: 4))
