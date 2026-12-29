@@ -117,8 +117,12 @@ def render(text, selected, prefix):
     return re.sub(r"<!-- release (\w+) (button|links) ([\d.]+|init) -->.*?<!-- /release -->", block, text, flags=re.S)
 
 
-def refresh():
-    selected = select(inventory())
+def refresh(published=None):
+    releases = list(inventory())
+    # GitHub can serve a cached release list immediately after publication.
+    if published:
+        releases.insert(0, published)
+    selected = select(releases)
     for name in ("README.md", "使用说明.md", "Documentation/OtherPlatforms.md"):
         path = ROOT / name
         old = path.read_text(encoding="utf-8")

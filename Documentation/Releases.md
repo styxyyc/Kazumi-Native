@@ -6,6 +6,16 @@
 
 正式发版先核对候选提交的主线三端结果。若托管机排队满 15 分钟仍未分配，按[同一提交的本机标准验收](CI.md#发版前最多排队-15-分钟)放行并记录未执行项。真实编译或测试失败须先修复。
 
+## 0.2.5 · 构建 9
+
+[Apple 统一发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.5) · [打包源码 2143e9942263](https://github.com/styxyyc/Kazumi-Native/tree/2143e994226300b1aff44ad4bad639568edea7f9) · [全部附件校验值](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.5/SHA256SUMS.txt)
+
+iPhone 与 iPad 共用一个未签名 IPA。Mac 的 DMG 与应用 ZIP 是同一份临时签名应用。若要从源码构建，请使用名称以 `-Source.zip` 结尾的附件或检出上述提交。后续下载页维护提交不属于该版本源码。
+
+## 早期真机试用记录
+
+维护者曾在 iPhone 和 iPad 真机试用，未反馈明显问题。[原记录](https://github.com/styxyyc/Kazumi-Native/blob/2143e994226300b1aff44ad4bad639568edea7f9/README.md#参与维护)没有注明构建号，不能作为 0.2.5 构建 9 的真机验收依据。
+
 ## 0.2.4 历史包
 
 **Mac 0.2.4 曾挂在 [v0.2.3 发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.3)。该页自动生成的源码属于移动端 0.2.3。** 复现 Mac 时请选择 [macos-v0.2.4](https://github.com/styxyyc/Kazumi-Native/tree/macos-v0.2.4) 或附件中名称带 Source 的 Mac 压缩包。旧标签原样保留。
