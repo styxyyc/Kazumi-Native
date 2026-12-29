@@ -3,6 +3,7 @@ import SwiftUI
 
 struct RuleCatalogPage: View {
     var returnToSource = false
+    var setupRequest: PlayRequest? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(AppModel.self) private var app
     @AppStorage("ruleRepository") private var source = ""
@@ -118,6 +119,11 @@ struct RuleCatalogPage: View {
         .disabled(app.ruleSetup.busy)
         #endif
         .searchable(text: $query, prompt: "搜索规则名称")
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let setupRequest, !installer.busy {
+                SourceSetupPlayback(request: setupRequest, inCatalog: true)
+            }
+        }
         .navigationTitle("规则仓库")
         .inlineTitle()
         .navigationDestination(item: $selected) { item in

@@ -43,12 +43,21 @@ final class HomePlaybackFlowTests: XCTestCase {
             button.tap()
         }
         tap("heroPlay")
+        let title = app.staticTexts["sourceShowTitle"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        let originalTitle = title.label
         tap("browseSourceCatalog")
+        let direct = app.buttons["catalogPlayAfterSetup"].firstMatch
+        XCTAssertFalse(direct.exists)
         tap("catalogInstallAll")
         tap("确认安装")
-        tap("catalogReturnToSource")
-        tap("playAfterSourceSetup")
+        XCTAssertTrue(direct.waitForExistence(timeout: 15))
+        XCTAssertTrue(direct.label.contains("第 1 集"))
+        XCTAssertTrue(app.buttons["catalogReturnToSource"].firstMatch.exists)
+        XCTAssertFalse(app.buttons["playPause"].firstMatch.exists)
+        direct.tap()
         XCTAssertTrue(app.buttons["playPause"].firstMatch.waitForExistence(timeout: 12))
+        XCTAssertTrue(app.staticTexts[originalTitle].firstMatch.exists)
         XCTAssertTrue(app.staticTexts["playingChapter"].firstMatch.label.contains("第 1 集"))
     }
 

@@ -110,6 +110,39 @@ private struct PlaybackSources: View {
     }
 }
 
+struct SourceSetupPlayback: View {
+    let request: PlayRequest
+    var inCatalog = false
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        if app.ruleStore.automaticMatching, !app.ruleStore.enabled.isEmpty,
+            app.sheet?.id == request.id.uuidString, request.show.id > 0, request.action == .play
+        {
+            if inCatalog {
+                VStack(spacing: 8) {
+                    Text("点按后会向参与匹配的站点发送片名《\(request.show.title)》。")
+                        .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        .lineLimit(2)
+                    playButton.buttonStyle(.borderedProminent).controlSize(.large)
+                }
+                .padding(.horizontal).padding(.vertical, 12)
+                .frame(maxWidth: .infinity)
+                .background(.bar)
+            } else {
+                playButton
+            }
+        }
+    }
+
+    private var playButton: some View {
+        Button("自动匹配并播放" + request.episodeLabel(request.number), systemImage: "play.fill") {
+            app.playAfterSetup(request)
+        }
+        .accessibilityIdentifier(inCatalog ? "catalogPlayAfterSetup" : "playAfterSourceSetup")
+    }
+}
+
 struct SourcePicker: View {
     let request: PlayRequest
     var playback: PlaybackSession? = nil
@@ -130,6 +163,9 @@ struct SourcePicker: View {
         return available
     }
     private var keyword: String { alias.nonEmpty ?? request.show.title }
+    private var setupRequest: PlayRequest? {
+        neededSetup && keyword == request.show.title ? request : nil
+    }
 
     var body: some View {
         let available = ruleList
@@ -141,6 +177,7 @@ struct SourcePicker: View {
                     }
                     VStack(alignment: .leading, spacing: 5) {
                         Text(request.show.title).font(.headline).lineLimit(2)
+                            .accessibilityIdentifier("sourceShowTitle")
                         Text(request.episodeLabel(request.number) + "  " + request.title(request.number))
                             .foregroundStyle(.secondary).font(.subheadline).lineLimit(2)
                     }
@@ -149,14 +186,7 @@ struct SourcePicker: View {
                     Label(description, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(
                         .secondary)
                 }
-                if neededSetup, !available.isEmpty, app.ruleStore.automaticMatching,
-                    app.sheet?.id == request.id.uuidString, request.show.id > 0,
-                    request.action == .play, keyword == request.show.title
-                {
-                    Button("自动匹配并播放" + request.episodeLabel(request.number), systemImage: "play.fill") {
-                        app.playAfterSetup(request)
-                    }.accessibilityIdentifier("playAfterSourceSetup")
-                }
+                if let setupRequest { SourceSetupPlayback(request: setupRequest) }
             }
             if let playback {
                 PlaybackSources(session: playback, choose: choose)
@@ -308,11 +338,18 @@ struct SourcePicker: View {
                 initialized = true
             }
         }
-        #if os(macOS)
-        .navigationDestination(isPresented: $catalog) { MacRuleBrowser(returnToSource: true) }
-        #else
-        .navigationDestination(isPresented: $catalog) { RuleCatalogPage(returnToSource: true) }
-        #endif
+        .navigationDestination(isPresented: $catalog) {
+            #if os(macOS)
+            MacRuleBrowser(returnToSource: true)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if let setupRequest, !app.ruleSetup.busy, !app.ruleSetup.catalog.busy {
+                        SourceSetupPlayback(request: setupRequest, inCatalog: true)
+                    }
+                }
+            #else
+            RuleCatalogPage(returnToSource: true, setupRequest: setupRequest)
+            #endif
+        }
         .toolbar {
             if !available.isEmpty {
                 ToolbarItem(placement: .appAction) {
