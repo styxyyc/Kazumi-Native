@@ -123,6 +123,7 @@ enum AppSheet: Identifiable {
     case incoming(IncomingBatch)
     case organize(Show)
     case reminder(Show)
+    case reminderList
     case settings
     case open
     case sources(PlayRequest)
@@ -139,6 +140,7 @@ enum AppSheet: Identifiable {
         case .settings: "settings"
         case .organize(let show): "organize-\(show.id)"
         case .reminder(let show): "reminder-\(show.id)"
+        case .reminderList: "reminder-list"
         case .open: "open"
         case .sources(let request): request.id.uuidString
         case .downloads(let queue): "downloads-" + queue.id.uuidString
@@ -152,7 +154,12 @@ enum MainTab: String { case home, library, schedule, search }
 
 @MainActor @Observable
 final class AppModel {
-    var tab: MainTab = .home
+    var tab: MainTab = .home {
+        didSet {
+            // A later manual opening should not inherit a shortcut's initial filter.
+            if oldValue == .schedule && tab != .schedule { scheduleStartsWatching = false }
+        }
+    }
     // A zoom transition can keep the home view mounted underneath a detail.
     // Invalidate a pending slide even if the visit ends before its timer fires.
     private(set) var homeVisit = 0
@@ -163,7 +170,8 @@ final class AppModel {
     }
     var schedulePath: [Destination] = []
     var libraryPath: [Destination] = []
-    var scheduleGeneration = UUID()
+    private(set) var scheduleGeneration = UUID()
+    private(set) var scheduleStartsWatching = false
     var resumeRequest: UUID?
     let shortcuts: ShortcutRequests
     let reminders = ReminderStore.shared
@@ -332,10 +340,11 @@ final class AppModel {
         switch request.action {
         case .local:
             openLibrary(.storage)
-        case .schedule:
+        case .schedule, .todayWatching:
             tab = .schedule
             schedulePath = []
-            scheduleGeneration = UUID()
+            scheduleStartsWatching = request.action == .todayWatching
+            scheduleGeneration = request.id
         case .resume:
             if let current = library.continuing.first {
                 play(current.show)

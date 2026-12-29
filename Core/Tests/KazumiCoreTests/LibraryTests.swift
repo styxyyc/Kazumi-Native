@@ -51,6 +51,48 @@ import Foundation
     #expect(loaded.collected.first?.favorite == true)
 }
 
+@Test func scheduleUsesLocalShelvesAndPlaybackProgress() throws {
+    var library = MediaLibrary()
+    let interrupted = Show(id: 7, title: "看到一半", episodeCount: 12)
+    let finished = Show(id: 2, title: "看完")
+    let paused = Show(id: 3, title: "搁置")
+    let favorite = Show(id: 4, title: "仅喜爱")
+    let grouped = Show(id: 5, title: "仅片单")
+    let history = Show(id: 6, title: "仅历史")
+    let between = Show(id: 1, title: "刚看完一集", episodeCount: 12)
+    let new = Show(id: 8, title: "尚无进度")
+    let complete = Show(id: 9, title: "已看完全部", episodeCount: 1)
+    let shows = [
+        interrupted, finished, paused, history, between, favorite, grouped, new, complete, Show(id: 10, title: "未收藏"),
+    ]
+    library.edit(interrupted) {
+        $0.shelf = .watching
+        $0.record(.init(episode: 7, elapsed: 740, duration: 1440))
+    }
+    library.edit(finished) { $0.shelf = .finished }
+    library.edit(paused) { $0.shelf = .paused }
+    library.edit(favorite) { $0.favorite = true }
+    library.edit(grouped) { $0.groups = ["周末"] }
+    library.edit(history) { $0.record(.init(episode: 4, elapsed: 80)) }
+    library.edit(between) {
+        $0.shelf = .watching
+        $0.record(.init(episode: 6, completed: true))
+    }
+    library.edit(new) { $0.shelf = .watching }
+    library.edit(complete) {
+        $0.shelf = .watching
+        $0.record(.init(episode: 1, completed: true))
+    }
+
+    #expect(ScheduleFilter.all.apply(to: shows, in: library) == shows)
+    #expect(ScheduleFilter.collected.apply(to: shows, in: library).map(\.id) == [7, 2, 3, 1, 4, 5, 8, 9])
+    let watching = ScheduleFilter.watching.apply(to: shows, in: library)
+    #expect(watching == [interrupted, between, new, complete])
+    let progress = watching.compactMap { library.entries[$0.id]?.scheduleProgress }
+    #expect(progress.map { $0.text } == ["第 7 集 · 12:20", "已看完第 6 集", "暂无观看记录", "已看完第 1 集"])
+    #expect(progress.map { $0.resumeEpisode } == [7, 7, nil, nil])
+}
+
 @Test func portableBackup() throws {
     var library = MediaLibrary()
     let show = Show(id: 44, title: "B")

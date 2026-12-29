@@ -6,7 +6,7 @@ import Observation
 /// No library names, URLs or playback history are indexed as system entities.
 @MainActor @Observable
 final class ShortcutRequests {
-    enum Action: String { case resume, local, schedule }
+    enum Action: String { case resume, local, schedule, todayWatching }
     struct Request: Identifiable {
         let id = UUID()
         let action: Action
@@ -45,13 +45,26 @@ struct LocalMediaIntent: AppIntent {
 
 struct TodaysAnimeIntent: AppIntent {
     static let title: LocalizedStringResource = "查看今日放送"
-    static let description = IntentDescription("回到时间表，显示今天放送的动画。")
+    static let description = IntentDescription("回到时间表，显示今天放送的全部动画。")
     static var supportedModes: IntentModes { .foreground(.immediate) }
     static var authenticationPolicy: IntentAuthenticationPolicy { .requiresAuthentication }
 
     @MainActor
     func perform() async throws -> some IntentResult {
         ShortcutRequests.shared.send(.schedule)
+        return .result()
+    }
+}
+
+struct TodaysWatchingIntent: AppIntent {
+    static let title: LocalizedStringResource = "查看今日在看"
+    static let description = IntentDescription("打开今天的时间表，只显示标为“在看”的作品。")
+    static var supportedModes: IntentModes { .foreground(.immediate) }
+    static var authenticationPolicy: IntentAuthenticationPolicy { .requiresAuthentication }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        ShortcutRequests.shared.send(.todayWatching)
         return .result()
     }
 }
@@ -74,5 +87,10 @@ struct KazumiShortcuts: AppShortcutsProvider {
             phrases: [
                 "打开\(.applicationName)时间表", "查看\(.applicationName)今日放送",
             ], shortTitle: "今日放送", systemImageName: "calendar")
+        AppShortcut(
+            intent: TodaysWatchingIntent(),
+            phrases: [
+                "查看\(.applicationName)今日在看", "用\(.applicationName)查看今天在追的动画",
+            ], shortTitle: "今日在看", systemImageName: "calendar.badge.checkmark")
     }
 }

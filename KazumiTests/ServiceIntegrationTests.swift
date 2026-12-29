@@ -33,18 +33,49 @@ final class ServiceIntegrationTests: XCTestCase {
         actions.send(.resume)
         model.handleShortcut()
         XCTAssertEqual(model.playback?.id, player)
-        XCTAssertNotNil(model.resumeRequest)
-        actions.send(.schedule)
+        let resume = try XCTUnwrap(model.resumeRequest)
+
+        // The selected weekday and quarter belong to the old ScheduleView identity.
+        let previous = model.scheduleGeneration
+        model.schedulePath = [.show(item)]
+        actions.send(.todayWatching)
+        let watching = try XCTUnwrap(actions.pending?.id)
         model.handleShortcut()
-        XCTAssertNotNil(actions.pending)
+        XCTAssertEqual(model.playback?.id, player)
+        XCTAssertEqual(model.resumeRequest, resume)
+        XCTAssertEqual(actions.pending?.id, watching)
         model.playback = nil
         model.sheet = .settings
         model.handleShortcut()
         XCTAssertEqual(model.tab, .library)
+        XCTAssertEqual(model.scheduleGeneration, previous)
+        XCTAssertEqual(model.schedulePath, [.show(item)])
+        XCTAssertEqual(actions.pending?.id, watching)
         model.sheet = nil
         model.handleShortcut()
         XCTAssertEqual(model.tab, .schedule)
+        XCTAssertTrue(model.schedulePath.isEmpty)
+        XCTAssertEqual(model.scheduleGeneration, watching)
+        XCTAssertTrue(model.scheduleStartsWatching)
         XCTAssertNil(actions.pending)
+        XCTAssertNil(model.sheet)
+        XCTAssertNil(model.playback)
+        XCTAssertFalse(model.resolving)
+
+        model.sheet = .reminderList
+        actions.send(.schedule)
+        model.handleShortcut()
+        XCTAssertEqual(model.scheduleGeneration, watching)
+        XCTAssertEqual(actions.pending?.action, .schedule)
+        model.sheet = nil
+        model.handleShortcut()
+        XCTAssertEqual(model.tab, .schedule)
+        XCTAssertNotEqual(model.scheduleGeneration, watching)
+        XCTAssertFalse(model.scheduleStartsWatching)
+        XCTAssertNil(actions.pending)
+        XCTAssertNil(model.sheet)
+        XCTAssertNil(model.playback)
+        XCTAssertFalse(model.resolving)
     }
 
     func testNotificationTapKeepsPlayerOpen() throws {

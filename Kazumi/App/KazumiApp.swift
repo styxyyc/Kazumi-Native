@@ -71,7 +71,9 @@ struct AppShell: View {
                 BrowseStack(tab: .library) { LibraryView() }
             }
             Tab("时间表", systemImage: "calendar", value: MainTab.schedule) {
-                BrowseStack(tab: .schedule) { ScheduleView().id(app.scheduleGeneration) }
+                BrowseStack(tab: .schedule) {
+                    ScheduleView(watchingOnly: app.scheduleStartsWatching).id(app.scheduleGeneration)
+                }
             }
             Tab("搜索", systemImage: "magnifyingglass", value: MainTab.search, role: .search) {
                 BrowseStack(tab: .search) { SearchView() }
@@ -97,6 +99,7 @@ struct AppShell: View {
                     case .settings: SettingsView()
                     case .organize(let show): PersonalMediaEditor(show: show)
                     case .reminder(let show): ReminderEditor(show: show)
+                    case .reminderList: ReminderList()
                     case .open: OpenMediaView(choose: app.start)
                     case .sources(let request): SourcePicker(request: request, choose: app.start)
                     case .downloads(let queue): DownloadSelection(queue: queue)
@@ -138,6 +141,7 @@ struct AppShell: View {
             case .local: _ = try? await LocalMediaIntent().perform()
             case .resume: _ = try? await ResumeViewingIntent().perform()
             case .schedule: _ = try? await TodaysAnimeIntent().perform()
+            case .todayWatching: _ = try? await TodaysWatchingIntent().perform()
             }
         }
         #endif

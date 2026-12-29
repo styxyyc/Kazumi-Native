@@ -425,6 +425,22 @@ final class PlaybackSession {
         armDismissal()
     }
 
+    private func rememberSource() {
+        let current = track
+        let binding = queue.binding
+        model?.edit(show) { item in
+            if let binding {
+                item.binding = binding
+                item.remember(.provider, episode: current.number)
+            } else if current.url.isFileURL {
+                item.remember(.file, episode: current.number)
+            } else {
+                item.links[current.number] = current.url
+                item.remember(.link, episode: current.number)
+            }
+        }
+    }
+
     private func didBecomeReady() {
         observations?.reached(.preparing)
         awaitingFrame = sourcePerformance == nil && queue.binding != nil && track.rule != nil
@@ -437,20 +453,9 @@ final class PlaybackSession {
             if pendingResume > 0 { engine.seek(pendingResume) }
         }
         if !queue.isTest {
-            let current = track
-            let binding = queue.binding
-            if !awaitingFrame, binding != nil, let rule = current.rule { model?.ruleStore.rememberSuccess(rule) }
-            model?.edit(show) { item in
-                if let binding {
-                    item.binding = binding
-                    item.remember(.provider, episode: current.number)
-                } else if current.url.isFileURL {
-                    item.remember(.file, episode: current.number)
-                } else {
-                    item.links[current.number] = current.url
-                    item.remember(.link, episode: current.number)
-                }
-            }
+            if !awaitingFrame, queue.binding != nil, let rule = track.rule { model?.ruleStore.rememberSuccess(rule) }
+            // Manual choices count even when paused. An automatic match needs a decoded frame.
+            if !automaticSource || !awaitingFrame { rememberSource() }
         }
         if coordinator.refreshedAddress {
             if !engine.usesRelay { showAddressRefresh() }
@@ -517,7 +522,10 @@ final class PlaybackSession {
             awaitingFrame = false
             startup.cancel()
             if coordinator.refreshedAddress && engine.usesRelay { showAddressRefresh() }
-            if !queue.isTest { model?.ruleStore.rememberSuccess(rule) }
+            if !queue.isTest {
+                model?.ruleStore.rememberSuccess(rule)
+                if automaticSource { rememberSource() }
+            }
         }
         if engine.position > 0.5, checkpoints.isDue {
             save()

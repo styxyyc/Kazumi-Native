@@ -105,6 +105,55 @@ final class AutomaticPlaybackTests: XCTestCase {
         XCTAssertEqual(events, ["已绑定/show"])
     }
 
+    func testLeavingBeforeFirstFrameKeepsManualBindingForResume() async throws {
+        defer { clean() }
+        // The existing single-road fixture “缺集” has just EP01. There is no spare to preview.
+        let app = try makeApp(["手选", "缺集"])
+        let saved = RuleBinding(ruleID: "手选", source: "/show", title: show.title, road: 1)
+        app.library.edit(show) {
+            $0.binding = saved
+            $0.remember(.provider, episode: 1)
+            $0.record(.init(episode: 1, elapsed: 14, duration: 40))
+        }
+        try app.ruleStore.enable(saved.ruleID, false)
+        let clip = try XCTUnwrap(Bundle.main.url(forResource: "Dusk", withExtension: "mp4"))
+        app.resolveTrack = { _ in clip }
+        app.play(show)
+        try await wait { !app.resolving }
+        let queue = try XCTUnwrap(app.playback)
+        XCTAssertEqual(queue.binding?.ruleID, "缺集")
+        XCTAssertEqual(queue.roads.count, 1)
+        let session = PlaybackSession(queue: queue)
+        defer { session.stop() }
+        session.start(app)
+        let ready = try XCTUnwrap(session.engine.onReady)
+        var stopped = false
+        session.engine.onReady = { [weak session] in
+            ready()
+            guard let session else { return }
+            XCTAssertTrue(session.engine.ready)
+            XCTAssertFalse(session.engine.surface.isReadyForDisplay)
+            XCTAssertEqual(app.library.entries[self.show.id]?.binding, saved)
+            session.stop()
+            stopped = true
+        }
+        try await wait { stopped || session.issue != nil }
+        XCTAssertTrue(stopped)
+        let entry = try XCTUnwrap(app.library.entries[show.id])
+        XCTAssertEqual(entry.sourceChoices?[1], .provider)
+        XCTAssertEqual(entry.progress[1]?.elapsed ?? 0, 14, accuracy: 0.5)
+        XCTAssertNil(app.ruleStore.lastSuccessfulID)
+
+        app.playback = nil
+        try app.ruleStore.enable(saved.ruleID, true)
+        app.play(show)
+        try await wait { !app.resolving }
+        XCTAssertEqual(app.playback?.binding?.ruleID, saved.ruleID)
+        XCTAssertEqual(app.playback?.binding?.road, saved.road)
+        let events = await probe.requests
+        XCTAssertEqual(events, ["缺集/search", "缺集/show", "手选/show"])
+    }
+
     func testExistingHistorySeedsFirstLookupAfterUpgrade() async throws {
         defer { clean() }
         let app = try makeApp(["其余", "最近使用"])

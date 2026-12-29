@@ -12,22 +12,25 @@ struct ScheduleView: View {
     @State private var quarterly: [Show] = []
     @State private var limited = false
     @State private var failure: String?
-    @State private var trackingOnly = false
+    @State private var filter: ScheduleFilter
     @State private var fetching = false
     @State private var revision = 0
     @State private var request = UUID()
     @State private var loaded: Season?
-    @State private var reminders = false
     private let labels = ["一", "二", "三", "四", "五", "六", "日"]
+
+    init(watchingOnly: Bool = false) {
+        _filter = State(initialValue: watchingOnly ? .watching : .all)
+    }
 
     var body: some View {
         let inset: CGFloat = wideLayout ? 28 : 20
         let base = season == nil ? app.discovery.items.today(day) : (loaded == season ? quarterly : [])
-        let shows = trackingOnly ? base.filter { app.library.entries[$0.id]?.isCollected == true } : base
+        let shows = filter.apply(to: base, in: app.library)
         ScrollView {
             VStack(alignment: .leading, spacing: 23) {
                 if season == nil { weekdays.padding(.horizontal, inset) }
-                let stacked = typeSize.isAccessibilitySize && !wideLayout
+                let stacked = typeSize.isAccessibilitySize
                 let heading =
                     stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout())
                 heading {
@@ -37,18 +40,20 @@ struct ScheduleView: View {
                         Text("\(shows.count) 部").font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
                     }
                     if !stacked { Spacer() }
-                    Button {
-                        trackingOnly.toggle()
+                    Menu {
+                        Picker("时间表筛选", selection: $filter) {
+                            ForEach(ScheduleFilter.allCases, id: \.self) { option in
+                                Text(option.rawValue).tag(option)
+                            }
+                        }
+                        .pickerStyle(.inline)
                     } label: {
-                        Label("只看追番", systemImage: trackingOnly ? "checkmark.circle.fill" : "circle")
-                            .font(.subheadline)
-                            .foregroundStyle(trackingOnly ? theme : Color.secondary)
+                        Label(filter.rawValue, systemImage: "line.3.horizontal.decrease.circle")
+                            .labelStyle(.titleAndIcon).font(.subheadline.weight(.medium))
                             .frame(minHeight: 44).contentShape(Rectangle())
                     }
-                    #if os(macOS)
-                    .buttonStyle(.plain)
-                    #endif
-                    .accessibilityAddTraits(trackingOnly ? .isSelected : [])
+                    .accessibilityLabel("时间表筛选").accessibilityValue(filter.rawValue)
+                    .accessibilityIdentifier("scheduleFilter")
                 }.padding(.horizontal, inset)
                 if season == nil, let date = app.discovery.items.oldestStaleDate([.calendar]) {
                     Label(
@@ -70,10 +75,21 @@ struct ScheduleView: View {
                     ProgressView().frame(maxWidth: .infinity).padding(.top, 60)
                 } else if let error = season == nil ? app.discovery.issue([.calendar]) : failure, base.isEmpty {
                     LoadProblem(message: error) { revision += 1 }
-                } else if shows.isEmpty {
+                } else if base.isEmpty {
                     ContentUnavailableView(
-                        trackingOnly ? "没有已追番剧" : "暂无放送信息", systemImage: "calendar",
-                        description: Text(trackingOnly ? "可在详情页将作品加入媒体库。" : "尝试其他日期或季度。"))
+                        "暂无放送信息", systemImage: "calendar", description: Text("尝试其他日期或季度。"))
+                } else if shows.isEmpty {
+                    ContentUnavailableView {
+                        Label(filter == .watching ? "没有在看的作品" : "没有已收藏的作品", systemImage: "calendar")
+                    } description: {
+                        Text(filter == .watching ? "可在作品详情里将追番状态设为“在看”。" : "可在作品详情里追番、标为喜爱或加入片单。")
+                    } actions: {
+                        Button("查看全部") { filter = .all }
+                    }
+                } else if filter == .watching {
+                    watching(shows)
+                        .padding(.horizontal, inset)
+                        .transaction(value: day) { $0.animation = nil }
                 } else {
                     PosterWall(shows: shows) { $0.date.nonEmpty }
                         .transaction(value: day) { $0.animation = nil }
@@ -95,8 +111,9 @@ struct ScheduleView: View {
             }
             #endif
             ToolbarItem(placement: .navigation) {
-                Button("放送提醒", systemImage: app.reminders.items.isEmpty ? "bell" : "bell.fill") { reminders = true }
-                    .accessibilityIdentifier("scheduleReminders")
+                Button("放送提醒", systemImage: app.reminders.items.isEmpty ? "bell" : "bell.fill") {
+                    app.sheet = .reminderList
+                }.accessibilityIdentifier("scheduleReminders")
             }
             ToolbarItem(placement: .appAction) {
                 Menu {
@@ -113,14 +130,55 @@ struct ScheduleView: View {
             }
         }
         .task(id: (season?.id ?? "now") + String(revision)) { await update() }
-        .sheet(isPresented: $reminders) {
-            #if os(macOS)
-            NavigationStack { ReminderList().toolbar { CloseButton { reminders = false } } }.macSheet()
-            #else
-            NavigationStack { ReminderList().toolbar { CloseButton() } }
-            #endif
-        }
         .refreshable { await update(refresh: true) }
+    }
+
+    private func watching(_ shows: [Show]) -> some View {
+        let wide = wideLayout && !typeSize.isAccessibilitySize
+        let column = GridItem(wide ? .adaptive(minimum: 340) : .flexible(), spacing: 26, alignment: .top)
+        return LazyVGrid(columns: [column], alignment: .leading, spacing: 16) {
+            ForEach(shows) { show in
+                if let entry = app.library.entries[show.id] {
+                    watchingRow(show, entry: entry)
+                }
+            }
+        }
+    }
+
+    private func watchingRow(_ show: Show, entry: LibraryEntry) -> some View {
+        let progress = entry.scheduleProgress
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
+            NavigationLink(value: Destination.show(show)) {
+                HStack(spacing: 12) {
+                    Poster(show: show, badge: false).frame(width: 62)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(show.title).font(.headline).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                        Text(progress.text).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                    }
+                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(show.title)，\(progress.text)")
+            .accessibilityIdentifier("poster-\(show.id)")
+            .contextMenu { ShowMenu(show: show) }
+            if let episode = progress.resumeEpisode {
+                Button {
+                    app.play(show, episode: episode)
+                } label: {
+                    Label("续看", systemImage: "play.fill")
+                        .labelStyle(.titleAndIcon).fixedSize().frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("继续观看\(show.title)，第 \(episode) 集")
+                .accessibilityIdentifier("scheduleResume-\(show.id)")
+            }
+        }
     }
 
     private var weekdays: some View {

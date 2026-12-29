@@ -12,6 +12,12 @@ struct MacLibraryWindow: View {
     @Environment(\.scenePhase) private var phase
     @State private var removingGroup: String?
     private var app: AppModel { workspace.app }
+    private var canNavigate: Bool { removingGroup == nil && workspace.canOpen }
+
+    private func handlePendingActions() {
+        guard canNavigate else { return }
+        workspace.handlePendingActions()
+    }
 
     var body: some View {
         @Bindable var app = app
@@ -27,9 +33,7 @@ struct MacLibraryWindow: View {
             }
         }
         .navigationSplitViewStyle(.balanced)
-        .focusedSceneValue(
-            \.kazumiBrowserPath, removingGroup == nil && workspace.canOpen ? workspace.browserPath : nil
-        )
+        .focusedSceneValue(\.kazumiBrowserPath, canNavigate ? workspace.browserPath : nil)
         .overlay { loading }
         .dropDestination(for: IncomingMovie.self, isEnabled: workspace.canOpen) { movies, _ in
             app.receiveMovies(movies)
@@ -72,13 +76,11 @@ struct MacLibraryWindow: View {
                 workspace.play(queue)
                 openWindow(id: "player")
             }
-            workspace.handlePendingActions()
+            handlePendingActions()
         }
-        .onChange(of: app.reminders.opened) { _, _ in workspace.handlePendingActions() }
-        .onChange(of: app.shortcuts.pending?.id, initial: true) { _, _ in workspace.handlePendingActions() }
-        .onChange(of: app.sheet?.id) { _, _ in workspace.handlePendingActions() }
-        .onChange(of: app.notice) { _, _ in workspace.handlePendingActions() }
-        .onChange(of: app.resolving) { _, _ in workspace.handlePendingActions() }
+        .onChange(of: app.reminders.opened) { _, _ in handlePendingActions() }
+        .onChange(of: app.shortcuts.pending?.id, initial: true) { _, _ in handlePendingActions() }
+        .onChange(of: canNavigate) { _, _ in handlePendingActions() }
         .task(id: phase) {
             guard phase == .active else { return }
             await app.services.restore()
@@ -225,7 +227,8 @@ struct MacLibraryWindow: View {
                     } else {
                         MacCollectionView(collection: .library)
                     }
-                case .schedule: ScheduleView().id(app.scheduleGeneration)
+                case .schedule:
+                    ScheduleView(watchingOnly: app.scheduleStartsWatching).id(app.scheduleGeneration)
                 case .search: SearchView()
                 }
             }
@@ -274,6 +277,7 @@ struct MacLibraryWindow: View {
         case .settings: SettingsView()
         case .organize(let show): PersonalMediaEditor(show: show)
         case .reminder(let show): ReminderEditor(show: show)
+        case .reminderList: ReminderList()
         case .open: OpenMediaView(choose: app.start)
         case .sources(let request): SourcePicker(request: request, choose: app.start)
         case .downloads(let queue): DownloadSelection(queue: queue)

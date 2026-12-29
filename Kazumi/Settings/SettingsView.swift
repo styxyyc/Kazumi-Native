@@ -230,16 +230,18 @@ struct PlayerPreferences: View {
             } footer: {
                 Text("仅在这台设备上保存，不参与同步和导出。关闭后将停止保存和加载，已有副本会保留。画中画和外接播放可能不显示画面叠加内容。")
             }
-            #if os(iOS)
             Section {
+                #if os(iOS)
                 ShortcutsLink().shortcutsLinkStyle(.automaticOutline)
                     .frame(maxWidth: .infinity).listRowBackground(Color.clear)
+                #else
+                Text("在系统“快捷指令”中搜索 Kazumi。")
+                #endif
             } header: {
                 Text("快捷指令")
             } footer: {
-                Text("可用快捷指令继续观看、查看本地媒体或今日放送。")
+                Text("“查看今日放送”列出今天的全部作品，“查看今日在看”只列出标为“在看”的作品。还可继续观看或查看本地媒体。")
             }
-            #endif
         }
         .navigationTitle("播放").inlineTitle()
         .task {
