@@ -7,6 +7,7 @@ struct PlayerView: View {
     @Environment(\.kazumiTint) private var theme
     @State private var session: PlaybackSession
     @State private var rotation = PlaybackRotation()
+    @State private var swipe: PlaybackSwipe?
     @State private var sheet: PlayerSheet?
     @State private var delayedWait: UUID?
     @State private var detent: PresentationDetent = .medium
@@ -29,13 +30,19 @@ struct PlayerView: View {
             let acceptKeys =
                 phase == .active && sheet == nil && !session.showingSheet && session.notice == nil && !recovery
                 && !session.renderer.active && !session.picture.active
+            let episodeKeys = acceptKeys && swipe == nil && Self.canChangeEpisode(session)
+            let handleKey: @MainActor (UIKeyCommand) -> Void = { [session, skip] command in
+                Self.playbackKey(command, in: session, skip: skip)
+            }
             ZStack {
                 Color.black.ignoresSafeArea()
                 VideoSurface(
                     player: session.engine.player, video: session.engine.surface, fill: session.fill,
                     picture: session.picture, enhanceOnline: !recovery && session.enhanceOnlineVideo,
                     rotation: rotation,
-                    handleKey: acceptKeys ? playbackKey : nil
+                    handleKey: acceptKeys ? handleKey : nil,
+                    hasPrevious: episodeKeys && session.hasPrevious,
+                    hasNext: episodeKeys && session.hasNext
                 )
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
@@ -47,7 +54,7 @@ struct PlayerView: View {
                         Color.black.opacity(0.68).ignoresSafeArea()
                     } else {
                         PlayerOverlay(session: session)
-                        PlaybackGestures(session: session, skip: skip)
+                        PlaybackGestures(session: session, skip: skip, motion: $swipe)
                     }
                     if !recovery && (session.engine.buffering || session.resolving || session.recoveringSource) {
                         ProgressView(session.loadingText)
@@ -99,11 +106,13 @@ struct PlayerView: View {
                             .frame(maxHeight: .infinity, alignment: .bottom)
                     }
                     if !recovery && session.seeking != nil {
-                        SeekPreview(session: session)
+                        SeekPreview(session: session, hint: swipe?.hint)
                     } else if let banner = session.banner, !recovery {
                         Text(banner).font(.headline.monospacedDigit())
-                            .padding(.vertical, 12).padding(.horizontal, 20)
-                            .background(.black.opacity(0.72), in: Capsule()).allowsHitTesting(false)
+                            .multilineTextAlignment(.center)
+                            .padding(.vertical, 12).padding(.horizontal, 16)
+                            .background(.black.opacity(0.72), in: .rect(cornerRadius: 20))
+                            .padding(.horizontal, 12).allowsHitTesting(false)
                     }
                 }
             }
@@ -228,8 +237,25 @@ struct PlayerView: View {
         if session.showingSheet { session.modal(false) }
     }
 
-    private func playbackKey(_ key: String) {
-        guard !session.showingSheet, session.issue == nil, session.notice == nil else { return }
+    private static func canChangeEpisode(_ session: PlaybackSession) -> Bool {
+        !session.locked && session.seeking == nil && !session.together.active
+            && !session.renderer.active && !session.renderer.preparing && !session.picture.active
+    }
+
+    static func playbackKey(_ command: UIKeyCommand, in session: PlaybackSession, skip: Int) {
+        guard let key = command.input, !session.showingSheet, session.issue == nil, session.notice == nil else {
+            return
+        }
+        if command.modifierFlags == .command {
+            guard canChangeEpisode(session) else { return }
+            switch key {
+            case UIKeyCommand.inputLeftArrow where session.hasPrevious: session.select(session.index - 1)
+            case UIKeyCommand.inputRightArrow where session.hasNext: session.select(session.index + 1)
+            default: return
+            }
+            return
+        }
+        guard command.modifierFlags.isEmpty else { return }
         if key == UIKeyCommand.inputEscape {
             if session.locked { session.controls = true } else { session.onClose?() }
             return

@@ -10,13 +10,7 @@ struct PlaybackGestures: View {
     @GestureState private var pressing = false
     @GestureState private var dragging = false
     @GestureState private var zooming = false
-    @State private var motion: Motion?
-
-    private enum Motion {
-        case skip(Double)
-        case close
-        case ignore
-    }
+    @Binding var motion: PlaybackSwipe?
 
     var body: some View {
         GeometryReader { bounds in
@@ -56,6 +50,7 @@ struct PlaybackGestures: View {
                 .onChange(of: session.showingSheet) { _, open in
                     if open { cancel() }
                 }
+                .onDisappear { cancel() }
                 .accessibilityElement()
                 .accessibilityLabel("播放画面")
                 .accessibilityIdentifier("videoGestures")
@@ -113,7 +108,7 @@ struct PlaybackGestures: View {
                     if swipeToSeek && abs(x) > 1.45 * abs(y) && session.engine.hasTimeline
                         && session.engine.duration > 0
                     {
-                        motion = .skip(session.engine.position)
+                        motion = .skip(start: session.engine.position, anchor: value.startLocation)
                         session.scrubbing(true)
                     } else if y > 1.7 * abs(x) {
                         motion = .close
@@ -121,11 +116,8 @@ struct PlaybackGestures: View {
                         motion = .ignore
                     }
                 }
-                if case .skip(let start) = motion {
-                    let duration = session.engine.duration
-                    let span = min(160, max(30, duration / 5))
-                    let delta = Double(x / max(1, size.width)) * span
-                    session.seeking = min(max(0, start + delta), duration)
+                if let time = motion?.preview(at: value.location, in: size, duration: session.engine.duration) {
+                    session.seeking = time
                 }
             }
             .onEnded { value in

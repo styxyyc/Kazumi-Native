@@ -47,6 +47,63 @@ final class PlaybackIntegrationTests: XCTestCase {
         XCTAssertFalse(view.isFirstResponder)
         try await waitFor(timeout: 3) { view.isFirstResponder }
         XCTAssertEqual(view.keyCommands?.count, 4)
+        let plain = try XCTUnwrap(view.keyCommands)
+        XCTAssertEqual(
+            plain.compactMap(\.input),
+            [" ", UIKeyCommand.inputLeftArrow, UIKeyCommand.inputRightArrow, UIKeyCommand.inputEscape])
+        XCTAssertTrue(plain.allSatisfy { $0.modifierFlags.isEmpty })
+
+        #if DEBUG
+        try await PlaybackLab.withSample { lab in
+            let tracks = [1, 3, 4].map {
+                PlayTrack(number: $0, name: "第 \($0) 集", url: lab.sample, rule: nil, provider: "本地样片")
+            }
+            let request = PlayRequest(Show(id: -77520, title: "按键切集", episodeCount: 4))
+            let session = lab.start(Playlist(request: request, tracks: [tracks[0]], initial: 0))
+            defer { session.stop() }
+            view.handleKey = { PlayerView.playbackKey($0, in: session, skip: 10) }
+            @MainActor func episodeKeys() -> [UIKeyCommand] {
+                view.hasPrevious = session.hasPrevious
+                view.hasNext = session.hasNext
+                return (view.keyCommands ?? []).filter { $0.modifierFlags == .command }
+            }
+
+            XCTAssertTrue(episodeKeys().isEmpty)
+            session.replace(Playlist(request: request, tracks: tracks, initial: 0))
+            let first = episodeKeys()
+            XCTAssertEqual(first.compactMap(\.input), [UIKeyCommand.inputRightArrow])
+            let next = try XCTUnwrap(first.first)
+            XCTAssertEqual(next.discoverabilityTitle, "下一集")
+            session.locked = true
+            _ = view.perform(next.action, with: next)
+            XCTAssertEqual(session.track.number, 1)
+            session.locked = false
+            _ = view.perform(next.action, with: next)
+            XCTAssertEqual(session.track.number, 3)
+            let middle = episodeKeys()
+            XCTAssertEqual(middle.compactMap(\.discoverabilityTitle), ["上一集", "下一集"])
+            let previous = try XCTUnwrap(middle.first)
+            XCTAssertEqual(previous.input, UIKeyCommand.inputLeftArrow)
+            _ = view.perform(next.action, with: next)
+            XCTAssertEqual(session.track.number, 4)
+            XCTAssertEqual(episodeKeys().compactMap(\.input), [UIKeyCommand.inputLeftArrow])
+            let last = session.playbackToken
+            _ = view.perform(next.action, with: next)
+            XCTAssertTrue(session.accepts(last))
+
+            let field = UITextField(frame: view.frame)
+            window.addSubview(field)
+            defer { field.removeFromSuperview() }
+            XCTAssertTrue(field.becomeFirstResponder())
+            XCTAssertNil(view.keyCommands)
+            _ = view.perform(previous.action, with: previous)
+            XCTAssertTrue(field.isFirstResponder)
+            XCTAssertTrue(session.accepts(last))
+            XCTAssertTrue(view.becomeFirstResponder())
+            _ = view.perform(previous.action, with: previous)
+            XCTAssertEqual(session.track.number, 3)
+        }
+        #endif
 
         view.handleKey = nil
         XCTAssertNil(view.keyCommands)

@@ -129,6 +129,19 @@ import XCTest
         XCTAssertFalse(FileManager.default.fileExists(atPath: path.path))
     }
 
+    func testSliderKeepsPlaybackKeysUntilFocusLeaves() {
+        let slider = MacInputContext(
+            playerIsKey: true, firstResponder: NSSlider(frame: .zero), modal: false, voiceOver: false)
+        for key in [MacPlayerKey.back, .forward, .quieter, .louder, .toggle, .mute, .fullScreen, .escape] {
+            XCTAssertEqual(slider.route(key, modified: false, repeating: false), .passThrough)
+        }
+        XCTAssertFalse(slider.allowsShortcuts)
+        let picture = MacInputContext(playerIsKey: true, firstResponder: nil, modal: false, voiceOver: false)
+        XCTAssertEqual(picture.route(.toggle, modified: false, repeating: false), .perform(.toggle))
+        let sheet = MacInputContext(playerIsKey: true, firstResponder: nil, modal: true, voiceOver: false)
+        XCTAssertEqual(sheet.route(.toggle, modified: false, repeating: false), .passThrough)
+    }
+
     func testPlayerWindowPolicyAndKeyMap() {
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 960, height: 540),

@@ -241,7 +241,9 @@ struct VideoSurface: UIViewRepresentable {
     let picture: PictureInPicture
     let enhanceOnline: Bool
     let rotation: PlaybackRotation
-    let handleKey: (@MainActor (String) -> Void)?
+    let handleKey: (@MainActor (UIKeyCommand) -> Void)?
+    var hasPrevious = false
+    var hasNext = false
 
     final class LayerView: UIView {
         private(set) var video: AVPlayerLayer?
@@ -265,7 +267,9 @@ struct VideoSurface: UIViewRepresentable {
 
         weak var rotation: PlaybackRotation?
         private var responderUpdatePending = false
-        var handleKey: (@MainActor (String) -> Void)? {
+        var hasPrevious = false
+        var hasNext = false
+        var handleKey: (@MainActor (UIKeyCommand) -> Void)? {
             didSet {
                 if (oldValue == nil) != (handleKey == nil) { scheduleResponderUpdate() }
             }
@@ -273,12 +277,14 @@ struct VideoSurface: UIViewRepresentable {
         override var canBecomeFirstResponder: Bool { handleKey != nil }
         override var keyCommands: [UIKeyCommand]? {
             guard isFirstResponder, handleKey != nil else { return nil }
-            let commands = [
-                (" ", "播放或暂停"), (UIKeyCommand.inputLeftArrow, "快退"),
-                (UIKeyCommand.inputRightArrow, "快进"), (UIKeyCommand.inputEscape, "退出播放"),
+            var commands: [(String, UIKeyModifierFlags, String)] = [
+                (" ", [], "播放或暂停"), (UIKeyCommand.inputLeftArrow, [], "快退"),
+                (UIKeyCommand.inputRightArrow, [], "快进"), (UIKeyCommand.inputEscape, [], "退出播放"),
             ]
-            return commands.map { input, title in
-                let item = UIKeyCommand(input: input, modifierFlags: [], action: #selector(playbackKey(_:)))
+            if hasPrevious { commands.append((UIKeyCommand.inputLeftArrow, .command, "上一集")) }
+            if hasNext { commands.append((UIKeyCommand.inputRightArrow, .command, "下一集")) }
+            return commands.map { input, flags, title in
+                let item = UIKeyCommand(input: input, modifierFlags: flags, action: #selector(playbackKey(_:)))
                 // After editing a search field the system can keep routing arrows
                 // to focus navigation. Allow precedence only on the video surface.
                 item.wantsPriorityOverSystemBehavior = !UIAccessibility.isVoiceOverRunning
@@ -287,7 +293,8 @@ struct VideoSurface: UIViewRepresentable {
             }
         }
         @objc private func playbackKey(_ sender: UIKeyCommand) {
-            if let input = sender.input { handleKey?(input) }
+            guard isFirstResponder else { return }
+            handleKey?(sender)
         }
         // Changing focus inside updateUIView can synchronously ask SwiftUI to
         // rebuild the responder graph that it is already updating (e.g. retry).
@@ -327,6 +334,8 @@ struct VideoSurface: UIViewRepresentable {
         video.videoGravity = fill ? .resizeAspectFill : .resizeAspect
         view.enhancement.display(
             in: view, video: video, source: enhanceOnline ? .hls : nil, picture: picture.controller)
+        view.hasPrevious = hasPrevious
+        view.hasNext = hasNext
         view.handleKey = handleKey
     }
     static func dismantleUIView(_ uiView: LayerView, coordinator: ()) {

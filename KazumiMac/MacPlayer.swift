@@ -25,7 +25,10 @@ struct MacPlayerHost: View {
 }
 
 private struct MacPlayer: View {
+    private enum FocusedSlider: Hashable { case progress, volume }
+
     @Bindable var session: PlaybackSession
+    @FocusState private var focusedSlider: FocusedSlider?
     @Environment(MacWorkspace.self) private var workspace
     @Environment(\.kazumiTint) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -48,11 +51,11 @@ private struct MacPlayer: View {
                 MacVideoSurface(
                     workspace: workspace, session: session, player: engine.player,
                     video: engine.surface, enhanceOnline: !recovery && session.enhanceOnlineVideo,
-                    action: handle
+                    sliderFocused: focusedSlider != nil, action: handle
                 )
                 .contentShape(Rectangle())
-                .onTapGesture(count: 2) { handle(.fullScreen) }
-                .onTapGesture { handle(.toggle) }
+                .onTapGesture(count: 2) { tapVideo(.fullScreen) }
+                .onTapGesture { tapVideo(.toggle) }
                 .accessibilityLabel("视频画面")
                 if session.renderer.active {
                     Color.black
@@ -108,7 +111,7 @@ private struct MacPlayer: View {
         .navigationTitle(session.show.title)
         .focusedSceneValue(
             \.kazumiPlayerShortcuts,
-            !voiceOver && sheet == nil && !session.showingSheet
+            !voiceOver && focusedSlider == nil && sheet == nil && !session.showingSheet
                 && session.notice == nil && !session.locked && !session.renderer.active
                 && !session.renderer.preparing
         )
@@ -260,6 +263,7 @@ private struct MacPlayer: View {
                                 volume = $0; muted = false
                             }), in: 0...1
                     )
+                    .focused($focusedSlider, equals: .volume)
                     .frame(width: layout.volumeWidth).accessibilityLabel("音量").accessibilityIdentifier(
                         "mediaVolume")
                     if session.queue.tracks.count > 1 {
@@ -332,6 +336,7 @@ private struct MacPlayer: View {
                     if !editing || session.seeking == nil { session.scrubbing(editing) }
                 }
             )
+            .focused($focusedSlider, equals: .progress)
             .disabled(!engine.hasTimeline || total <= 0)
             .accessibilityLabel("播放进度")
             .accessibilityValue(MediaTime.string(time) + " / " + MediaTime.string(total))
@@ -363,6 +368,11 @@ private struct MacPlayer: View {
     private func reveal() {
         session.controls = true
         session.armDismissal()
+    }
+
+    private func tapVideo(_ key: MacVideoSurface.Key) {
+        focusedSlider = nil
+        handle(key)
     }
 
     private func handle(_ key: MacVideoSurface.Key) {

@@ -595,11 +595,25 @@ final class PlaybackSession {
         play(renderer.active ? !renderer.playing : (finished || issue != nil || !intent.requested))
     }
     func jump(_ seconds: Double) {
-        guard !closed, seconds.isFinite, abs(seconds) < 1_000_000 else { return }
+        guard !closed, seconds.isFinite, seconds != 0, abs(seconds) < 1_000_000 else { return }
         if renderer.active { renderer.seek(to: renderer.position + seconds); return }
-        guard engine.hasTimeline else { return }
-        seek(to: engine.position + seconds)
-        flash((seconds > 0 ? "+" : "−") + String(Int(abs(seconds))) + " 秒")
+        guard engine.hasTimeline, renderer.stage != .loading else { return }
+        let start = engine.position
+        let duration = engine.duration
+        if duration > 0, (seconds < 0 && start == 0) || (seconds > 0 && start >= duration) {
+            let edge = seconds < 0 ? "片头" : "片尾"
+            flash("已在\(edge) · \(MediaTime.string(min(start, duration)))")
+            return
+        }
+
+        // The engine records the clamped target synchronously, including during rapid taps.
+        seek(to: start + seconds)
+        let target = engine.position
+        guard duration > 0, target != start else { return }
+        let direction = target > start ? "前进" : "后退"
+        let distance = abs(target - start)
+        let amount = distance < 1 ? "不足 1" : distance.formatted(.number.precision(.fractionLength(0...1)))
+        flash("\(direction) \(amount) 秒 · \(MediaTime.string(target))")
     }
 
     func seek(to time: Double) {

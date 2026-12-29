@@ -72,6 +72,7 @@ extension PlaybackLab {
     }
 
     func exerciseRaces() async throws {
+        try await pausedJumps()
         try await interruptedDrag()
         for fails in [false, true] { try await changeEpisodeDuringSelection(fails: fails) }
         try await interruptSheet()
@@ -127,6 +128,73 @@ extension PlaybackLab {
         session.replace(duplicate)
         session.failOpening(.init(.segment, .init(.segment)))
         try Self.check(session.recoveryRoad == nil, "把当前地址或其他集当成备用线路")
+    }
+
+    func pausedJumps() async throws {
+        let session = start(playlist())
+        defer { session.stop() }
+        let engine = session.engine
+        try await Self.wait("跳转前未起播") { engine.playing && engine.duration > 22 }
+        session.play(false)
+        session.seek(to: 3)
+        session.jump(-10)
+        try Self.check(engine.position == 0 && session.banner == "后退 3 秒 · 0:00", "片头夸大了后退距离")
+        try await Self.wait("未定位到片头") { !engine.isSeeking && engine.position == 0 }
+        session.jump(-10)
+        session.jump(0)
+        session.jump(.nan)
+        try Self.check(!engine.isSeeking && session.banner == "已在片头 · 0:00", "无效跳转重发定位或误报成功")
+
+        session.seek(to: 0.5)
+        session.jump(-10)
+        try Self.check(session.banner == "后退 不足 1 秒 · 0:00", "不足一秒的跳转被误报为整秒")
+        session.jump(10)
+        session.jump(10)
+        try Self.check(engine.position == 20 && session.banner == "前进 10 秒 · 0:20", "连续跳转丢失最新目标")
+        let end = engine.duration
+        let time = MediaTime.string(end)
+        session.seek(to: end - 2)
+        session.jump(10)
+        try Self.check(engine.position == end && session.banner == "前进 2 秒 · \(time)", "片尾夸大了前进距离")
+        session.jump(10)
+        try Self.check(session.banner == "已在片尾 · \(time)", "片尾再次前进误报成功")
+        session.jump(-10)
+        try await Self.wait("连续跳转没有停在最后的目标") {
+            !engine.isSeeking && abs(engine.position - (end - 10)) < 0.2
+        }
+        try Self.check(!engine.intendsPlayback && engine.player.rate == 0, "跳转覆盖了用户暂停")
+        print("KAZUMI_RACE jumps=passed paused=1 position=\(engine.position)")
+    }
+
+    func fineSwipeCancellation() async throws {
+        let session = start(playlist())
+        defer { session.stop() }
+        let engine = session.engine
+        try await Self.wait("横滑前未起播") { engine.playing && engine.duration > 30 }
+        session.play(false)
+        session.seek(to: 6)
+        try await Self.wait("横滑前未完成定位") { !engine.isSeeking }
+        let start = engine.position
+        let saved = app.library.entries[show.id]?.progress[1]?.elapsed
+        let size = CGSize(width: 300, height: 200)
+        var swipe = PlaybackSwipe.skip(start: start, anchor: CGPoint(x: 30, y: 120))
+        session.scrubbing(true)
+        func move(_ x: CGFloat, _ y: CGFloat, by offset: Double) throws {
+            session.seeking = swipe.preview(at: CGPoint(x: x, y: y), in: size, duration: engine.duration)
+            try Self.check(abs((session.seeking ?? -1) - start - offset) < 0.01, "切换微调时落点错误")
+        }
+        try move(130, 120, by: 10)
+        try move(130, 60, by: 10)
+        try Self.check(swipe.hint == "精细定位", "未提示精细定位")
+        try move(230, 60, by: 11)
+        try move(230, 120, by: 11)
+        try move(180, 120, by: 6)
+        session.cancelScrubbing()
+        session.scrubbing(false)
+        try Self.check(
+            session.seeking == nil && !engine.isSeeking && !engine.intendsPlayback && engine.position == start
+                && saved != nil && app.library.entries[show.id]?.progress[1]?.elapsed == saved,
+            "取消横滑后误跳转、恢复播放或覆盖原进度")
     }
 
     private func interruptedDrag() async throws {

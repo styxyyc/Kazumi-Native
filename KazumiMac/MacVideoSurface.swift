@@ -2,15 +2,20 @@ import AVKit
 import KazumiCore
 import SwiftUI
 
-extension NSWindow {
-    /// The shared field editor can be the first responder even while its
-    /// owning text field is inside a SwiftUI view or a sheet.
-    var macPlayerInput: MacInputContext {
-        let editing =
-            firstResponder is NSText || firstResponder is NSTextField
+extension MacInputContext {
+    @MainActor
+    init(playerIsKey: Bool, firstResponder: NSResponder?, modal: Bool, voiceOver: Bool) {
+        // Sliders own their keys directly, without a field editor.
+        let editing = firstResponder is NSSlider || firstResponder is NSText || firstResponder is NSTextField
             || (firstResponder as? NSControl)?.currentEditor() != nil
-        return MacInputContext(
-            playerIsKey: isKeyWindow, editing: editing,
+        self.init(playerIsKey: playerIsKey, editing: editing, modal: modal, voiceOver: voiceOver)
+    }
+}
+
+extension NSWindow {
+    var macPlayerInput: MacInputContext {
+        MacInputContext(
+            playerIsKey: isKeyWindow, firstResponder: firstResponder,
             modal: attachedSheet != nil || NSApp.modalWindow != nil,
             voiceOver: NSWorkspace.shared.isVoiceOverEnabled)
     }
@@ -24,6 +29,7 @@ struct MacVideoSurface: NSViewRepresentable {
     let player: AVPlayer
     let video: AVPlayerLayer
     let enhanceOnline: Bool
+    let sliderFocused: Bool
     let action: (Key) -> Void
 
     typealias Key = MacPlayerKey
@@ -94,7 +100,8 @@ struct MacVideoSurface: NSViewRepresentable {
         }
         view.enhancement.display(
             in: view, video: video, source: enhanceOnline ? .hls : nil, picture: session.picture.controller)
-        view.action = session.showingSheet || session.notice != nil || session.renderer.active ? nil : action
+        view.action = sliderFocused || session.showingSheet || session.notice != nil || session.renderer.active
+            ? nil : action
     }
 
     static func dismantleNSView(_ view: Surface, coordinator: ()) {

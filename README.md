@@ -32,8 +32,8 @@
 
 在时间表里找到今天更新的番剧，点「追番」加入媒体库。也可以导入自己的视频文件夹，核对集号后从上次的进度继续看。
 
-- **[iPhone](Documentation/Screenshots/Phone-Detail.jpg)**　单列浏览分集简介。播放时双击画面两侧快退或快进 10 秒，长按临时加速。
-- **[iPad](Documentation/Screenshots/Pad-Detail.jpg)**　横屏收起侧栏，两列并排选集。从[顶部导航](Documentation/Screenshots/Pad-HomeLandscape.jpg)打开时间表。
+- **[iPhone](Documentation/Screenshots/Phone-Detail.jpg)**　单列浏览分集简介。播放时双击画面两侧默认快退或快进 10 秒，长按临时加速。横滑时手指上移，再左右微调，找回刚才那句台词。
+- **[iPad](Documentation/Screenshots/Pad-Detail.jpg)**　横屏收起侧栏，两列并排选集。外接键盘时，按 ⌘← 或 ⌘→ 切换剧集。从[顶部导航](Documentation/Screenshots/Pad-HomeLandscape.jpg)打开时间表。
 - **[Mac](Documentation/Screenshots/Mac-Library.jpg)**　按观看状态筛选媒体库。按 ⌘O 打开单个视频，按 ⇧⌘O 导入整季，在独立窗口播放。可在「逐条安装规则」中[离线安装随附规则](使用说明.md#获取视频源规则)。
 
 **当前源码的播放功能**　导入 MKV 前可检查不兼容的副轨。外挂 ASS / SSA 支持双语字号和定位。符合条件的低清 SDR HLS 点播可选用 [Metal 增强](Documentation/SuperResolution.md)。在设置中分别选择资料、图片与规则仓库的访问方式，遇到断流可查看[分阶段诊断](Documentation/NetworkAcceptance.md)。失败面板出现「换线路」时，可从当前进度尝试同集的另一条线路。规则安装成功不保证每集都能播放。

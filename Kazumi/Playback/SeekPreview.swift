@@ -4,11 +4,14 @@ import SwiftUI
 
 struct SeekPreview: View {
     let session: PlaybackSession
+    var hint: String? = nil
     @State private var frame: CGImage?
 
     var body: some View {
         let time = session.seeking ?? session.engine.position
         let difference = Int(time - session.engine.position)
+        let change =
+            difference == 0 ? nil : (difference > 0 ? "+" : "−") + MediaTime.string(Double(abs(difference)))
         VStack(spacing: 8) {
             if let frame {
                 Image(decorative: frame, scale: 1).resizable().scaledToFit()
@@ -16,9 +19,10 @@ struct SeekPreview: View {
             }
             Text(MediaTime.string(time) + " / " + MediaTime.string(session.engine.duration))
                 .font(.headline).monospacedDigit()
-            if difference != 0 {
-                Text((difference > 0 ? "+" : "−") + MediaTime.string(Double(abs(difference))))
+            if hint != nil || change != nil {
+                Text([hint, change].compactMap { $0 }.joined(separator: " · "))
                     .font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
             }
         }.padding(14)
             .background(.black.opacity(0.77), in: .rect(cornerRadius: 19))

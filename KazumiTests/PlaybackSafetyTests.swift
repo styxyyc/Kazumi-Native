@@ -34,6 +34,10 @@ extension PlaybackLab {
     func testManualRoadRecoveryUsesCurrentEpisode() async throws {
         try await PlaybackLab.withSample { try await $0.manualRoadAfterEpisodeChange() }
     }
+
+    func testFineSwipeCancelsWithoutSavingPreview() async throws {
+        try await PlaybackLab.withSample { try await $0.fineSwipeCancellation() }
+    }
 }
 
 @MainActor final class PlaybackLoopbackTests: XCTestCase {
