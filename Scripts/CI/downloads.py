@@ -1,7 +1,9 @@
 """Refresh only release blocks from the public GitHub asset inventory."""
+import argparse
 import json
 from pathlib import Path
 import re
+import subprocess
 import sys
 from urllib.request import urlopen
 
@@ -18,11 +20,19 @@ PLATFORMS = {
 }
 
 
-def inventory():
+def gh_json(*args):
+    return json.loads(subprocess.check_output(["gh", *args], stderr=subprocess.PIPE))
+
+
+def inventory(*, use_gh=False):
     page = 1
     while True:
-        with urlopen(f"https://api.github.com/repos/{REPO}/releases?per_page=100&page={page}", timeout=45) as response:
-            releases = json.load(response)
+        endpoint = f"repos/{REPO}/releases?per_page=100&page={page}"
+        if use_gh:
+            releases = gh_json("api", endpoint)
+        else:
+            with urlopen(f"https://api.github.com/{endpoint}", timeout=45) as response:
+                releases = json.load(response)
         yield from releases
         if len(releases) < 100:
             return
@@ -117,8 +127,8 @@ def render(text, selected, prefix):
     return re.sub(r"<!-- release (\w+) (button|links) ([\d.]+|init) -->.*?<!-- /release -->", block, text, flags=re.S)
 
 
-def refresh(published=None):
-    releases = list(inventory())
+def refresh(published=None, *, use_gh=False):
+    releases = list(inventory(use_gh=use_gh))
     # GitHub can serve a cached release list immediately after publication.
     if published:
         releases.insert(0, published)
@@ -132,5 +142,12 @@ def refresh(published=None):
             print(name)
 
 
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--gh", action="store_true", help="使用已登录的 gh 读取发行清单，仅更新本地下载区")
+    args = parser.parse_args(argv)
+    refresh(use_gh=args.gh)
+
+
 if __name__ == "__main__":
-    refresh()
+    main()
