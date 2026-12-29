@@ -4,7 +4,7 @@
 
 | 能力 | 原始路径和机制 | 原生方案、依赖与限制 | 难度 | 验收 |
 |---|---|---|---|---|
-| 推荐与热榜 | request/apis/bangumi_api，pages/popular，Next 热度与 v0 搜索 | URLSession 直连 Bangumi，Next 非稳定接口需回退 | 中 | 非空真实海报，断网反馈 |
+| 推荐与热榜 | request/apis/bangumi_api，pages/popular，Next 热度与 v0 搜索 | 首页热榜可从 Bangumi Next 或用户配置的兼容镜像获取。遇到超时等情况可改用官方 v0 热度搜索。请求均[跟随系统或使用指定代理](使用说明.md#网络范围) | 中 | 非空真实海报，断网反馈 |
 | 搜索筛选和历史 | pages/search，repositories/search_history_repository，Dio POST | searchable、去抖、分页、时间与标签过滤 | 中 | 无旧查询覆盖，重启保留 |
 | 以图搜番 | request/apis/trace_api，trace.moe 上传图片 | PhotosPicker 或文件，上传需用户主动选择 | 中 | 仅发送选定图片，明确限流 |
 | 元数据和评分 | pages/info，modules/bangumi，角色、职员、关联、评论 | Bangumi 公开条目、人物、关系、分集，额外接口隔离失败 | 中 | 缺字段可看，相关条目可跳转 |
@@ -22,12 +22,12 @@
 | 播放 | pages/player/controller/player_playback_controller，media_kit/mpv | AVPlayer，按设备能力解码，容器/编码和请求头受限 | 高 | 实测 MP4/HLS、拖动、倍速、旋转 |
 | 本地 MKV | media_kit/mpv 解复用 | [本地 Swift 索引与 AVAssetWriter 换封装](Documentation/Matroska.md)，H.264、HEVC、硬件 AV1、AAC-LC、FLAC、Opus、独立杜比音轨与文字字幕，跳轨需确认 | 高 | 同步帧、音轨载荷、重叠字幕、取消清理和重开续播 |
 | 交互与系统功能 | pages/player/player_gesture_detector，services/player/pip_utils，audio_controller | AVKit、MediaPlayer、手势、辅助功能、锁屏隐私和后台音频 | 高 | 已测暂停、双击、缓冲恢复和系统信息发布。画中画、刷新率和物理控制需真机 |
-| 字幕音轨 | pages/player/player_item_panel，player_controller | AVMediaSelectionGroup 与[外挂字幕](Documentation/Danmaku.md)，支持 ASS / SSA 静态定位与双语样式 | 中 | 切换、关闭、拖动同步、裁切与避让 |
+| 字幕音轨 | pages/player/player_item_panel，player_controller | AVMediaSelectionGroup 切换内嵌轨道。外挂 ASS / SSA 支持静态定位与双语样式。[查找台词](Documentation/Danmaku.md#查找台词)仅支持本集已解析的外挂文字字幕 | 中 | 切换、关闭、拖动同步、裁切与避让，按字幕偏移回看并保留播放或暂停状态 |
 | 弹幕 | request/apis/danmaku_api，pages/player/controller/player_danmaku_controller，canvas_danmaku | 按播放时钟渲染与过滤、文件和网址导入、可选的弹弹play 选集匹配与本地保留 | 高 | 暂停、跳转、偏移、密度、屏蔽、切集期间取消及无结果保护 |
 | 下载 | services/download/download_manager，background_download_service，分段与直接文件 | 选集、分页多选、受限并发解析，URLSession 下载及 AVAssetDownloadURLSession，限授权内容 | 高 | 本地回放、取消、去重、空间不足、删除 |
 | 外部播放器 | services/player/external_playback_launcher，platform channel | [Infuse 回调协议](https://support.firecore.com/hc/en-us/articles/215090997-API-for-Third-Party-Apps-Services)，要求安装 | 中 | 地址转义、秒数、回调验证与回退 |
 | 投屏 | services/player/remote，dlna_dart 发现及 AVTransport | [系统 AirPlay 路由、手动 DLNA 和 AVTransport 控制](Documentation/RemotePlayback.md)。自动发现需要组播权限 | 高 | 同意发送、进度、断线、换台、回到本机，实体设备待验 |
 | 超分 | pages/player/controller/player_super_resolution，assets/shaders 下 Anime4K CNN S/M/VL GLSL | [Apple 低延迟模型和 AVVideoComposition](Documentation/SuperResolution.md)，兼容本地 SDR 文件。在线 HLS 可按需使用 Metal 双三次缩放，适用于 720p 及以下的 SDR 画面 | 高 | 真实输出帧、跳转、原画恢复，iOS 真机能耗待验 |
 | 一起看 | services/player/syncplay_client，Socket、TLS、Hello/State/Set/Chat | [Network.framework 与 Syncplay](Documentation/WatchTogether.md) 同步当前视频。无聊天、密码、远程片单或 SharePlay | 高 | 两路 AVPlayer 加密同步、暂停、跳转、退出，公网待验 |
-| 网络与镜像 | request/core/dio_factory，services/network/proxy_manager | 默认系统代理，公开 HTTP 客户端可设置 HTTPS CONNECT、HTTP CONNECT、SOCKS5。账号和系统播放独立 | 中 | 显式切换、拒绝直连回退、清缓存 |
+| 网络与镜像 | request/core/dio_factory，services/network/proxy_manager | 默认跟随系统，公开 HTTP 请求可指定 HTTPS CONNECT、HTTP CONNECT 或 SOCKS5 代理。选择原站不改变代理设置。账号和系统播放独立 | 中 | 显式切换、指定代理失败时不自动改为直连、清缓存 |
 | 主题与体验 | bean/settings/theme_provider，pages/settings，Material | SwiftUI、系统外观与液态玻璃，四套原生应用图标 | 中 | 两种设备、两种外观及旋转，桌面图标、重启回读和恢复默认 |

@@ -622,6 +622,36 @@ final class KazumiUITests: XCTestCase {
         if !alreadyFavorite { tap(favorite, "恢复初始收藏") }
     }
 
+    func testFindDialogueReturnsToPausedVideo() throws {
+        let app = launch(["-fixtureOverlays", "-TestRunId", UUID().uuidString])
+        tap(app.buttons["openMedia"].firstMatch, "打开视频", timeout: 20)
+        tap(app.buttons["sampleMovie"].firstMatch, "测试片")
+        let play = app.buttons["playPause"].firstMatch
+        let caption = app.staticTexts["externalCaption"].firstMatch
+        XCTAssertTrue(play.waitForExistence(timeout: 15))
+        XCTAssertTrue(play.wait(for: \.label, toEqual: "暂停", timeout: 6))
+        play.tap()
+        XCTAssertTrue(caption.waitForExistence(timeout: 6))
+        XCTAssertTrue(caption.label.contains("湖面"))
+        tap(app.buttons["playerSubtitles"].firstMatch, "字幕与弹幕")
+        tap(app.buttons["findDialogue"].firstMatch, "查找台词")
+        let lake = app.buttons["dialogueLine-0"].firstMatch
+        XCTAssertTrue(lake.waitForExistence(timeout: 6))
+        let field = app.searchFields.firstMatch
+        tap(field, "输入台词")
+        field.typeText("hills\n")
+        XCTAssertTrue(lake.waitForNonExistence(timeout: 6))
+        let hills = app.buttons["dialogueLine-1"].firstMatch
+        XCTAssertTrue(hills.waitForExistence(timeout: 6))
+        XCTAssertTrue(hills.label.contains("远山") && hills.label.contains("0:11"))
+        hills.tap()
+        XCTAssertTrue(hills.waitForNonExistence(timeout: 6))
+        XCTAssertTrue(play.wait(for: \.label, toEqual: "播放", timeout: 6))
+        XCTAssertTrue(caption.waitForExistence(timeout: 6))
+        XCTAssertTrue(caption.label.contains("远山"))
+        XCTAssertEqual(try app.elapsedPlaybackSeconds(), 11)
+    }
+
     func testPlayerGesturesAndTimedText() {
         let app = launch(["-fixtureOverlays", "-TestRunId", UUID().uuidString])
         tap(app.buttons["openMedia"].firstMatch, "打开视频", timeout: 20)

@@ -33,6 +33,55 @@ import Foundation
     #expect(track.text(at: 2) == "你好")
 }
 
+@Test func subtitleLookupUsesCleanTextAndAdjustedTimes() async throws {
+    let track = try SubtitleTrack(data: Data("""
+        00:00:01,000 --> 00:00:04,000
+        湖面
+
+        00:00:11,000 --> 00:00:15,000
+        <i>远山</i>渐暗
+
+        00:00:11,000 --> 00:00:15,000
+        Distant hills
+        """.utf8))
+    #expect(track.cueIndex(near: -2) == 0)
+    #expect(track.cueIndex(near: 5) == 0)
+    #expect(track.cueIndex(near: 9) == 1)
+    #expect(track.cueIndex(near: 11) == 1)
+    #expect(track.cueIndex(near: 12) == 1)
+    #expect(try await track.matchingCueIndices(" 远山渐 ") == [1])
+    #expect(try await track.matchingCueIndices("HILLS") == [2])
+    #expect(track.cues[1].playbackTime(offset: 1.5, duration: 40) == 12.5)
+    #expect(track.cues[2].playbackTime(offset: -2, duration: 40) == 9)
+    #expect(track.cues[0].playbackTime(offset: -2, duration: 40) == 0)
+    #expect(track.cues[0].playbackTime(offset: -4, duration: 40) == nil)
+    #expect(track.cues[1].playbackTime(offset: 29, duration: 40) == nil)
+}
+
+@Test func subtitleLookupPrefersVisibleDialogueAfterAShortSign() async throws {
+    let track = try SubtitleTrack(data: Data("""
+        00:00:01,000 --> 00:00:12,000
+        我们走过
+        山间的小路
+        看见湖面
+        映着晚霞
+
+        00:00:03,000 --> 00:00:04,000
+        路牌
+
+        00:00:09,000 --> 00:00:10,000
+        远山
+
+        00:00:09,000 --> 00:00:12,000
+        Distant hills
+        """.utf8))
+    #expect(track.text(at: 8) == track.cues[0].text)
+    #expect(track.cueIndex(near: 8) == 0)
+    #expect(try await track.matchingCueIndices("晚霞") == [0])
+    #expect(track.cueIndex(near: 9) == 2)
+    #expect(track.cueIndex(near: 10) == 3)
+}
+
 @Test func commentsInTime() throws {
     let xml = Data(#"<i><d p="1.5,1,25,16777215">跳跃</d><d p="1,5,25,123">顶部</d><d p="3,4,25,133">剧透</d></i>"#.utf8)
     let track = try BulletTrack(data: xml)

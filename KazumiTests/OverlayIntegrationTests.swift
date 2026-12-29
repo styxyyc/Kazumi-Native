@@ -12,6 +12,12 @@ final class OverlayIntegrationTests: XCTestCase {
     private var json: Data { Data(#"[{"p":"3.4,1,255","m":"归鸟"}]"#.utf8) }
     private var key: OverlayKey { OverlayKey(show: -24, episode: 3, kind: .subtitle) }
 
+    #if DEBUG && (targetEnvironment(simulator) || os(macOS))
+    func testDialogueReplayAndStaleResults() async throws {
+        try await PlaybackLab.withSample { try await $0.dialogueReplay() }
+    }
+    #endif
+
     func testOverlayReplacementDelaysAndRemoval() async throws {
         let store = OverlayFiles(root: area)
         defer { try? FileManager.default.removeItem(at: root) }

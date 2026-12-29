@@ -276,7 +276,8 @@ final class PlaybackSession {
         #if DEBUG && (targetEnvironment(simulator) || os(macOS))
         if queue.isTest && ProcessInfo.processInfo.arguments.contains("-fixtureOverlays") {
             let captions =
-                "1\n00:00:00,000 --> 00:00:11,000\n湖面映着最后一缕夕阳。\n\n2\n00:00:11,000 --> 00:00:40,000\n远山渐渐隐入夜色。"
+                "1\n00:00:00,000 --> 00:00:11,000\n湖面映着最后一缕夕阳。\n\n"
+                + "2\n00:00:11,000 --> 00:00:40,000\n远山渐渐隐入夜色。\nDistant hills fade into the night."
             let comments =
                 #"[{"p":"0.1,5,16777215","m":"今天的湖面好安静"},{"p":"0.4,1,13628927","m":"晚风和归鸟"},{"p":"1.1,1,16777215","m":"喜欢这个颜色"},{"p":"15,1,16773292","m":"太阳落山了"}]"#
             overlays.diagnostic(captions, comments)

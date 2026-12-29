@@ -29,9 +29,17 @@ public struct SubtitleCue: Hashable, Sendable {
     public let end: Double
     public let text: String
     var script = ASSStyle()
+
+    /// A line that straddles the beginning is visible at zero. A line wholly
+    /// outside this video has no useful playback destination.
+    public func playbackTime(offset: Double, duration: Double) -> Double? {
+        guard offset.isFinite, duration > 0, end + offset > 0, start + offset < duration else { return nil }
+        return max(0, start + offset)
+    }
 }
 
 public struct SubtitleTrack: Sendable {
+    public let id = UUID()
     public enum Format: String, Sendable { case timed = "SRT / WebVTT", script = "ASS / SSA" }
     public let cues: [SubtitleCue]
     public let format: Format
@@ -179,25 +187,47 @@ public struct SubtitleTrack: Sendable {
         return total < 10_000_000 ? total : nil
     }
 
+    /// Prefer the latest visible group, starting with its first visible translation.
+    public func cueIndex(near time: Double) -> Int {
+        let active = visibleCues(at: time) { $0 }
+        if let last = active.last {
+            return active.first { cues[$0].start == cues[last].start } ?? last
+        }
+        let next = cues.upperBound(time, by: \.start)
+        guard next > 0 else { return 0 }
+        let previous = cues[next - 1]
+        if next < cues.count, time >= previous.end, cues[next].start - time < time - previous.end { return next }
+        return cues.upperBound(previous.start.nextDown, by: \.start)
+    }
+
+    @concurrent public func matchingCueIndices(_ query: String) async throws -> [Int] {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty else { return [] }
+        return try cues.indices.filter { index in
+            try Task.checkCancellation()
+            return cues[index].text.localizedStandardContains(term)
+        }
+    }
+
     public func text(at time: Double) -> String? {
-        let active = visibleCues(at: time)
-        return active.isEmpty ? nil : active.map(\.text).joined(separator: "\n")
+        let active = visibleCues(at: time) { cues[$0].text }
+        return active.isEmpty ? nil : active.joined(separator: "\n")
     }
 
     public func scriptCaptions(at time: Double, secondaryStyle: String = "") -> ScriptCaptions? {
         guard format == .script else { return nil }
-        let active = visibleCues(at: time)
+        let active = visibleCues(at: time) { cues[$0] }
         guard !active.isEmpty else { return nil }
         let key = dialogueStyles.count > 1 ? secondaryStyle.lowercased() : ""
         return ScriptCaptions(cues: active, canvas: canvas, secondaryStyle: key)
     }
 
-    private func visibleCues(at time: Double) -> [SubtitleCue] {
+    private func visibleCues<Value>(at time: Double, _ value: (Int) -> Value) -> [Value] {
         guard time.isFinite, time >= 0 else { return [] }
-        var active: [SubtitleCue] = []
+        var active: [Value] = []
         func collect(_ node: Int, _ index: Int, _ width: Int) {
             guard active.count < 8, index < cues.count, cues[index].start <= time, ends[node] > time else { return }
-            guard width > 1 else { active.append(cues[index]); return }
+            guard width > 1 else { active.append(value(index)); return }
             let half = width / 2
             collect(node * 2, index, half)
             collect(node * 2 + 1, index + half, half)

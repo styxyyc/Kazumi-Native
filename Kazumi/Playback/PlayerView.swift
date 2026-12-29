@@ -206,7 +206,8 @@ struct PlayerView: View {
                     switch page {
                     case .settings: PlaybackOptions(session: session) { detent = .large }
                     case .together: WatchRoomView(session: session).onAppear { detent = .large }
-                    case .comments: OverlayOptions(session: session)
+                    case .comments:
+                        OverlayOptions(session: session, expand: { detent = .large }) { sheet = nil }
                     case .episodes:
                         EpisodeSwitcher(session: session) { sheet = nil }
                             .onAppear {

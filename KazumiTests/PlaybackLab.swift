@@ -130,6 +130,43 @@ final class PlaybackTestClock: Sendable {
         return session
     }
 
+    func dialogueReplay() async throws {
+        var queue = playlist()
+        queue.isTest = true
+        let session = start(queue)
+        defer { session.stop() }
+        let engine = session.engine
+        let captions = "00:00:03,000 --> 00:00:07,000\n湖面\n\n00:00:11,000 --> 00:00:20,000\n远山"
+        func install() throws -> SubtitleSelection {
+            session.overlays.diagnostic(captions, "[]")
+            guard let track = session.overlays.subtitle else { throw PlaybackProbeFailure("未载入样片字幕") }
+            return SubtitleSelection(session: session, track: track)
+        }
+        try await Self.wait("台词回看前未起播") { engine.playing && engine.duration > 20 }
+        session.modal(true)
+        let original = try install()
+        session.overlays.subtitleOffset = 1.5
+        try Self.check(original.seek(1, in: session) && engine.position == 12.5, "未使用最新字幕偏移")
+        session.modal(false)
+        try await Self.wait("回看后未继续播放原集") {
+            !engine.isSeeking && engine.playing && session.track.number == 1 && (12.4...15).contains(engine.position)
+        }
+
+        session.play(false)
+        session.modal(true)
+        let replacement = try install()
+        try Self.check(replacement.anchor == 1 && !original.seek(0, in: session), "字幕换轨后旧结果仍可跳转")
+        session.overlays.subtitleOffset = -1
+        try Self.check(replacement.seek(0, in: session), "暂停时回看失败")
+        session.modal(false)
+        try await Self.wait("台词定位未完成") { !engine.isSeeking }
+        try Self.check(!engine.intendsPlayback && abs(engine.position - 2) < 0.15, "回看改变暂停意图或落点")
+        session.select(1, fromBeginning: true)
+        try await Self.wait("未切换至第二集") { engine.playing && session.track.number == 2 }
+        _ = try install()
+        try Self.check(!replacement.seek(1, in: session), "旧台词跳到了新一集")
+    }
+
     static func check(_ outcome: Bool, _ label: String) throws {
         if !outcome { throw PlaybackProbeFailure(label) }
     }

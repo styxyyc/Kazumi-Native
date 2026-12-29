@@ -158,7 +158,7 @@ struct PlaybackOptions: View {
                     ResolutionOption(plan: plan, control: engine.resolution)
                 }
                 NavigationLink {
-                    OverlayOptions(session: session).onAppear { expand() }
+                    OverlayOptions(session: session, close: { dismiss() }).onAppear { expand() }
                 } label: {
                     Label(OverlayOptions.title(engine), systemImage: "captions.bubble")
                 }
@@ -307,7 +307,10 @@ struct OverlayOptions: View {
     }
 
     let session: PlaybackSession
+    var expand: () -> Void = {}
+    let close: () -> Void
     @Environment(AppModel.self) private var app
+    @State private var dialogue: SubtitleSelection?
     @State private var searchComments = false
     @State private var importing = false
     @State private var kind: OverlayKind = .subtitle
@@ -341,6 +344,12 @@ struct OverlayOptions: View {
                 if let track = tracks.subtitle {
                     Toggle("外挂字幕 · \(track.cues.count) 条", isOn: $captions.externalSubtitle)
                         .accessibilityIdentifier("externalSubtitleSwitch")
+                    Button("查找台词", systemImage: "text.magnifyingglass") {
+                        dialogue = SubtitleSelection(session: session, track: track)
+                        expand()
+                    }
+                    .disabled(!SubtitleSelection.canSeek(session))
+                    .accessibilityIdentifier("findDialogue")
                     Stepper(
                         "时间偏移 \(tracks.subtitleOffset.formatted()) 秒", value: $captions.subtitleOffset,
                         in: -60...60, step: 0.5
@@ -390,6 +399,9 @@ struct OverlayOptions: View {
             BulletPreferences()
         }
         .navigationTitle(Self.title(engine)).inlineTitle()
+        .navigationDestination(item: $dialogue) { selection in
+            SubtitleSearch(session: session, selection: selection, close: close)
+        }
         .toolbar {
             if app.services.comments != nil {
                 ToolbarItem(placement: .appAction) {

@@ -164,7 +164,7 @@ private struct MacPlayer: View {
                 Group {
                     switch page {
                     case .settings: PlaybackOptions(session: session) {}
-                    case .comments: OverlayOptions(session: session)
+                    case .comments: OverlayOptions(session: session, close: { sheet = nil })
                     case .episodes: EpisodeSwitcher(session: session) { sheet = nil }
                     case .together: WatchRoomView(session: session)
                     case .sources:
