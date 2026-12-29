@@ -6,6 +6,12 @@
 
 正式发版先核对候选提交的主线三端结果。若托管机排队满 15 分钟仍未分配，按[同一提交的本机标准验收](CI.md#发版前最多排队-15-分钟)放行并记录未执行项。真实编译或测试失败须先修复。
 
+## 0.2.7 · 构建 11
+
+[Apple 统一发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.7) · [打包源码 9d8f537e0cd0](https://github.com/styxyyc/Kazumi-Native/tree/9d8f537e0cd0fce794fe8e808bf47864ebf9a612) · [附件校验清单](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.7/SHA256SUMS.txt)
+
+iPhone 和 iPad 共用未签名 IPA，Mac 使用临时签名的 DMG 或应用 ZIP。暂停期间断网再恢复后，点播放尝试续播。遇到可恢复的播放失败且有明确同集备选时，可点「换线路」。指定代理仍不支持直接播放普通 MP4。
+
 ## 0.2.6 · 构建 10
 
 [Apple 统一发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.6) · [打包源码 8028c7424eab](https://github.com/styxyyc/Kazumi-Native/tree/8028c7424eabd2977dfaf5c8063aa01521e15f30) · [附件校验清单](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.6/SHA256SUMS.txt)
