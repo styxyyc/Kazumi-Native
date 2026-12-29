@@ -6,6 +6,12 @@
 
 正式发版先核对候选提交的主线三端结果。若托管机排队满 15 分钟仍未分配，按[同一提交的本机标准验收](CI.md#发版前最多排队-15-分钟)放行并记录未执行项。真实编译或测试失败须先修复。
 
+## 0.3.1 · 构建 15
+
+[Apple 统一发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.3.1) · [打包源码 2ec6382904be](https://github.com/styxyyc/Kazumi-Native/tree/2ec6382904bed3c246bd7aac8f6edb6feb856d3b) · [附件校验清单](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.3.1/SHA256SUMS.txt)
+
+iPhone 和 iPad 共用未签名 IPA，Mac 使用临时签名的 DMG 或应用 ZIP。时间表可筛选在看与已收藏作品。自动匹配在首帧前退出时保留原续播来源。
+
 ## 0.3.0 · 构建 14
 
 [Apple 统一发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.3.0) · [打包源码 c0330d5e86af](https://github.com/styxyyc/Kazumi-Native/tree/c0330d5e86af60612929cde99d409c1f6ce9c442) · [附件校验清单](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.3.0/SHA256SUMS.txt)
