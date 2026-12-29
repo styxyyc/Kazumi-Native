@@ -17,11 +17,12 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.4/Kazumi-0.2.4-build8-Unsigned.ipa"><img src="Documentation/Brand/DownloadMobile.svg" width="210" alt="下载 iOS / iPadOS 0.2.4 未签名 IPA"></a>
-  <a href="https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.3/Kazumi-macOS-0.2.4.dmg"><img src="Documentation/Brand/DownloadMac.svg" width="210" alt="下载 macOS 0.2.4 DMG"></a>
+  <a href="https://github.com/styxyyc/Kazumi-Native/releases/latest"><img src="Documentation/Brand/DownloadMobile.svg" width="210" alt="前往最新正式版，选择 iPhone / iPad 的 IPA"></a>
+  <a href="https://github.com/styxyyc/Kazumi-Native/releases/latest"><img src="Documentation/Brand/DownloadMac.svg" width="210" alt="前往最新正式版，选择 Mac 的 DMG"></a>
 </p>
 
 <p align="center">
+  两个按钮均打开最新正式版。展开 <strong>Assets</strong> 选择安装包，缺少对应平台时请查看<a href="https://github.com/styxyyc/Kazumi-Native/releases">全部版本</a>。<br>
   <a href="#安装到设备">安装与校验</a> · <a href="使用说明.md">使用说明</a> · <a href="KNOWN_ISSUES.md">已知问题</a> · <a href="CONTRIBUTING.md">参与开发</a>
 </p>
 
@@ -39,35 +40,17 @@
 
 ## 安装到设备
 
-下表区分当前源码的支持范围与上方 **0.2.4 历史下载包**。整合版仍是开发候选，发布情况以[版本与校验清单](Documentation/Releases.md)为准。
+在[最新正式版](https://github.com/styxyyc/Kazumi-Native/releases/latest)展开 **Assets**，按下表选择附件。各平台可能单独发布，若没有对应文件，请在[全部版本](https://github.com/styxyyc/Kazumi-Native/releases)中向前查找包含该平台的正式版。安装前核对同一发布页的 SHA-256。
 
-| 设备 | 当前源码最低要求 | 0.2.4 安装包 | 验证范围 |
+| 设备 | 当前源码最低要求 | 选择附件 | 安装方式 |
 | --- | --- | --- | --- |
-| iPhone | iOS 27 · arm64 | 未签名 IPA，需重签 | 模拟器通过，构建 8 真机重签待验证 |
-| iPad | iPadOS 27 · arm64 | 同一份 IPA，需重签 | 模拟器通过，构建 8 真机重签待验证 |
-| Mac | macOS 26 · Apple 芯片 | 通用 DMG，临时签名、未公证 | 历史包含 Intel，Intel 未经实机验证 |
+| iPhone | iOS 27 · arm64 | `Unsigned.ipa` | 自行重签后侧载 |
+| iPad | iPadOS 27 · arm64 | 与 iPhone 共用 IPA | 自行重签后侧载 |
+| Mac | macOS 26 · Apple 芯片 | `.dmg` 或应用 `.zip` | 退出旧版，将应用拖入「应用程序」 |
 
-[安装失败与升级自查](使用说明.md#安装与升级自查) · [各版本测试记录](TEST_REPORT.md)
+Mac 整合版使用临时签名，未经 Apple 公证，系统可能阻止启动。[历史 Mac 0.2.4 发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.3)中的安装包另含未经实机验证的 Intel 架构。移动版 0.2.4 构建 8 已通过模拟器回归，真机重签待验证。其他版本请查阅对应发布说明与[测试记录](TEST_REPORT.md)。
 
-### iPhone 与 iPad · iOS / iPadOS 27+
-
-1. [下载未签名 IPA](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.4/Kazumi-0.2.4-build8-Unsigned.ipa)。iPhone 和 iPad 共用一个文件，图标已经包含在内。
-2. 将 IPA 导入你信任的侧载工具，用自己的有效签名重签并安装。详细步骤见[安装说明](使用说明.md#安装到设备)。
-3. 打开 Kazumi，点 **＋ → 从“文件”选取** 播放自己的视频。手边没有视频时，选 **播放测试片** 即可试播。
-
-若直链打不开，到 [移动版发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.4)，展开 **Assets**，选 `Kazumi-0.2.4-build8-Unsigned.ipa`。本版已通过模拟器回归，真机重签安装仍待验证。
-
-[iPhone 与 iPad 版 0.2.4 · 构建 8](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.4) · 29.50 MiB · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.4/Kazumi-0.2.4-build8-Unsigned.ipa.sha256)
-
-### Mac · macOS 26+
-
-**整合版仅支持 Apple 芯片（arm64）。** 下方下载链接仍指向历史版本 0.2.4。
-
-**macOS 0.2.4 · 构建 7**　[下载 DMG](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.3/Kazumi-macOS-0.2.4.dmg) · [应用 ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.3/Kazumi-macOS-0.2.4.zip) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.3/Kazumi-macOS-0.2.4-SHA256SUMS.txt) · [使用说明](https://github.com/styxyyc/Kazumi-Native/blob/macos-v0.2.4/使用说明.md)
-
-打开 DMG，将 Kazumi 拖入「应用程序」。升级时请先退出旧版。历史 0.2.4 包含 Apple 芯片和 Intel 两种架构，Intel 未经实机验证。该版使用 ad hoc 临时签名，未经 Apple 公证，系统可能阻止启动。
-
-Mac 0.2.4 的安装包保留在 [v0.2.3 发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.3)。页尾自动生成的 Source code 对应移动版。如需复现该版，请使用 [Mac 源码与文档 ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.3/Kazumi-macOS-0.2.4-Source.zip) 或 [macos-v0.2.4 标签](https://github.com/styxyyc/Kazumi-Native/tree/macos-v0.2.4)。[当前三端工程](DEVELOPMENT.md)
+[安装步骤](使用说明.md#安装到设备) · [安装与升级自查](使用说明.md#安装与升级自查) · [历史安装包与校验值](Documentation/Releases.md)
 
 ## 技术架构
 
