@@ -2,6 +2,52 @@ import XCTest
 
 @MainActor
 final class SourceFlowTests: XCTestCase {
+    func testChangeOneSourceTitleKeepsRequestedEpisode() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-UITesting", "-fixtureSources", "-fixtureHomeRotation", "-fixtureSourceTitle",
+            "-TestRunId", UUID().uuidString, "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN",
+        ]
+        app.launchInPortrait()
+        defer { app.terminate() }
+        func tap(_ name: String) {
+            let button = app.buttons[name].firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 10), "未找到 \(name)")
+            button.tap()
+        }
+
+        tap("searchAllSources")
+        XCTAssertTrue(app.buttons["暮色湖畔 · 甲"].firstMatch.waitForExistence(timeout: 8))
+        let missing = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label BEGINSWITH %@", "未匹配的来源")).firstMatch
+        XCTAssertTrue(missing.waitForExistence(timeout: 5))
+        missing.tap()
+        tap("changeSourceTitle-乙")
+        tap("useOriginalSourceTitle")
+        tap("cancelSourceTitle")
+        tap("changeSourceTitle-乙")
+        let field = app.textFields["sourceTitleField"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "暮色湖畔")
+        tap("useOriginalSourceTitle")
+        XCTAssertEqual(field.value as? String, "Dusk")
+        tap("submitSourceTitle")
+        let result = app.buttons["Dusk · 乙"].firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["暮色湖畔 · 甲"].firstMatch.exists)
+        XCTAssertTrue(app.buttons["暮色湖畔 · 丙"].firstMatch.exists)
+        XCTAssertEqual(app.textFields["providerKeyword"].firstMatch.value as? String, "暮色湖畔")
+        result.tap()
+        let suggested = app.buttons["playMatchedEpisode"].firstMatch
+        XCTAssertTrue(suggested.waitForExistence(timeout: 8))
+        XCTAssertTrue(suggested.label.contains("第 7 集"))
+        suggested.tap()
+        let chapter = app.staticTexts["playingChapter"].firstMatch
+        XCTAssertTrue(chapter.waitForExistence(timeout: 12))
+        XCTAssertTrue(chapter.label.contains("第 7 集"))
+    }
+
     func testChooseFirstSourceAndReturnWithoutLosingTheEpisode() {
         continueAfterFailure = false
         let app = XCUIApplication()

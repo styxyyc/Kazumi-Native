@@ -15,7 +15,6 @@ struct RuleCatalogPage: View {
     @State private var loadError: String?
     @State private var query = ""
     @State private var config = false
-    @State private var address = ""
     @State private var error: String?
     @State private var revision = UUID()
     #if os(macOS)
@@ -43,18 +42,17 @@ struct RuleCatalogPage: View {
         #if DEBUG && (targetEnvironment(simulator) || os(macOS))
         if CatalogFixture.active { return "本机测试仓库" }
         #endif
-        return source.isEmpty ? "KazumiRules" : URL(string: source)?.host() ?? "自定义"
+        return store.bookmarks.label(store.bookmarks.origin(for: source))
     }
 
     var body: some View {
         List {
             Section {
-                Button {
-                    address = source
-                    config = true
-                } label: {
-                    LabeledContent("仓库地址", value: repositoryName)
-                }.disabled(installer.busy)
+                Button { config = true } label: {
+                    LabeledContent("当前仓库", value: repositoryName)
+                }
+                .disabled(installer.busy || confirmation != nil)
+                .accessibilityHint("选择或管理规则仓库")
                 if usesDefault {
                     RuleSourceMenu(compact: true)
                         .disabled(installer.busy || confirmation != nil)
@@ -96,18 +94,20 @@ struct RuleCatalogPage: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 let rows = filtered
+                let origin = RuleOrigin(repository: repository.base)
                 Section(query.trimmed.isEmpty ? "可用规则 · \(rows.count)" : "搜索结果 · \(rows.count)") {
                     if rows.isEmpty {
                         Text(index.isEmpty ? "仓库暂无可用规则" : "没有匹配的规则").foregroundStyle(.secondary)
                     }
                     ForEach(rows) { item in
                         CatalogRow(
-                            item: item, existing: store.rules.first { $0.id == item.id }, installer: installer,
+                            item: item, origin: origin, existing: store.rules.first { $0.id == item.id },
+                            installer: installer,
                             show: { selected = item },
                             apply: { kind in
                                 let plan = CatalogPlan(
                                     kind, from: [item], base: repository.base, installed: store.rules, single: true)
-                                confirmation = plan
+                                if plan.reviewCount > 0 { selected = item } else { confirmation = plan }
                             }
                         )
                         .disabled(store.loadError != nil)
@@ -165,18 +165,8 @@ struct RuleCatalogPage: View {
                 }
             }
         }
-        .alert("仓库根地址", isPresented: $config) {
-            TextField("留空使用官方仓库", text: $address).autocorrectionDisabled().preserveCase()
-                .inputKeyboard(.url)
-            Button("取消", role: .cancel) {}
-            Button("保存") {
-                do {
-                    _ = try RuleRepository(address)
-                    if source == address.trimmed { reloadIndex() } else { source = address.trimmed }
-                } catch { self.error = readableError(error) }
-            }
-        } message: {
-            Text("输入提供 index.json 的 HTTPS 目录。")
+        .sheet(isPresented: $config) {
+            RuleBookmarkSheet(bookmarks: store.bookmarks, source: source)
         }
         .alert(
             "确认仓库来源", isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }),
@@ -213,7 +203,11 @@ struct RuleCatalogPage: View {
             if !add.items.isEmpty {
                 batchButton("一键安装全部", symbol: "arrow.down.circle", id: "catalogInstallAll", plan: add)
             }
-            if update.items.isEmpty && add.items.isEmpty {
+            if update.reviewCount > 0 {
+                Label("\(update.reviewCount) 条同名规则需核对来源，一键操作会保留本地版本。", systemImage: "info.circle")
+                    .font(.footnote).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("catalogReviewCount")
+            } else if update.items.isEmpty && add.items.isEmpty {
                 Label("已全部安装，暂无更新", systemImage: "checkmark.circle").foregroundStyle(.secondary)
                     .accessibilityIdentifier("catalogComplete")
             }
@@ -253,7 +247,10 @@ struct RuleCatalogPage: View {
                 Button("重试失败项", systemImage: "arrow.clockwise") {
                     let retry = index.filter { result.failed[$0.id] != nil }
                     let plan = CatalogPlan(.retry, from: retry, base: repository.base, installed: store.rules)
-                    if plan.items.isEmpty { installer.clearResult() } else { confirmation = plan }
+                    if plan.items.isEmpty {
+                        installer.clearResult()
+                        if plan.reviewCount > 0 { error = "\(plan.reviewCount) 条同名规则需核对来源，已跳过重试。" }
+                    } else { confirmation = plan }
                 }.accessibilityIdentifier("catalogRetry")
             }
         }
@@ -323,18 +320,21 @@ struct RuleCatalogPage: View {
 }
 
 private struct CatalogRow: View {
+    @Environment(AppModel.self) private var app
     @Environment(\.dynamicTypeSize) private var fontSize
     let item: CatalogRule
+    let origin: RuleOrigin
     let existing: InstalledRule?
     let installer: CatalogInstaller
     let show: () -> Void
     let apply: (CatalogPlan.Kind) -> Void
 
-    private var canUpdate: Bool { existing.map { item.newer(than: $0.rule.version) } ?? false }
+    private var action: CatalogRule.Action { item.action(for: existing?.revision, from: origin) }
     private var pending: Bool { installer.downloading.contains(item.id) }
     private var failure: String? { installer.result?.failed[item.id] }
     private var version: String {
-        if let existing, canUpdate { return "v" + existing.rule.version + " → v" + item.version }
+        if let existing, action == .update { return "v" + existing.rule.version + " → v" + item.version }
+        if let existing, action == .review { return "已装 v\(existing.rule.version) · 仓库 v\(item.version)" }
         if let existing { return "v" + existing.rule.version + (existing.enabled ? "" : " · 停用") }
         return "v" + item.version
     }
@@ -357,8 +357,9 @@ private struct CatalogRow: View {
                         #else
                     .font(.caption).foregroundStyle(.secondary)
                         #endif
-                    if let source = existing?.repositorySource {
-                        Text("已安装文件来自 " + source.label).font(.caption).foregroundStyle(.secondary)
+                    if let existing {
+                        Text(app.ruleStore.bookmarks.label(existing.origin, endpoint: existing.repositorySource))
+                            .font(.caption).foregroundStyle(.secondary)
                     }
                     if let failure { Text(failure).font(.caption).foregroundStyle(.red) }
                 }
@@ -373,12 +374,18 @@ private struct CatalogRow: View {
 
             if pending {
                 ProgressView().accessibilityLabel("正在下载 " + item.name).frame(minWidth: 70, minHeight: 44)
-            } else if existing != nil && !canUpdate {
+            } else if action == .review {
+                Button("核对来源", action: show)
+                    .buttonStyle(.bordered).buttonBorderShape(.capsule)
+                    .disabled(installer.busy)
+                    .accessibilityLabel("核对来源 " + item.name)
+                    .accessibilityIdentifier("catalogReview-\(item.id)")
+            } else if action == .current {
                 Text("已安装").font(.subheadline).foregroundStyle(.secondary)
                     .accessibilityLabel(item.name + " 已安装")
                     .accessibilityIdentifier("installed-\(item.id)")
             } else {
-                let kind: CatalogPlan.Kind = canUpdate ? .update : .install
+                let kind: CatalogPlan.Kind = action == .update ? .update : .install
                 Button {
                     apply(kind)
                 } label: {

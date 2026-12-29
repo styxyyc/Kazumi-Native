@@ -83,6 +83,15 @@ struct PlaybackFixture: RuleTransport {
         guard active else { return }
         do {
             let arguments = ProcessInfo.processInfo.arguments
+            if arguments.contains("-fixtureSourceTitle") {
+                try app.ruleStore.install(["甲", "乙", "丙"].map(makeRule))
+                guard let file = Bundle.main.url(forResource: "Dusk", withExtension: "mp4") else {
+                    throw MediaError.badAddress
+                }
+                app.resolveTrack = { _ in file }
+                app.play(Show(id: -63_125, title: title, original: "Dusk", episodeCount: 7), episode: 7)
+                return
+            }
             if arguments.contains("-fixtureAdaptivePlayback") {
                 try app.ruleStore.install([makeRule()])
                 var firstProbe = true
@@ -186,6 +195,22 @@ struct PlaybackFixture: RuleTransport {
         // The second rule otherwise finishes just as the cancel control appears.
         if Self.home, ProcessInfo.processInfo.arguments.contains("-fixtureSlowLookup") {
             try await Task.sleep(for: .seconds(20))
+        }
+        if ProcessInfo.processInfo.arguments.contains("-fixtureSourceTitle") {
+            if url.path == "/show/42" {
+                return Data("""
+                    <html><body><ul><li><a href="/a/6.mp4">第 6 集</a></li>
+                    <li><a href="/a/7.mp4">第 7 集</a></li></ul></body></html>
+                    """.utf8)
+            }
+            guard url.path == "/search" else { throw MediaError.badAddress }
+            let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+            let title = rule.name == "乙" ? "Dusk" : Self.title
+            guard query?.first(where: { $0.name == "q" })?.value == title else {
+                return Data("<html><body></body></html>".utf8)
+            }
+            let hit = "<article><a href=\"/show/42\">\(title) · \(rule.name)</a></article>"
+            return Data("<html><body>\(hit)</body></html>".utf8)
         }
         if rule.name == Self.unavailable { throw MediaError.status(503) }
         guard rule.name == Self.provider else { throw MediaError.unexpectedData }

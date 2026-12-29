@@ -374,6 +374,7 @@ struct RuleSearchPage: View {
     @State private var input: String
     @State private var search = SourceSearch()
     @State private var verificationRule: SourceRule?
+    @State private var editingTitle: SourceSearch.Result?
     @State private var expanded = false
     @FocusState private var typing: Bool
 
@@ -402,7 +403,7 @@ struct RuleSearchPage: View {
             if !search.results.isEmpty {
                 if search.running || !search.pending.isEmpty || search.query != input.trimmed { progress }
                 ForEach(search.matches) { group in
-                    Section(group.provider.name) {
+                    Section(sourceLabel(group)) {
                         ForEach(group.hits) { hit in
                             NavigationLink {
                                 RoadPicker(rule: group.provider, hit: hit, request: request, choose: choose)
@@ -442,11 +443,21 @@ struct RuleSearchPage: View {
                 search.retry(only: rule.id, transport: app.ruleTransport)
             }
         }
+        .sheet(item: $editingTitle) { item in
+            SourceTitleEditor(item: item, original: request?.show.differentTitle, title: item.keyword) { title in
+                search.search(title, only: item.id, transport: app.ruleTransport)
+            }
+        }
+    }
+
+    private func sourceLabel(_ item: SourceSearch.Result) -> String {
+        item.keyword == search.query ? item.provider.name : "\(item.provider.name) · 搜索“\(item.keyword)”"
     }
 
     @ViewBuilder private var progress: some View {
         let count = search.results.count
-        let pending = search.pending.count
+        let remaining = search.pending
+        let pending = remaining.count
         Section {
             if search.running {
                 HStack {
@@ -461,7 +472,13 @@ struct RuleSearchPage: View {
                 }.accessibilityIdentifier("resumeSourceSearch")
             }
         } header: {
-            Text("搜索“\(search.query)”")
+            if let item = remaining.first, pending == 1, item.keyword != search.query {
+                Text(sourceLabel(item))
+            } else if remaining.contains(where: { $0.keyword != search.query }) {
+                Text("按各来源的片名搜索")
+            } else {
+                Text("搜索“\(search.query)”")
+            }
         }
     }
 
@@ -469,9 +486,18 @@ struct RuleSearchPage: View {
         ForEach(search.missing) { item in
             HStack(spacing: 14) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(item.provider.name)
+                    Text(sourceLabel(item))
                     Text(item.issue ?? "未找到匹配条目，请尝试其他片名。")
                         .font(.subheadline).foregroundStyle(.secondary)
+                    if item.issue == nil, request?.action == .play, search.results.count > 1 {
+                        Button("换片名搜索") {
+                            typing = false
+                            editingTitle = item
+                        }
+                        .buttonStyle(.borderless).disabled(search.running)
+                        .accessibilityLabel("在\(item.provider.name)换片名搜索")
+                        .accessibilityIdentifier("changeSourceTitle-\(item.id)")
+                    }
                 }
                 if item.issue != nil {
                     Spacer(minLength: 0)
@@ -493,6 +519,59 @@ struct RuleSearchPage: View {
         typing = false
         expanded = false
         search.search(text, providers: rules, transport: app.ruleTransport)
+    }
+}
+
+private struct SourceTitleEditor: View {
+    let item: SourceSearch.Result
+    let original: String?
+    @State var title: String
+    let search: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    private var canSubmit: Bool { !title.trimmed.isEmpty && title.trimmed != item.keyword }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("片名", text: $title)
+                        .preserveCase().autocorrectionDisabled()
+                        .submitLabel(.search).onSubmit { submit() }
+                        .accessibilityIdentifier("sourceTitleField")
+                    if let original, original != title.trimmed {
+                        Button("使用原名 · " + original) { title = original }
+                            .accessibilityIdentifier("useOriginalSourceTitle")
+                    }
+                } header: {
+                    Text("仅搜索“\(item.provider.name)”")
+                } footer: {
+                    Text("片名只会发送到这个来源，其他来源的搜索结果会保留。")
+                }
+            }
+            .formStyle(.grouped)
+            .navigationTitle("换片名搜索").inlineTitle()
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }.accessibilityIdentifier("cancelSourceTitle")
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("搜索", action: submit).disabled(!canSubmit)
+                        .accessibilityIdentifier("submitSourceTitle")
+                }
+            }
+        }
+        #if os(macOS)
+        .frame(minWidth: 380, minHeight: 240)
+        #else
+        .presentationDetents([.medium, .large])
+        #endif
+    }
+
+    private func submit() {
+        guard canSubmit else { return }
+        dismiss()
+        search(title.trimmed)
     }
 }
 

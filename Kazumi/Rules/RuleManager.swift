@@ -203,16 +203,18 @@ private struct RuleInfo: View {
     let rule: SourceRule
     @Environment(AppModel.self) private var app
     @State private var draft: DraftRule?
-    private var current: SourceRule { app.ruleStore.rules.first { $0.id == rule.id }?.rule ?? rule }
-    private var previous: SourceRule? { app.ruleStore.rules.first { $0.id == rule.id }?.previous }
+    private var installed: InstalledRule? { app.ruleStore.rules.first { $0.id == rule.id } }
+    private var current: SourceRule { installed?.rule ?? rule }
+    private var previous: SourceRule? { installed?.previous }
     @State private var restore = false
     @State private var notice: String?
     var body: some View {
         List {
             Section {
                 RuleLabel(rule: current)
-                if let source = app.ruleStore.rules.first(where: { $0.id == current.id })?.repositorySource {
-                    LabeledContent("文件来源", value: source.label)
+                if let installed {
+                    LabeledContent(
+                        "规则来源", value: app.ruleStore.bookmarks.label(installed.origin, endpoint: installed.repositorySource))
                 }
             }
             Section {
@@ -404,6 +406,7 @@ struct CatalogInstall: View {
     @Environment(\.dismiss) private var dismiss
     @State private var rule: SourceRule?
     @State private var fileSource: RuleEndpoint?
+    @State private var replacement: InstalledRule.Revision?
     @State private var failure: String?
     @State private var error: String?
     @State private var revision = 0
@@ -411,23 +414,38 @@ struct CatalogInstall: View {
     var body: some View {
         Group {
             if let rule {
-                let existing = app.ruleStore.rules.first { $0.id == rule.id }?.rule
-                let keepLocal =
-                    repository.base.absoluteString == RuleRepository.official
-                    && (existing.map { $0 != rule && !item.newer(than: $0.version) } ?? false)
+                let existing = app.ruleStore.rules.first { $0.id == rule.id }
+                let origin = RuleOrigin(repository: repository.base)
+                let bookmarks = app.ruleStore.bookmarks
+                let sourceName = bookmarks.label(origin, endpoint: fileSource)
+                let review = item.action(for: existing?.revision, from: origin) == .review
+                let keepLocal = existing.map { !item.canReplace($0.rule, from: origin) } ?? false
                 List {
                     Section {
                         RuleLabel(rule: rule)
-                        if let fileSource { LabeledContent("文件来源", value: fileSource.label) }
+                        LabeledContent("仓库来源", value: sourceName)
                     } footer: {
                         Text("只在确认来源可信且有使用权限时添加。安装后可随时停用或移除。")
                     }
-                    if let existing, existing != rule, !keepLocal {
-                        Text("将替换当前的 v" + existing.version + "，可在规则详情恢复上一版本。").font(.footnote).foregroundStyle(
-                            .orange)
-                        if existing.targets != rule.targets {
-                            Text("域名有变化。原域名为 " + existing.targets.joined(separator: "、") + "。更新后将暂停使用，请确认后重新启用。")
-                                .font(.footnote).foregroundStyle(.orange)
+                    if let existing, review || existing.rule != rule {
+                        Section(review ? "核对来源" : "已安装的规则") {
+                            LabeledContent(
+                                "已装 v" + existing.rule.version,
+                                value: bookmarks.label(existing.origin, endpoint: existing.repositorySource))
+                            if Set(existing.rule.targets) != Set(rule.targets) {
+                                LabeledContent("原域名", value: existing.rule.targets.joined(separator: "、"))
+                                LabeledContent("新域名", value: rule.targets.joined(separator: "、"))
+                                if !keepLocal {
+                                    Text("目标域名有变化，替换后会暂停使用，请核对后重新启用。")
+                                        .font(.footnote).foregroundStyle(.orange)
+                                }
+                            } else {
+                                Text("目标域名不变").font(.footnote).foregroundStyle(.secondary)
+                            }
+                            if review {
+                                Text("同名规则的来源不一致或尚未确认。一键更新和重试都会保留已装规则。")
+                                    .font(.footnote).foregroundStyle(.secondary)
+                            }
                         }
                     }
                     NavigationLink {
@@ -436,26 +454,33 @@ struct CatalogInstall: View {
                         Label("离线测试", systemImage: "testtube.2")
                     }
                     .accessibilityIdentifier("catalogLab")
-                    if keepLocal {
+                    if existing?.rule == rule {
+                        Label(review ? "内容一致，已保留原有来源" : "已安装当前版本", systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    } else if keepLocal {
                         Text("本地版本相同或更新，已保留本地规则。请刷新索引。")
                             .font(.footnote).foregroundStyle(.secondary)
-                    } else if existing != rule {
-                        Button(existing == nil ? "安装规则" : "替换已有规则", systemImage: "plus.circle.fill") {
-                            do {
-                                try CatalogInstaller.installPreview(
-                                    rule, source: fileSource, item: item,
-                                    expected: existing, store: app.ruleStore)
-                                dismiss()
-                            } catch {
-                                self.error = readableError(error)
-                            }
-                        }
                     } else {
-                        Label("已安装当前版本", systemImage: "checkmark.circle.fill").foregroundStyle(.secondary)
+                        Button(existing == nil ? "安装规则" : "替换已有规则", systemImage: "plus.circle.fill") {
+                            if review { replacement = existing?.revision }
+                            else { install(rule, origin: origin, expected: existing?.revision) }
+                        }
                     }
                     DisclosureGroup("查看 JSON") {
                         Text(rule.json).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
                     }
+                }
+                .alert(
+                    "确认替换已有规则？",
+                    isPresented: Binding(get: { replacement != nil }, set: { if !$0 { replacement = nil } }),
+                    presenting: replacement
+                ) { expected in
+                    Button("取消", role: .cancel) {}
+                    Button("替换已有规则", role: .destructive) {
+                        install(rule, origin: origin, expected: expected)
+                    }
+                } message: { expected in
+                    Text("用“\(sourceName)”的 v\(rule.version) 替换已装的 v\(expected.rule.version)。之后将跟随该仓库更新，可从规则详情恢复上一版。")
                 }
             } else if let failure {
                 LoadProblem(message: failure) { revision += 1 }
@@ -478,5 +503,13 @@ struct CatalogInstall: View {
             }
         }
         .statusMessage($error)
+    }
+
+    private func install(_ rule: SourceRule, origin: RuleOrigin, expected: InstalledRule.Revision?) {
+        do {
+            try CatalogInstaller.installPreview(
+                rule, source: fileSource, item: item, origin: origin, expected: expected, store: app.ruleStore)
+            dismiss()
+        } catch { self.error = readableError(error) }
     }
 }

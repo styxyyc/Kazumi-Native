@@ -1,5 +1,5 @@
 // Shared by Debug and Release on both platforms. Update together for a new build.
-MARKETING_VERSION = 0.2.9
-CURRENT_PROJECT_VERSION = 13
+MARKETING_VERSION = 0.3.0
+CURRENT_PROJECT_VERSION = 14
 // The release builder injects the full SHA from the checked-out source.
 KAZUMI_SOURCE_SHA = local

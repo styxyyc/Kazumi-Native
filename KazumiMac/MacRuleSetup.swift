@@ -178,7 +178,10 @@ struct MacInstallRulesButton: View {
             }
         }
         .onChange(of: app.network.ruleMode) { _, _ in pending = nil }
-        .onChange(of: source) { _, _ in pending = nil }
+        .onChange(of: source) { _, _ in
+            pending = nil
+            customSource = nil
+        }
         .alert(
             "确认仓库来源",
             isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
@@ -196,9 +199,12 @@ struct MacInstallRulesButton: View {
             ), presenting: customSource
         ) { address in
             Button("取消", role: .cancel) {}
-            Button("安装缺少的规则") { setup.install(source: address, store: app.ruleStore) }
+            Button("安装缺少的规则") {
+                if address == source { setup.install(source: address, store: app.ruleStore) }
+            }
         } message: { address in
-            Text("仓库地址 \(address)\n只添加缺少的规则，可用项会启用。请确认你信任此来源。")
+            let bookmarks = app.ruleStore.bookmarks
+            Text("来自“\(bookmarks.label(bookmarks.origin(for: address)))”。只添加缺少的规则，可用项会启用。请确认你信任此来源。")
         }
     }
 }

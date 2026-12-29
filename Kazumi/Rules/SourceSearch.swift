@@ -8,6 +8,7 @@ import Observation
 final class SourceSearch {
     struct Result: Identifiable, Sendable {
         let provider: SourceRule
+        let keyword: String
         var hits: [RuleHit] = []
         var issue: String?
         var verification = false
@@ -23,7 +24,7 @@ final class SourceSearch {
     var matches: [Result] { results.filter { !$0.hits.isEmpty } }
     var missing: [Result] { results.filter { $0.completed && $0.hits.isEmpty } }
     var failed: [Result] { results.filter { $0.issue != nil } }
-    var pending: [SourceRule] { results.compactMap { $0.completed ? nil : $0.provider } }
+    var pending: [Result] { results.filter { !$0.completed } }
 
     func open(_ text: String, providers: [SourceRule], transport: any RuleTransport) {
         guard results.isEmpty else { return }
@@ -35,8 +36,20 @@ final class SourceSearch {
         cancel()
         query = keyword
         var seen = Set<String>()
-        results = providers.filter { seen.insert($0.id).inserted }.map { Result(provider: $0) }
+        results = providers.filter { seen.insert($0.id).inserted }.map { Result(provider: $0, keyword: keyword) }
         run(pending, transport: transport)
+    }
+
+    /// Keep the alternate title on this page and send it only to the selected source.
+    func search(_ text: String, only id: String, transport: any RuleTransport) {
+        guard !running, results.count > 1, let keyword = text.nonEmpty,
+            let index = results.firstIndex(where: { $0.id == id })
+        else { return }
+        let current = results[index]
+        guard current.completed, current.issue == nil, current.hits.isEmpty, keyword != current.keyword else { return }
+        let next = Result(provider: current.provider, keyword: keyword)
+        results[index] = next
+        run([next], transport: transport)
     }
 
     func resume(transport: any RuleTransport) {
@@ -46,11 +59,13 @@ final class SourceSearch {
 
     func retry(only id: String? = nil, transport: any RuleTransport) {
         guard !running else { return }
-        let selected = failed.filter { id == nil || $0.id == id }.map(\.provider)
-        guard !selected.isEmpty else { return }
-        let reset = Set(selected.map(\.id))
-        for index in results.indices where reset.contains(results[index].id) {
-            results[index] = Result(provider: results[index].provider)
+        var selected: [Result] = []
+        for index in results.indices {
+            let item = results[index]
+            guard item.issue != nil, id == nil || id == item.id else { continue }
+            let next = Result(provider: item.provider, keyword: item.keyword)
+            results[index] = next
+            selected.append(next)
         }
         run(selected, transport: transport)
     }
@@ -62,20 +77,19 @@ final class SourceSearch {
         running = false
     }
 
-    private func run(_ selected: [SourceRule], transport: any RuleTransport) {
+    private func run(_ selected: [Result], transport: any RuleTransport) {
         guard !selected.isEmpty else { return }
         let key = UUID()
         generation = key
-        let keyword = query
         running = true
         operation = Task { [weak self] in
             await withTaskGroup(of: Result.self) { group in
                 var iterator = selected.makeIterator()
-                func add(_ provider: SourceRule) {
+                func add(_ item: Result) {
                     group.addTask {
-                        var result = Result(provider: provider)
+                        var result = item
                         do {
-                            result.hits = try await provider.search(keyword, using: transport)
+                            result.hits = try await item.provider.search(item.keyword, using: transport)
                         } catch {
                             result.verification = NetworkFailure.classify(error).kind == .verify
                             result.issue = readableError(error)
@@ -85,7 +99,7 @@ final class SourceSearch {
                     }
                 }
                 for _ in 0..<3 {
-                    if let provider = iterator.next() { add(provider) }
+                    if let item = iterator.next() { add(item) }
                 }
                 for await next in group {
                     guard !Task.isCancelled, let self, self.generation == key else {
@@ -95,7 +109,7 @@ final class SourceSearch {
                     if let index = self.results.firstIndex(where: { $0.id == next.id }) {
                         self.results[index] = next
                     }
-                    if let provider = iterator.next() { add(provider) }
+                    if let item = iterator.next() { add(item) }
                 }
             }
             guard let self, self.generation == key else { return }

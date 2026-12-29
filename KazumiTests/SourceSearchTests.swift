@@ -21,7 +21,10 @@ private actor CatalogQueryProbe: RuleTransport {
         let number = calls[rule.id]?.count
         try await Task.sleep(for: .milliseconds(word == "旧词" ? 800 : 105))
         if rule.name == "失败源" && number == 1 { throw MediaError.status(503) }
-        if rule.name == "无匹配" { return Data("<html><body></body></html>".utf8) }
+        if rule.name == "无匹配" || (rule.name == "乙" && word == "译名") {
+            return Data("<html><body></body></html>".utf8)
+        }
+        if word == "备用名" && number == 2 { throw MediaError.status(503) }
         return Data(
             """
             <html><body>
@@ -67,6 +70,52 @@ final class SourceSearchTests: XCTestCase {
         XCTAssertEqual(second.1["甲"], ["原片名"])
         XCTAssertTrue(search.failed.isEmpty)
         XCTAssertEqual(search.matches.map(\.id), ["甲", "乙", "失败源", "丙", "丁"])
+    }
+
+    func testChangeTitleOnlyForAnEmptySource() async throws {
+        let probe = CatalogQueryProbe()
+        let providers = try ["甲", "乙", "丙"].map(PlaybackFixture.makeRule)
+        let search = SourceSearch()
+        search.open("译名", providers: providers, transport: probe)
+        try await waitFor { !search.running }
+        XCTAssertEqual(search.missing.map(\.id), ["乙"])
+        XCTAssertTrue(search.failed.isEmpty)
+        let existing = search.matches.map(\.hits)
+        search.search("  ", only: "乙", transport: probe)
+        search.search("原名", only: "甲", transport: probe)
+        XCTAssertFalse(search.running)
+        search.search(" 原名 ", only: "乙", transport: probe)
+        try await waitFor { !search.running }
+        let calls = await probe.stats().1
+        XCTAssertEqual(calls, ["甲": ["译名"], "乙": ["译名", "原名"], "丙": ["译名"]])
+        XCTAssertEqual(search.query, "译名")
+        XCTAssertEqual(search.matches.map(\.id), ["甲", "乙", "丙"])
+        XCTAssertEqual(search.matches.filter { $0.id != "乙" }.map(\.hits), existing)
+        XCTAssertEqual(search.matches.first { $0.id == "乙" }?.hits.first?.title, "原名")
+
+        search.search("新片名", providers: providers, transport: probe)
+        try await waitFor { !search.running }
+        let updated = await probe.stats().1
+        XCTAssertEqual(updated["乙"], ["译名", "原名", "新片名"])
+        XCTAssertTrue(search.matches.allSatisfy { $0.keyword == "新片名" })
+    }
+
+    func testChangedTitleSurvivesRetryAndResume() async throws {
+        let probe = CatalogQueryProbe()
+        let search = SourceSearch()
+        search.open("译名", providers: try ["甲", "乙"].map(PlaybackFixture.makeRule), transport: probe)
+        try await waitFor { !search.running }
+        search.search("备用名", only: "乙", transport: probe)
+        try await waitFor { !search.running }
+        XCTAssertEqual(search.failed.map(\.id), ["乙"])
+        search.retry(only: "乙", transport: probe)
+        search.cancel()
+        XCTAssertEqual(search.pending.map(\.keyword), ["备用名"])
+        search.resume(transport: probe)
+        try await waitFor { !search.running }
+        let calls = await probe.stats().1
+        XCTAssertEqual(calls, ["甲": ["译名"], "乙": ["译名", "备用名", "备用名"]])
+        XCTAssertEqual(search.matches.last?.hits.first?.title, "备用名")
     }
 
     func testCancelResumeAndReplaceSearch() async throws {

@@ -4,7 +4,7 @@ import XCTest
 @testable import Kazumi
 
 private actor SampleCatalog: RuleCatalogProviding {
-    nonisolated let base = URL(string: "https://catalog.example.org/test")!
+    nonisolated let base: URL
     let index: RuleCatalogIndex
     let errors: Set<Int>
     let newHost: Set<Int>
@@ -16,8 +16,10 @@ private actor SampleCatalog: RuleCatalogProviding {
 
     init(
         count: Int = 14, version: String = "1.0", errors: Set<Int> = [], changed: Set<Int> = [],
-        mismatch: Set<Int> = [], slowAfter: Int? = nil
+        mismatch: Set<Int> = [], slowAfter: Int? = nil,
+        base: URL = URL(string: "https://catalog.example.org/test")!
     ) throws {
+        self.base = base
         let descriptions = (0..<count).map { ["name": "r\($0)", "version": version] }
         index = try RuleCatalogIndex(data: JSONEncoder().encode(descriptions))
         self.errors = errors
@@ -115,6 +117,48 @@ final class CatalogInstallerTests: XCTestCase {
         XCTAssertEqual(added.installed, 1)
         XCTAssertEqual(store.rules.map(\.id), ["r0", "r1", "r2", "r3"])
         XCTAssertEqual(store.rules[1].rule.version, "1.9")
+    }
+
+    func testOtherRepositoryAndLocalEditRequireReviewUntilConfirmed() async throws {
+        defer { clean() }
+        let first = try SampleCatalog(count: 2, base: URL(string: "https://catalog.example.org/Test/")!)
+        let store = RuleStore(file: file)
+        _ = try await run(.install, first, store: store)
+        try store.enable("r0", false)
+        let edit = try SourceRule.importing(RuleExample.json.replacingOccurrences(of: "本地练习", with: "r1"))
+        try store.install(edit, replacing: "r1")
+
+        let second = try SampleCatalog(count: 3)
+        _ = try await run(.install, second, store: store)
+        let next = try SampleCatalog(count: 3, version: "2.0")
+        let oldOrigin = RuleOrigin(repository: first.base)
+        let newOrigin = RuleOrigin(repository: next.base)
+        XCTAssertNotEqual(oldOrigin, newOrigin)
+        XCTAssertEqual(newOrigin, RuleOrigin(repository: URL(string: "https://CATALOG.example.org:443/test/")!))
+        XCTAssertFalse(try String(contentsOf: file, encoding: .utf8).contains("catalog.example.org"))
+        let reopened = RuleStore(file: file)
+        XCTAssertEqual(reopened.rules.map(\.origin), [oldOrigin, .local, newOrigin])
+        let retry = CatalogPlan(.retry, from: next.index.rules, base: next.base, installed: reopened.rules)
+        XCTAssertEqual(retry.reviewCount, 2)
+        XCTAssertEqual(retry.items.map(\.id), ["r2"])
+        let report = try await run(.update, next, store: reopened)
+        let requests = await next.visited
+        XCTAssertEqual(requests, [2])
+        XCTAssertEqual(report.installed, 1)
+        XCTAssertEqual(reopened.rules[1].rule, edit.first)
+
+        let item = try XCTUnwrap(next.index.rules.first)
+        let existing = reopened.rules[0].revision
+        let replacement = try await next.download(item)
+        try CatalogInstaller.installPreview(
+            replacement, source: nil, item: item, origin: newOrigin, expected: existing, store: reopened)
+        let restored = RuleStore(file: file)
+        XCTAssertEqual(restored.rules[0].origin, newOrigin)
+        XCTAssertEqual(restored.rules[0].rule, replacement)
+        XCTAssertFalse(restored.rules[0].enabled)
+        try restored.restore(item.id)
+        XCTAssertEqual(restored.rules[0].revision, existing)
+        XCTAssertFalse(restored.rules[0].enabled)
     }
 
     func testSingleSuccessfulInstallDoesNotMoveRowsForAResultBanner() async throws {

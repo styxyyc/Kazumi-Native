@@ -1,5 +1,6 @@
 import SwiftUI
 import AVFoundation
+import CryptoKit
 import Foundation
 import KazumiCore
 
@@ -214,17 +215,47 @@ enum LocalFiles {
     }
 }
 
+enum RuleOrigin: Codable, Hashable, Sendable {
+    case official, local
+    case custom(Data)
+
+    init(repository base: URL) {
+        // All five official routes share the same logical base. A custom
+        // repository uses the HTTPS index path, including its case and escapes.
+        self = base.absoluteString == RuleRepository.official ? .official : .custom(Self.indexKey(base))
+    }
+
+    static func indexKey(_ base: URL) -> Data {
+        let host = base.host()?.lowercased() ?? ""
+        let path = base.appendingPathComponent("index.json").path(percentEncoded: true)
+        let key = "\(host):\(base.port ?? 443)\(path)"
+        return Data(SHA256.hash(data: Data(key.utf8)))
+    }
+}
+
 struct InstalledRule: Codable, Identifiable, Sendable {
     var rule: SourceRule
     var enabled: Bool
     var previous: SourceRule?
     var repositorySource: RuleEndpoint?
     var previousSource: RuleEndpoint?
+    var storedOrigin: RuleOrigin?
+    var previousOrigin: RuleOrigin?
     var id: String { rule.id }
+
+    // Only official downloads recorded an endpoint before origins were saved.
+    var origin: RuleOrigin? { storedOrigin ?? repositorySource.map { _ in .official } }
+
+    struct Revision: Equatable, Sendable {
+        let rule: SourceRule
+        let origin: RuleOrigin?
+    }
+    var revision: Revision { Revision(rule: rule, origin: origin) }
 }
 
 @MainActor @Observable
 final class RuleStore {
+    let bookmarks: RuleBookmarks
     private(set) var rules: [InstalledRule] = []
     private(set) var loadError: String?
     private(set) var enabled: [SourceRule] = []
@@ -252,6 +283,7 @@ final class RuleStore {
     private let file: URL
     private let defaults: UserDefaults
     init(file: URL = LocalFiles.rules, defaults: UserDefaults = .kazumi) {
+        bookmarks = RuleBookmarks(defaults: defaults)
         self.file = file
         self.defaults = defaults
         automaticMatching = defaults.playbackEnabled("automaticSourceMatching")
@@ -287,7 +319,7 @@ final class RuleStore {
 
     func install(
         _ incoming: [SourceRule], replacing oldID: String? = nil,
-        sources: [String: RuleEndpoint] = [:]
+        sources: [String: RuleEndpoint] = [:], origin: RuleOrigin = .local
     ) throws {
         var next = rules
         guard !incoming.isEmpty, incoming.unique().count == incoming.count else {
@@ -301,20 +333,26 @@ final class RuleStore {
                 throw MediaError.message("已有同名规则。请另取一个名称，或从原规则进入编辑。")
             }
         }
+        var didInstall = false
         for item in incoming {
             let active = item.canExecute && !item.deprecated
+            let source = sources[item.id]
+            let installedOrigin: RuleOrigin = source == nil ? origin : .official
             if let index = next.firstIndex(where: { $0.id == item.id }) {
                 let old = next[index]
                 guard old.rule != item else { continue }
                 let sameHosts = Set(old.rule.targets) == Set(item.targets)
                 next[index] = InstalledRule(
                     rule: item, enabled: old.enabled && active && sameHosts, previous: old.rule,
-                    repositorySource: sources[item.id], previousSource: old.repositorySource)
+                    repositorySource: source, previousSource: old.repositorySource,
+                    storedOrigin: installedOrigin, previousOrigin: old.origin)
             } else {
-                next.append(InstalledRule(rule: item, enabled: active, repositorySource: sources[item.id]))
+                next.append(
+                    InstalledRule(rule: item, enabled: active, repositorySource: source, storedOrigin: installedOrigin))
             }
+            didInstall = true
         }
-        try save(next)
+        if didInstall { try save(next) }
     }
     func restore(_ id: String) throws {
         var next = rules
@@ -327,7 +365,8 @@ final class RuleStore {
             && Set(old.rule.targets) == Set(previous.targets)
         next[index] = InstalledRule(
             rule: previous, enabled: enabled, previous: old.rule,
-            repositorySource: old.previousSource, previousSource: old.repositorySource)
+            repositorySource: old.previousSource, previousSource: old.repositorySource,
+            storedOrigin: old.previousOrigin, previousOrigin: old.origin)
         try save(next)
     }
     func enable(_ id: String, _ enabled: Bool) throws {

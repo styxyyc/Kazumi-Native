@@ -21,6 +21,20 @@ extension RuleRepository: RuleCatalogProviding {
     }
 }
 
+extension CatalogRule {
+    enum Action { case install, update, review, current }
+
+    func action(for installed: InstalledRule.Revision?, from origin: RuleOrigin) -> Action {
+        guard let installed else { return .install }
+        guard installed.origin == origin else { return .review }
+        return newer(than: installed.rule.version) ? .update : .current
+    }
+
+    func canReplace(_ installed: SourceRule, from origin: RuleOrigin) -> Bool {
+        origin != .official || newer(than: installed.version)
+    }
+}
+
 /// Freeze the candidates and the exact local versions seen when the user chose this action.
 /// A later edit to a local rule must win over an in-flight download from an older screen.
 struct CatalogPlan: Identifiable, Sendable {
@@ -32,9 +46,11 @@ struct CatalogPlan: Identifiable, Sendable {
     let id = UUID()
     let kind: Kind
     let base: URL
+    let origin: RuleOrigin
     let items: [CatalogRule]
-    let previous: [String: SourceRule]
+    let previous: [String: InstalledRule.Revision]
     let skipped: Int
+    let reviewCount: Int
     let single: Bool
 
     func preview(repository: String, mode: RuleSourceMode) -> String {
@@ -44,23 +60,32 @@ struct CatalogPlan: Identifiable, Sendable {
         let alternate =
             mode == .automatic && items.first?.indexSource != nil
             ? "文件也可能来自索引一致的其他候选入口。可在“规则仓库加速”固定来源。" : ""
-        return "索引来自 \(source)。将\(kind.rawValue)\(names)\(more)。\(alternate)\n\n新规则可用时会启用，更新若改变目标域名会暂停使用。请确认你信任来源。"
+        let review = reviewCount > 0 ? "另有 \(reviewCount) 条同名规则需核对来源，本次跳过。" : ""
+        return "索引来自 \(source)。将\(kind.rawValue)\(names)\(more)。\(alternate)\(review)\n\n新规则可用时会启用，更新若改变目标域名会暂停使用。请确认你信任来源。"
     }
 
     init(_ kind: Kind, from index: [CatalogRule], base: URL, installed: [InstalledRule], single: Bool = false) {
         self.kind = kind
         self.base = base
         self.single = single
-        let previous = Dictionary(uniqueKeysWithValues: installed.map { ($0.id, $0.rule) })
+        let origin = RuleOrigin(repository: base)
+        self.origin = origin
+        let previous = Dictionary(uniqueKeysWithValues: installed.map { ($0.id, $0.revision) })
         self.previous = previous
         var ids = Set<String>()
+        var review = 0
         let selected = index.filter { item in
             guard ids.insert(item.id).inserted else { return false }
-            if let local = previous[item.id] {
-                return kind != .install && item.newer(than: local.version)
+            switch item.action(for: previous[item.id], from: origin) {
+            case .install: return kind != .update
+            case .update: return kind != .install
+            case .current: return false
+            case .review:
+                review += 1
+                return false
             }
-            return kind != .update
         }
+        reviewCount = review
         items = selected
         skipped = index.count - selected.count
     }
@@ -133,15 +158,18 @@ final class CatalogInstaller {
     /// Install the exact bytes already shown in the details view. Do not
     /// refetch a moving rule after the user has reviewed its domains.
     static func installPreview(
-        _ rule: SourceRule, source: RuleEndpoint?, item: CatalogRule,
-        expected: SourceRule?, store: RuleStore
+        _ rule: SourceRule, source: RuleEndpoint?, item: CatalogRule, origin: RuleOrigin,
+        expected: InstalledRule.Revision?, store: RuleStore
     ) throws {
         guard rule.id == item.id, rule.version == item.version,
-            store.rules.first(where: { $0.id == rule.id })?.rule == expected
+            store.rules.first(where: { $0.id == rule.id })?.revision == expected
         else {
             throw MediaError.message("本地规则或仓库内容已变化，请重新核对。")
         }
-        try store.install([rule], sources: source.map { [rule.id: $0] } ?? [:])
+        if let expected, !item.canReplace(expected.rule, from: origin) {
+            throw MediaError.message("本地版本相同或更新，已保留本地规则。")
+        }
+        try store.install([rule], sources: source.map { [rule.id: $0] } ?? [:], origin: origin)
     }
 
     private struct Download: Sendable {
@@ -197,7 +225,7 @@ final class CatalogInstaller {
             for item in batch {
                 guard let rule = verified[item.id] else { continue }
                 let current = store.rules.first { $0.id == item.id }
-                guard current?.rule == plan.previous[item.id] else {
+                guard current?.revision == plan.previous[item.id] else {
                     report.skipped += 1
                     continue
                 }
@@ -205,7 +233,7 @@ final class CatalogInstaller {
             }
             if !accepted.isEmpty {
                 do {
-                    try store.install(accepted, sources: sources)
+                    try store.install(accepted, sources: sources, origin: plan.origin)
                     report.installed += accepted.count
                     for rule in accepted where store.rules.first(where: { $0.id == rule.id })?.enabled == false {
                         report.paused.insert(rule.id)
