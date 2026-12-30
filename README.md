@@ -16,11 +16,11 @@
   <a href="Documentation/Brand/AppleDevices.svg"><img src="Documentation/Brand/AppleDevices.svg" width="100%" alt="Kazumi Native 在 iPhone、iPad 和 Mac 上的界面"></a>
 </p>
 
-<!-- release ios button 0.4.0.24 -->
-<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.4.0"><img src="Documentation/Brand/DownloadMobile.svg" width="210" alt="iPhone / iPad 0.4.0 · 构建 24 · IPA 发布页"></a>
+<!-- release ios button 0.4.1.25 -->
+<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.4.1"><img src="Documentation/Brand/DownloadMobile.svg" width="210" alt="iPhone / iPad 0.4.1 · 构建 25 · IPA 发布页"></a>
 <!-- /release -->
-<!-- release macos button 0.4.0.24 -->
-<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.4.0"><img src="Documentation/Brand/DownloadMac.svg" width="210" alt="Mac 0.4.0 · 构建 24 · DMG 发布页"></a>
+<!-- release macos button 0.4.1.25 -->
+<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.4.1"><img src="Documentation/Brand/DownloadMac.svg" width="210" alt="Mac 0.4.1 · 构建 25 · DMG 发布页"></a>
 <!-- /release -->
 
 <p align="center">
@@ -46,18 +46,18 @@
 
 **没找到或播不了**　可以只为未命中的来源换片名。在手动搜索、加载规则索引或播放遇到连接问题时，可从「公开内容代理」检查设置，返回后手动重试。已经开始播放时，看到「换线路」可从当前进度尝试同集的另一条线路。使用[指定代理](Documentation/PlaybackNetwork.md#指定代理下的能力)时自动匹配优先找同集 HLS 点播。手选 HTTPS MP4 需逐集确认，站点须支持精确区间读取和强版本标识。无法核实代理出口会停止播放，系统也可能预读整片。
 
-**播放与弹幕**　当前源码可在进度条旁显示本机已加载、过滤后的本集弹幕分布，默认关闭。仍用原滑块定位。
+**播放与弹幕**　在弹幕设置中开启「进度条显示弹幕分布」，可查看本机已加载的本集弹幕在各时段的数量。分布随偏移和过滤设置变化，默认关闭。拖动原来的滑块即可定位。
 
 [播放手势与键盘](使用说明.md#播放操作) · [跳过片头片尾](使用说明.md#续播和片头片尾) · [离线观看](使用说明.md#离线观看) · [清理缓存](使用说明.md#清理海报和缩略图) · [网络诊断](Documentation/NetworkAcceptance.md) · [Metal 增强](Documentation/SuperResolution.md)
 
 ## 安装到设备
 
-<!-- release ios links 0.4.0.24 -->
-[iPhone / iPad 0.4.0 · 构建 24](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.4.0) · [IPA](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.4.0/Kazumi-iOS-iPadOS-0.4.0-build24-efe946507529-Unsigned.ipa) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.4.0/SHA256SUMS.txt)
+<!-- release ios links 0.4.1.25 -->
+[iPhone / iPad 0.4.1 · 构建 25](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.4.1) · [IPA](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.4.1/Kazumi-iOS-iPadOS-0.4.1-build25-4bd1fd407d45-Unsigned.ipa) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.4.1/SHA256SUMS.txt)
 <!-- /release -->
 
-<!-- release macos links 0.4.0.24 -->
-[Mac 0.4.0 · 构建 24](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.4.0) · [DMG](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.4.0/Kazumi-macOS-arm64-0.4.0-build24-efe946507529-AdHoc.dmg) · [ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.4.0/Kazumi-macOS-arm64-0.4.0-build24-efe946507529-AdHoc.zip) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.4.0/SHA256SUMS.txt)
+<!-- release macos links 0.4.1.25 -->
+[Mac 0.4.1 · 构建 25](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.4.1) · [DMG](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.4.1/Kazumi-macOS-arm64-0.4.1-build25-4bd1fd407d45-AdHoc.dmg) · [ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.4.1/Kazumi-macOS-arm64-0.4.1-build25-4bd1fd407d45-AdHoc.zip) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.4.1/SHA256SUMS.txt)
 <!-- /release -->
 
 [其他平台与预览版](Documentation/OtherPlatforms.md) · [全部发布](https://github.com/styxyyc/Kazumi-Native/releases)
