@@ -36,6 +36,15 @@ import SwiftUI
 
     func armDismissal(_ session: PlaybackSession) {
         hide?.cancel()
+        #if DEBUG && targetEnvironment(simulator)
+        // After the menu closes, XCTest reads the new item's first displayed time from the pause button.
+        let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("-UITesting"), arguments.contains("-observeEpisodeRestart"),
+            session.index != session.queue.initial
+        {
+            return
+        }
+        #endif
         #if os(iOS)
         guard !UIAccessibility.isVoiceOverRunning else { return }
         #else
