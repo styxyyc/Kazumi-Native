@@ -96,6 +96,10 @@ import KazumiCore
         operation = Task { [weak self, weak session] in
             do {
                 try Task.checkCancellation()
+                if session?.requiresMP4Proxy == true {
+                    guard case .proxy = snapshot.route, let rule = track.rule, session?.permitsRule(rule) == true
+                    else { throw PlaybackFailure(.preparing, .init(.policy, proxy: true)) }
+                }
                 if let plan {
                     let result = try await plan.race.best(seed: plan.seed, keepRunnerUp: keepSpare)
                     guard let self, let session, self.valid(session, token, epoch: epoch) else { return }
@@ -133,11 +137,29 @@ import KazumiCore
                         throw NetworkFailure(.policy)
                     }
                 }
-                if automatic, !renewingRelay, let rule = track.rule,
+                if !renewingRelay, let rule = track.rule,
                     try HLSGrant.canSkipProxyMP4(page: track.url, media: url, rule: rule, snapshot: snapshot)
                 {
-                    guard let self, let session, self.valid(session, token, epoch: epoch) else { return }
-                    self.skipProgressiveMP4(in: session, rule: rule)
+                    if automatic || session?.queue.manualRuleSelection == false {
+                        guard let self, let session, self.valid(session, token, epoch: epoch) else { return }
+                        if automatic {
+                            self.skipProgressiveMP4(in: session, rule: rule, epoch: epoch)
+                        } else {
+                            session.requestMP4Selection(rule: rule, epoch: epoch)
+                        }
+                        return
+                    }
+                    self?.stage = .preparing
+                    guard url.scheme?.lowercased() == "https", session?.beginProxyMP4(rule: rule) == true else {
+                        throw PlaybackFailure(.preparing, .init(.policy, proxy: true))
+                    }
+                    let reader = try await MP4RangeReader.open(
+                        page: track.url, media: url, rule: rule, snapshot: snapshot, token: token)
+                    guard let self, let session, self.valid(session, token, epoch: epoch) else {
+                        reader.stop()
+                        return
+                    }
+                    session.resolved(reader, rule: rule)
                     return
                 }
                 var relay: PlaybackRelay?
@@ -171,7 +193,7 @@ import KazumiCore
 
     /// Nothing was sent for this media URL. Prefer an already listed HLS road
     /// for the exact episode, without previewing it or resolving extra pages.
-    private func skipProgressiveMP4(in session: PlaybackSession, rule: SourceRule) {
+    private func skipProgressiveMP4(in session: PlaybackSession, rule: SourceRule, epoch: NetworkEpoch) {
         let unavailable = PlaybackFailure(.preparing, .init(.policy, proxy: true))
         let seed = session.queue
         guard !session.showingSheet, !session.engine.ready, !seed.isTest, !seed.request.download,
@@ -187,7 +209,7 @@ import KazumiCore
             // Only the existing lookup may advance. This message is for exhaustion.
             next(lookup, in: session, after: unavailable)
         } else {
-            session.failOpening(unavailable)
+            session.requestMP4Selection(rule: rule, epoch: epoch)
         }
     }
 

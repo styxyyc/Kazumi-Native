@@ -40,7 +40,7 @@
 
 导入 MKV 前可检查不兼容的副轨。符合条件的低清 SDR HLS 点播可选用 [Metal 增强](Documentation/SuperResolution.md)。在设置中分别选择资料、图片与规则仓库的访问方式，遇到断流可查看[分阶段诊断](Documentation/NetworkAcceptance.md)。失败面板出现「换线路」时，可从当前进度尝试同集的另一条线路。规则安装成功不保证每集都能播放。
 
-使用[指定代理](Documentation/PlaybackNetwork.md#指定代理下的能力)时，首次自动匹配遇到已核准来源的普通 MP4 时，会跳过该文件并继续查找同一集的 HLS 点播。此模式不支持直接播放远程 MP4。手动选择的来源保持不变。无法确认代理出口时停止播放。
+使用[指定代理](Documentation/PlaybackNetwork.md#指定代理下的能力)时，首次自动匹配遇到已核准来源的普通 MP4 时，会跳过该文件并继续查找同一集的 HLS 点播。从已启用规则手动选择 HTTPS MP4 时，若站点支持精确区间读取且能核实强版本标识与代理出口，内置播放器可按段读取。仅匹配到明确的本集 MP4 且只缺手选时，请核对集号再点「使用这条线路」。系统可能预读整片。无法确认代理出口时停止播放。
 
 [![Mac 上的葬送的芙莉莲，播放、追番和双列分集](Documentation/Screenshots/Mac-Detail.jpg)](Documentation/Screenshots/Mac-Detail.jpg)
 

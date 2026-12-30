@@ -25,6 +25,8 @@ final class PlaybackSession {
     let together = WatchTogether()
     let renderer: RendererSession
     private(set) var resolvedURL: URL?
+    private(set) var requiresMP4Proxy = false
+    private var pendingMP4: (token: PlaybackToken, epoch: NetworkEpoch)?
     private(set) var resolving = false
     private(set) var comparingSources = false
     private let coordinator: PlaybackRecoveryCoordinator
@@ -86,7 +88,24 @@ final class PlaybackSession {
         return track.episodeLabel + "  " + title
         #endif
     }
-    var issue: String? { problem ?? engine.problem }
+    var issue: String? {
+        if pendingMP4 != nil {
+            guard mp4ToConfirm != nil else { return "来源或网络已变更，请重新选择视频源。" }
+            return "《\(show.title)》\(track.episodeLabel) · \(track.provider)（MP4）"
+        }
+        guard let text = problem ?? engine.problem else { return nil }
+        guard requiresMP4Proxy, let failure else { return text }
+        if let rule = track.rule, !permitsRule(rule) { return "原规则已停用或变更，请点“换源”重新选择。" }
+        guard case .proxy = CatalogRouting.shared.route else {
+            return "本集使用的指定代理已关闭或不可用。请恢复代理，或点“换源”重新选择。"
+        }
+        if (failure.reason.kind == .invalidData || failure.reason.kind == .segment),
+            failure.reason.status == nil || failure.reason.status == 200 || failure.reason.status == 416
+        {
+            return "无法按需读取这条 MP4。来源需支持分段读取，并能确认文件版本一致。请点“换源”选择其他线路。"
+        }
+        return text
+    }
     var loadingText: String {
         #if os(macOS)
         if recoveringSource { return "缓冲较久，正在试播备用源" }
@@ -136,7 +155,7 @@ final class PlaybackSession {
 
     func playNextNow() {
         guard upcomingSeconds != nil else { return }
-        didFinish()
+        didFinish(advanceRequested: true)
     }
 
     var canSynchronize: Bool {
@@ -340,6 +359,7 @@ final class PlaybackSession {
             show: show.id, number: track.number, temporary: queue.isTest,
             restore: UserDefaults.kazumi.playbackEnabled("rememberText"))
         resolvedURL = nil
+        pendingMP4 = nil
         openingFailure = nil
         finished = false
         showNext = false
@@ -376,6 +396,7 @@ final class PlaybackSession {
 
     func resolved(_ url: URL, relay: PlaybackRelay?) {
         resolving = false
+        requiresMP4Proxy = false
         resolvedURL = url
         if let relay {
             observations?.acceptedRelay()
@@ -387,8 +408,65 @@ final class PlaybackSession {
         if !intent.shouldPlay { engine.setPlaying(false) }
     }
 
+    // Only offered after origin validation, before any media request.
+    func requestMP4Selection(rule: SourceRule, epoch: NetworkEpoch) {
+        let snapshot = CatalogRouting.shared.snapshot
+        guard permitsRule(rule), case .proxy = snapshot.route,
+            epoch == snapshot.transportEpoch, snapshot.path?.status != .unsatisfied,
+            !queue.manualRuleSelection, !queue.isTest, !queue.request.download, show.id > 0,
+            !showingSheet, queue.request.number == track.number, queue.lookup?.hasNext != true,
+            queue.hasSingleMatch(for: track, rule: rule)
+        else {
+            failOpening(.init(.preparing, .init(.policy, proxy: true)))
+            return
+        }
+        pendingMP4 = (playbackToken, epoch)
+        endOpening(preserveCheckpoint: true)
+    }
+
+    var mp4ToConfirm: PlaybackToken? {
+        guard let pendingMP4, accepts(pendingMP4.token),
+            pendingMP4.epoch == CatalogRouting.shared.snapshot.transportEpoch,
+            let rule = track.rule, permitsRule(rule)
+        else { return nil }
+        return pendingMP4.token
+    }
+
+    func confirmMP4(_ token: PlaybackToken) {
+        guard mp4ToConfirm == token, !showingSheet else { return }
+        queue.lookup = nil
+        queue.manualRuleSelection = true
+        automaticSource = false
+        requiresMP4Proxy = true
+        retry()
+    }
+
+    func beginProxyMP4(rule: SourceRule) -> Bool {
+        guard queue.manualRuleSelection, queue.lookup == nil, !automaticSource,
+            !queue.isTest, !queue.request.download, queue.binding?.ruleID == rule.id
+        else { return false }
+        // Keep a retry or a network change from handing this item to a direct player.
+        requiresMP4Proxy = true
+        return permitsRule(rule)
+    }
+
+    func resolved(_ reader: MP4RangeReader, rule: SourceRule) {
+        resolving = false
+        engine.load(reader, resumeAt: pendingResume) { [weak self] token in
+            guard let self else { return false }
+            return accepts(token) && permitsRule(rule)
+        }
+        if !intent.shouldPlay { engine.setPlaying(false) }
+    }
+
     func failOpening(_ failure: PlaybackFailure, preserveCheckpoint: Bool = false) {
+        pendingMP4 = nil
         observations?.fail(failure)
+        openingFailure = failure
+        endOpening(preserveCheckpoint: preserveCheckpoint)
+    }
+
+    private func endOpening(preserveCheckpoint: Bool) {
         startup.cancel()
         queue.lookup?.cancelPending()
         coordinator.stopMonitoring()
@@ -396,7 +474,6 @@ final class PlaybackSession {
         engine.stop()
         resolving = false
         comparingSources = false
-        openingFailure = failure
         controls = true
         updateSystem(playing: false)
     }
@@ -443,6 +520,7 @@ final class PlaybackSession {
 
     private func didBecomeReady() {
         observations?.reached(.preparing)
+        if engine.hasReadyMP4 { observations?.receivedMP4Data() }
         awaitingFrame = sourcePerformance == nil && queue.binding != nil && track.rule != nil
         startup.ready(waitForFrame: awaitingFrame && startup.automatic && intent.shouldPlay)
         queue.lookup = nil
@@ -469,11 +547,13 @@ final class PlaybackSession {
         armDismissal()
     }
 
-    func select(_ newIndex: Int, fromBeginning: Bool = false) {
+    func select(_ newIndex: Int, fromBeginning: Bool = false, userInitiated: Bool = true) {
         guard !closed, !renderer.active, !renderer.preparing, queue.tracks.indices.contains(newIndex) else {
             return
         }
         save()
+        requiresMP4Proxy = false
+        queue.manualRuleSelection = userInitiated && !automaticSource && queue.binding != nil
         // A deliberate restart also includes the opening credits.
         open(newIndex, resume: fromBeginning ? 0 : nil)
     }
@@ -484,6 +564,7 @@ final class PlaybackSession {
         let position = same && !finished && !openingPending ? recoveryPosition : nil
         let resumePlaying = same ? intent.requested : true
         save()
+        requiresMP4Proxy = false
         automaticSource = fresh.lookup != nil && fresh.binding?.requiresExplicitNumbers == true
         queue = fresh
         index = fresh.initial
@@ -497,7 +578,11 @@ final class PlaybackSession {
         binding.road = next
         binding.roadName = nil
         binding.numbering = binding.requiresExplicitNumbers == true ? .labels : nil
-        do { replace(try Playlist.provider(request, rule: rule, match: binding, roads: queue.roads)) } catch {
+        do {
+            var selected = try Playlist.provider(request, rule: rule, match: binding, roads: queue.roads)
+            selected.manualRuleSelection = true
+            replace(selected)
+        } catch {
             notice = readableError(error)
         }
     }
@@ -537,7 +622,7 @@ final class PlaybackSession {
         }
     }
 
-    private func didFinish() {
+    private func didFinish(advanceRequested: Bool = false) {
         guard !finished, !closed, !renderer.active else { return }
         let advance = nextAllowed
         together.leave()
@@ -545,14 +630,14 @@ final class PlaybackSession {
         startup.cancel()
         finished = true
         engine.setPlaying(false)
-        engine.closeRelay()
+        engine.closeTransport()
         save(completed: true)
         if endOfEpisodeSleep {
             endOfEpisodeSleep = false
             controls = true
             flash("本集已结束")
         } else if advance {
-            select(index + 1)
+            select(index + 1, userInitiated: advanceRequested)
         } else {
             controls = true; showNext = hasNext
         }
@@ -578,6 +663,7 @@ final class PlaybackSession {
         if renderer.active { renderer.play(enabled); return }
         if enabled && renderer.stage == .loading { return }
         intent.request(enabled)
+        if mp4ToConfirm != nil { return }
         if resumeConnection() { return }
         if enabled && issue != nil {
             retry()
@@ -589,7 +675,7 @@ final class PlaybackSession {
             fastForward(false)
         }
         if enabled && finished {
-            if engine.usesRelay { open(index, resume: 0); return }
+            if engine.usesControlledTransport { open(index, resume: 0); return }
             finished = false; showNext = false
             stopAfterCurrent = false
             engine.seek(0)
@@ -772,7 +858,8 @@ final class PlaybackSession {
 
     private(set) var lastInfuseAttemptFailed = false
     var allowsExport: Bool {
-        !engine.usesRelay && !engine.waitingForConnection && CatalogRouting.shared.route == .system
+        !requiresMP4Proxy && !engine.usesControlledTransport && !engine.waitingForConnection
+            && CatalogRouting.shared.route == .system
     }
 
     func external(includeSubtitle: Bool = false) async {
@@ -855,9 +942,14 @@ extension PlaybackSession {
 
     func networkChanged(configurationChanged: Bool, snapshot: NetworkSnapshot = CatalogRouting.shared.snapshot) {
         guard !closed, !track.url.isFileURL else { return }
+        if let pendingMP4, pendingMP4.epoch != snapshot.transportEpoch {
+            failOpening(.init(.preparing, .init(.policy, proxy: true)))
+            return
+        }
         queue.lookup?.cancelPending()
         let requiresNewAsset =
-            engine.usesRelay || (configurationChanged && snapshot.route != .system && resolvedURL != nil)
+            engine.usesControlledTransport || (requiresMP4Proxy && resolving)
+            || (configurationChanged && snapshot.route != .system && resolvedURL != nil)
         guard requiresNewAsset || engine.waitingForConnection || (resolving && !engine.ready) else { return }
         if engine.ready {
             save()

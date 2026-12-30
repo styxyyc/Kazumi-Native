@@ -16,15 +16,25 @@
 
 ## 指定代理下的能力
 
-首次自动选源时，若解析结果明确为远程 `.mp4`，先核对规则、页面、媒体地址和 Referer。核对通过后跳过该文件，不请求 MP4。优先从已取得的线路中按明确集号选择同集 HLS，再按需沿用本次查找剩余的来源，原 25 秒总时限不变。HLS 仍须通过回环授权及逐请求代理检查。手动选择和刷新失效地址不走这条路径。代理或权限校验失败时停止。
+首次自动选源时，若解析结果明确为远程 `.mp4`，先核对规则、页面、媒体地址和 Referer。核对通过后跳过该文件，不请求 MP4。优先从已取得的线路中按明确集号选择同集 HLS，再按需沿用本次查找剩余的来源，原 25 秒总时限不变。HLS 仍须通过回环授权及逐请求代理检查。手动选择和刷新失效地址不走这条路径。仅匹配到编号明确的本集 MP4 且只缺手选时，在媒体请求前停下等待确认。点「使用这条线路」后重查规则、网络和播放项，再重新解析。代理或权限校验失败时停止。
 
 | 环节 | 处理 | 仍待验证 |
 | --- | --- | --- |
 | 公开 HTTP 请求与站点网页 | 使用 [URLSession 代理配置](https://developer.apple.com/documentation/foundation/urlsessionconfiguration/proxyconfigurations) 与 [WebKit 代理配置](https://developer.apple.com/documentation/webkit/wkwebsitedatastore/proxyconfigurations-cdc1)，关闭 [allowFailover](https://developer.apple.com/documentation/network/proxyconfiguration/allowfailover)。每站临时隔离。网页主文档失败单独处理，第三方子帧不能把 Cookie 带回规则。 | 真机用自有代理核对成功和拒绝，另查跨站重定向、证书错误和断线。 |
 | 用户主动原站验证 | 仅在原站页面手动完成，按规则、版本、站点和网络代次限制临时会话。只回收精确域名、未过期且符合范围的 Cookie。空闲 15 分钟淘汰。 | 站点如果要求跨域确认，可能需换源。 |
-| [AVURLAsset](https://developer.apple.com/documentation/avfoundation/avurlasset) | 普通系统播放不推测真实出口。指定代理下的远程播放仅允许下述会话内的 HTTPS HLS 点播。不给系统播放器不受控的远程媒体地址。 | [事务指标](https://developer.apple.com/documentation/foundation/urlsessiontasktransactionmetrics/isproxyconnection)只能表明观察到代理连接。还需自有代理和原站两侧记录核对出口。 |
+| [AVURLAsset](https://developer.apple.com/documentation/avfoundation/avurlasset) | 普通系统播放不推测真实出口。指定代理下，HTTPS HLS 点播通过会话回环，符合条件的手选 HTTPS MP4 通过原生资源加载器读取。不给系统播放器不受控的远程媒体地址。 | [事务指标](https://developer.apple.com/documentation/foundation/urlsessiontasktransactionmetrics/isproxyconnection)只能表明观察到代理连接。还需自有代理和原站两侧记录核对出口。 |
 | [系统下载](https://developer.apple.com/documentation/avfoundation/avassetdownloadurlsession) | 指定代理下无全程出口保证，拒绝新下载，取消未完成的系统传输。已下载和本地文件保留。 | 实机复核切换时的在途任务、进程重启和后台交付。 |
 | 其他服务 | 账号、同步和个人服务遵循各自连接设置，不向公共线路转发。 | 公开内容代理不代表设备全局代理。 |
+
+## 手选 HTTPS MP4
+
+仅对用户从已启用规则手动确认的条目或线路使用 [区间读取器](../Core/Sources/KazumiCore/Playback/MP4RangeReader.swift)。自动连播不继承手选。探测文件长度和强 ETag 后，后续请求使用 If-Range，每段最多 256 KiB。逐次要求代理观测、HTTP 206、准确的 Content-Range、字节数、文件长度和版本。核实失败停止，不退回直连。
+
+[原生资源加载器](../Kazumi/Playback/MP4ResourceLoader.swift)按播放器请求交付字节，不开回环端口，不将原地址交给外部播放、投屏或预览。取消定位会撤销相应读取，切集、关闭或网络失效时释放传输。指定代理下下载限制不变。
+
+**实际指定代理，40 秒无声样片。** Mac 无窗口联合实测中，一份 40 秒无声样片在首个采样窗口内已读取全部 2,186,718 字节。定位到 14 秒时已在缓冲内，恢复后有画面。未证明缓冲外远跳节省流量，未验证在线音频、长片预读上限或所有真机。
+
+**模拟受限网络，20 分钟无声样片。** 后续在 Mac 使用真实 AVPlayer 和本机文件模拟区间读取。缓冲充足时加载器暂缓新读取，已有请求可能仍在传输。这次暂停后的两秒内没有新增请求或交付字节，从缓冲区外跳到 900 秒后续播至 901 秒。该结果不代表实网远跳表现，也不保证暂停后流量为零。
 
 ## 受控回环
 

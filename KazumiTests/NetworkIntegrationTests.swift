@@ -101,6 +101,22 @@ final class NetworkIntegrationTests: XCTestCase {
     }
     #endif
 
+    func testReadyProxyMP4ConfirmsOnlyMediaTransfer() throws {
+        let proxy = try CatalogProxy(kind: .http, host: "127.0.0.1", port: 18374)
+        let report = PlaybackObservations(local: false, route: .proxy(proxy))
+        XCTAssertFalse(report.summary.contains(where: \.proxyObserved))
+        report.reached(.preparing)
+        report.receivedMP4Data()
+        let rows = report.summary
+        let media = try XCTUnwrap(rows.first { $0.step == .playback(.segment) })
+        XCTAssertEqual(media.target, .mp4Range)
+        XCTAssertEqual(media.result, .observed)
+        XCTAssertEqual(rows.filter(\.proxyObserved), [media])
+        for stage in [PlaybackStage.manifest, .audio] {
+            XCTAssertEqual(rows.first { $0.step == .playback(stage) }?.result, .notObserved)
+        }
+    }
+
     func testWKStoreNeverFallsBackOrPersists() throws {
         let proxy = try CatalogProxy(kind: .http, host: "127.0.0.1", port: 18374)
         let first = try ProviderWebsite.makeStore(for: .proxy(proxy))

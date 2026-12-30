@@ -32,6 +32,14 @@ import KazumiCore
         reached(.manifest)
     }
 
+    // A ready MP4 item has consumed verified ranges beyond the two-byte probe.
+    func receivedMP4Data() {
+        guard mode == .proxy, target == .player, rows[.segment] == nil else { return }
+        rows[.segment] = Row(
+            .playback(.segment), target: .mp4Range, mode: mode, result: .observed,
+            proxyObserved: true, elapsed: start.duration(to: clock.now))
+    }
+
     func fail(_ failure: PlaybackFailure?) {
         guard let failure, failure.reason.kind != .cancelled else { return }
         rows[failure.stage] = record(failure.stage, .failed(failure.reason.kind), status: failure.reason.status)
@@ -57,7 +65,7 @@ import KazumiCore
     }
 
     private func record(_ stage: PlaybackStage, _ result: Row.Result, status: Int? = nil) -> Row {
-        // Only a validated upstream relay transfer provides proxy evidence.
+        // Relay evidence applies only to its manifest and media transfers.
         // An audible signal cannot be inferred from a track or player rate.
         let verified =
             target == .relay && mode == .proxy && result == .observed

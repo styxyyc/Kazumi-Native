@@ -24,6 +24,7 @@ public struct NetworkDiagnostic: Sendable, Equatable {
         case github = "规则 1 GitHub Raw", gitCode = "规则 2 GitCode", jsDelivr = "规则 3 jsDelivr"
         case ghProxy = "规则 4 gh-proxy", ghFast = "规则 5 ghfast"
         case custom = "自定义 1", player = "当前视频", relay = "受控回环", local = "本地文件", unknown = "未知"
+        case mp4Range = "MP4 分段读取"
 
         init(_ source: RuleEndpoint?) {
             switch source {

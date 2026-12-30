@@ -242,8 +242,12 @@ struct CatalogProxySettings: View {
                 Label("公开番剧资料、海报和规则的网络请求", systemImage: "checkmark.circle")
                 Label("视频页面使用按站点隔离的临时会话。账号、同步与个人媒体服务另按系统设置连接。", systemImage: "info.circle")
                 Label(
-                    "指定代理支持已授权的 HLS 点播，包括规则播放页指定的公开 HTTPS 媒体站。播放时通过本机临时端口传输，关闭投屏与外部播放。遇到跨站重定向、加密清单或无法确认代理出口时停止。",
+                    "已授权的 HLS 点播仍通过本机临时端口传输。遇到跨站重定向或加密清单时停止。",
                     systemImage: "lock.shield")
+                Label(
+                    "手动选择已启用规则的 HTTPS MP4 时，来源须支持按段读取，并能确认各段属于同一文件版本。",
+                    systemImage: "film")
+                Label("两种播放方式均关闭投屏和外部播放。无法确认指定代理时停止播放。", systemImage: "network")
                 Label("系统下载无法保证代理出口，启用指定代理会停止未完成的下载。本地文件和已下载剧集仍可播放。", systemImage: "arrow.down.circle")
                     .foregroundStyle(.secondary)
             }.font(.subheadline)

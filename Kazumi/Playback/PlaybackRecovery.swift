@@ -50,15 +50,17 @@ struct PlaybackRecovery: View {
     }
 
     private func status(compact: Bool) -> some View {
-        VStack(spacing: compact ? 6 : 10) {
+        let confirming = session.mp4ToConfirm != nil
+        return VStack(spacing: compact ? 6 : 10) {
             if !compact {
                 if session.issue == nil {
                     ProgressView().controlSize(.large).tint(.white)
                 } else {
-                    Image(systemName: "exclamationmark.triangle").font(.largeTitle).accessibilityHidden(true)
+                    Image(systemName: confirming ? "play.circle" : "exclamationmark.triangle")
+                        .font(.largeTitle).accessibilityHidden(true)
                 }
             }
-            Text(session.issue == nil ? "加载时间较长" : "暂时无法播放")
+            Text(confirming ? "确认本集线路" : (session.issue == nil ? "加载时间较长" : "暂时无法播放"))
                 .font(.title3.bold()).accessibilityAddTraits(.isHeader)
             Text(message).font(.body).foregroundStyle(.white.opacity(0.86))
             if session.recoveryPosition > 0.5 {
@@ -76,9 +78,16 @@ struct PlaybackRecovery: View {
             Button("继续等待") { session.continueWaiting() }
                 .accessibilityIdentifier("keepWaiting")
         }
-        Button("重试", systemImage: "arrow.clockwise") { session.retry() }
-            .tint(.white).foregroundStyle(.black).buttonStyle(.glassProminent)
-            .accessibilityIdentifier("retryPlayback")
+        Group {
+            if let token = session.mp4ToConfirm {
+                Button("使用这条线路", systemImage: "checkmark") { session.confirmMP4(token) }
+                    .accessibilityIdentifier("confirmMatchedMP4")
+            } else {
+                Button("重试", systemImage: "arrow.clockwise") { session.retry() }
+                    .accessibilityIdentifier("retryPlayback")
+            }
+        }
+        .tint(.white).foregroundStyle(.black).buttonStyle(.glassProminent)
         if !session.queue.isTest {
             if !app.discovery.offline, session.recoveryRoad != nil {
                 let token = session.playbackToken
