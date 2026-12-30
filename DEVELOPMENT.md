@@ -48,6 +48,8 @@ xcodebuild -project Kazumi.xcodeproj -scheme Kazumi -configuration Release \
 
 打包时将 `.builds/Device/Build/Products/Release-iphoneos/Kazumi.app` 放在 ZIP 顶层的 `Payload/` 目录下，保留主程序执行权限，扩展名用 `.ipa`。分发构建开启 `DEPLOYMENT_POSTPROCESSING` 以去除调试符号。签名前请复查产物中没有本机路径、测试参数、签名材料或描述文件。
 
+Mac 发行包须保留资源中的 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)，包括 Anime4K 着色器与权重的两处版权声明和完整 MIT 许可。封版时核对 ZIP 和 DMG 中的应用资源。
+
 ## 运行含真实系统播放器的测试
 
 先在工程根目录准备用于验证 HLS、下载和同步的本机回环服务。保持终端运行，在 Xcode 选一台模拟器执行 **Product → Test**。本轮常规字号回归的具体筛选参数见[测试命令](TEST_REPORT.md#使用常规字号复测)。

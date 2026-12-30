@@ -19,11 +19,24 @@ private extension SDRDisplayState {
         case .external: "原画 · 画中画或外部播放"
         case .limited: "原画 · 功耗或温度限制"
         case .noScale: "原画 · 当前尺寸无需或不适合放大"
+        #if os(macOS)
+        case let .enhanced(source, surface):
+            "双三次 · " + Self.pixels(source, surface)
+        case let .anime4K(source, surface):
+            "Anime4K · " + Self.pixels(source, surface)
+        #else
         case let .enhanced(source, surface):
             "已增强 · 输入 \(Int(source.width))×\(Int(source.height)) 像素"
                 + " · 渲染画布 \(Int(surface.width))×\(Int(surface.height)) 像素"
+        #endif
         }
     }
+
+    #if os(macOS)
+    private static func pixels(_ source: CGSize, _ surface: CGSize) -> String {
+        "输入 \(Int(source.width))×\(Int(source.height)) · 画布 \(Int(surface.width))×\(Int(surface.height)) 像素"
+    }
+    #endif
 }
 
 // Opening the options normally pauses playback and restores native video.
@@ -109,7 +122,16 @@ struct PlaybackOptions: View {
         let dimensions = size.width > 0 ? "\(Int(size.width)) × \(Int(size.height))" : nil
         guard engine.hasNetworkStream && engine.resolution.enhanceOnline else { return dimensions }
         let display = engine.resolution.onlineDisplay
+        #if os(macOS)
+        switch display {
+        case .enhanced, .anime4K:
+            if engine.playing { return display.pictureDescription }
+            return dimensions.map { "原画 · " + $0 } ?? "原画"
+        default: break
+        }
+        #else
         if case .enhanced = display { return display.pictureDescription }
+        #endif
         return [display.pictureDescription, dimensions].compactMap { $0 }.joined(separator: " · ")
     }
 
@@ -255,6 +277,16 @@ struct PlaybackOptions: View {
                         }.padding(.vertical, 4)
                     }
                     .accessibilityIdentifier("onlineVideoEnhancement")
+                    #if os(macOS)
+                    if control.enhanceOnline {
+                        Picker("增强算法", selection: $control.useAnime4K) {
+                            Text("双三次").tag(false)
+                            Text("Anime4K（实验性）").tag(true)
+                        }
+                        .pickerStyle(.menu)
+                        .accessibilityIdentifier("onlineVideoAlgorithm")
+                    }
+                    #endif
                 } else if let plan = engine.resolution.plan {
                     ResolutionOption(plan: plan, control: engine.resolution)
                 }

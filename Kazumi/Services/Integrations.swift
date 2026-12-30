@@ -71,9 +71,12 @@ final class Integrations {
     @ObservationIgnored private var identityRevision = 0
     private(set) var artwork: TMDBArtwork?
     private(set) var comments: DandanPlay?
-    private(set) var davFolder: URL?
-    @ObservationIgnored private(set) var webDAV: WebDAVStore?
-    private(set) var links: [Int: TMDBSeason] = [:]
+    private var dav: (id: UUID, folder: URL, store: WebDAVStore)?
+    var davFolder: URL? { dav?.folder }
+    var webDAV: WebDAVStore? { dav?.store }
+    var davConnectionID: UUID? { dav?.id }
+    private let unreadableLinks: Bool
+    private(set) var links: [Int: TMDBSeason]
     private(set) var restoring = false
     private(set) var issue: String?
     private var restored = false
@@ -87,11 +90,10 @@ final class Integrations {
         #endif
         self.vault = vault ?? CredentialVault(service: service)
         self.mappingKey = mappingKey ?? service + ".series"
-        if let data = UserDefaults.standard.data(forKey: self.mappingKey),
-            let saved = try? JSONDecoder().decode([Int: TMDBSeason].self, from: data)
-        {
-            links = saved
-        }
+        let stored = UserDefaults.standard.object(forKey: self.mappingKey)
+        let saved = (stored as? Data).flatMap { try? JSONDecoder().decode([Int: TMDBSeason].self, from: $0) }
+        unreadableLinks = stored != nil && saved == nil
+        links = saved ?? [:]
     }
 
     func restore() async {
@@ -120,9 +122,9 @@ final class Integrations {
             }
         } catch { issue = readableError(error) }
         do {
-            if let login = try await vault.read(WebDAVLogin.self, for: .webDAV) {
-                webDAV = WebDAVStore(login: login)
-                davFolder = login.folder
+            // Retrying another service must not invalidate a live WebDAV preview.
+            if dav == nil, let login = try await vault.read(WebDAVLogin.self, for: .webDAV), dav == nil {
+                attachDAV(WebDAVStore(login: login), folder: login.folder)
             }
         } catch { issue = readableError(error) }
         #if DEBUG && (targetEnvironment(simulator) || os(macOS))
@@ -188,18 +190,24 @@ final class Integrations {
         let result = try await client.read()
         try Task.checkCancellation()
         try await vault.save(login, for: .webDAV)
-        webDAV = client
-        davFolder = login.folder
+        attachDAV(client, folder: login.folder)
         return result
+    }
+
+    // Two accounts can use the same folder. A preview belongs to one connection.
+    func attachDAV(_ store: WebDAVStore, folder: URL) {
+        dav = (UUID(), folder, store)
     }
 
     func removeDAV() async throws {
         try await vault.remove(.webDAV)
-        webDAV = nil
-        davFolder = nil
+        dav = nil
     }
 
     func setSeries(_ season: TMDBSeason?, for id: Int) throws {
+        guard !unreadableLinks else {
+            throw MediaError.message("无法读取已有的 TMDB 季度关联，已保留原数据，本次更改未保存。")
+        }
         var next = links
         next[id] = season
         UserDefaults.standard.set(try JSONEncoder().encode(next), forKey: mappingKey)

@@ -68,6 +68,29 @@ private func copy(_ name: String, _ bytes: Int64) -> SavedFile {
     #expect(library.entries[2]?.files[3] == shared)
 }
 
+@Test func storageCountsPartialPackageOnlyOnLastReference() throws {
+    let legacy = Data(#"{"name":"a.mp4","displayName":"A","bytes":60,"downloaded":true,"added":0}"#.utf8)
+    let known = try JSONDecoder().decode(SavedFile.self, from: legacy)
+    #expect(!known.sizeIncomplete)
+    let shared = SavedFile(
+        name: "b.movpkg", displayName: "B", bytes: 40, downloaded: true,
+        assetPath: "Library/Test/b.movpkg", sizeIncomplete: true)
+    var library = MediaLibrary()
+    library.edit(Show(id: 1, title: "甲")) { $0.files = [1: known, 2: shared] }
+    library.edit(Show(id: 2, title: "乙")) { $0.files[1] = shared }
+
+    let restored = try MediaLibrary.decode(MediaLibrary.encoder().encode(library))
+    let storage = LocalMedia(restored)
+    #expect(storage.totalBytes == 100 && storage.sizeIncomplete)
+    let first = try #require(storage.groups.first { $0.id == 1 })
+    #expect(first.bytes == 100 && first.sizeIncomplete)
+    let oneGroup = storage.estimatedSize(for: Set(first.copies))
+    #expect(oneGroup.bytes == 60 && !oneGroup.incomplete)
+    let all = storage.estimatedSize(for: storage.copies)
+    #expect(all.bytes == 100 && all.incomplete)
+    #expect(storage.estimatedBytes(for: storage.copies) == all.bytes)
+}
+
 @Test func storageCleanupUsesTheLastStorageReference() {
     var library = MediaLibrary()
     let file = copy("clip.mp4", 192)

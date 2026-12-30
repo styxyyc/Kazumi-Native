@@ -10,7 +10,7 @@
 | 效率 | Clamp Highlights、Restore CNN M、Restore CNN S |
 | 质量 | Clamp Highlights、Restore CNN VL |
 
-上游有片段和计算着色器两套实现，计算模式还会针对 Android 选择移动版。抽查 Restore CNN S 与 VL 的输出宽高指令和卷积依赖，其特征图从输入的 MAIN 尺寸继承，负责画面修复。原版还有播放器自身的画面显示缩放。本工程没有移入上游着色器、卷积权重或 mpv。
+上游有片段和计算着色器两套实现，计算模式还会针对 Android 选择移动版。抽查 Restore CNN S 与 VL 的输出宽高指令和卷积依赖，其特征图从输入的 MAIN 尺寸继承，负责画面修复。原版还有播放器自身的画面显示缩放。Mac 端只移植了 bloc97 Anime4K 的 Upscale CNN x2 S 着色器与权重。播放器仍使用系统框架，没有引入 mpv。
 
 ## 本地文件的硬件超分
 
@@ -33,7 +33,9 @@
 - [帧映射](../Kazumi/Playback/SDRUpscaling/SDRVideoFrame.swift)直接把 8 位 NV12 的 IOSurface 亮度与色度平面映射成 Metal 纹理，兼容设备压缩形式。应用侧无 CPU 像素复制或回读。按 [Core Video 的生命周期要求](https://developer.apple.com/documentation/corevideo/cvmetaltexturecachecreatetexturefromimage%28_%3A_%3A_%3A_%3A_%3A_%3A_%3A_%3A_%3A%29)，持有原帧和两张纹理直至命令完成。换源和尺寸变化时清理缓存，每次最多提交一帧。
 - 色彩转换保留帧声明的 SDR RGB 色彩空间。SMPTE C 与 EBU 3213 标清片源若只有原色和传递函数，则用 Core Video 合成配置，避免一律按 BT.709 显示。无法确定对应配置、使用扩展范围或只有色彩空间中标有 PQ、HLG 时保留系统原画。
 - [计算着色器](../Kazumi/Playback/SDRUpscaling/SDRBicubicFilter.swift)使用 Catmull-Rom 双三次亮度重采样、双线性色度采样以及 BT.601 或 BT.709 矩阵。只在需要放大时绘制，单边倍率最多 2 倍，整幅输出最多 2560 × 1440 个像素。采用[同一套取景计算](../Core/Sources/KazumiCore/Playback/SDRScalePlan.swift)处理完整画面与居中裁切。
-- 这是空间重采样。当前没有神经网络推理、Anime4K 权重或第三方着色器。以后可实现 `SDRComputeFilter`，在同一命令缓冲区加入其他计算步骤。时钟、回退和提交仍由显示层管理。
+- 双三次是默认的空间重采样算法。iPhone 和 iPad 沿用这条路径。Apple 芯片 Mac 播放符合条件的在线 HLS 时，可在「播放选项」开启「低清画面增强」，再切换「增强算法 → Anime4K（实验性）」。[Mac 实现](../KazumiMac/Anime4KFilter.swift)将 bloc97 Anime4K v4.0.1 的 Upscale CNN x2 S 着色器与权重移植到 Metal，仅包含这一种模型。版权与 MIT 许可见[第三方声明](../THIRD_PARTY_LICENSES.md)。
+- 切换算法只改变显示，沿用同一播放项、时间轴和下载内容。暂停显示原画，恢复后查看控制栏的实际状态。GPU 计算可能增加耗电。无需放大、内嵌字幕、外接播放或温度限制等情况下会回到原画。本地文件的 VideoToolbox 设置和 Matroska 导入方式保持不变。
+- Mac 调试窗口用自制 HLS 在同一播放项上从原画切到双三次、Anime4K，再切回双三次与原画。程序切换应用状态时图层收到 320 × 180 到 640 × 360 的画面。此次未验证鼠标操作、长时间播放、主观画质或能耗。
 
 ### 手机、平板与桌面播放器
 

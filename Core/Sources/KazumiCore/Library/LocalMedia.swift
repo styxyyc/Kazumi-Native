@@ -25,6 +25,7 @@ public struct LocalMedia: Sendable {
         public let show: Show
         public let copies: [MediaCopy]
         public let bytes: Int64
+        public let sizeIncomplete: Bool
         public var id: Int { show.id }
     }
 
@@ -32,16 +33,20 @@ public struct LocalMedia: Sendable {
     public let copies: Set<MediaCopy>
     public let watched: Set<MediaCopy>
     public let totalBytes: Int64
+    public var sizeIncomplete: Bool { !incompleteKeys.isEmpty }
     private let counts: [String: Int]
+    private let incompleteKeys: Set<String>
 
     public init(_ library: MediaLibrary) {
         var groups: [Group] = []
         var copies: Set<MediaCopy> = []
         var watched: Set<MediaCopy> = []
         var counts: [String: Int] = [:]
+        var incompleteKeys = Set<String>()
         var total: Int64 = 0
         for entry in library.entries.values where !entry.files.isEmpty {
             var size: Int64 = 0
+            var incomplete = false
             var items: [MediaCopy] = []
             var seen = Set<String>()
             for (episode, file) in entry.files.sorted(by: { $0.key < $1.key }) {
@@ -49,17 +54,23 @@ public struct LocalMedia: Sendable {
                 items.append(copy)
                 copies.insert(copy)
                 if entry.progress[episode]?.completed == true { watched.insert(copy) }
-                if seen.insert(file.storageKey).inserted { size = Self.add(bytes: file.bytes, to: size) }
-                if counts[file.storageKey] == nil { total = Self.add(bytes: file.bytes, to: total) }
-                counts[file.storageKey, default: 0] += 1
+                let key = file.storageKey
+                if file.sizeIncomplete {
+                    incomplete = true
+                    incompleteKeys.insert(key)
+                }
+                if seen.insert(key).inserted { size = Self.add(bytes: file.bytes, to: size) }
+                if counts[key] == nil { total = Self.add(bytes: file.bytes, to: total) }
+                counts[key, default: 0] += 1
             }
-            groups.append(Group(show: entry.show, copies: items, bytes: size))
+            groups.append(Group(show: entry.show, copies: items, bytes: size, sizeIncomplete: incomplete))
         }
         self.groups = groups.sorted { $0.bytes == $1.bytes ? $0.id < $1.id : $0.bytes > $1.bytes }
         self.copies = copies
         self.watched = watched
         self.totalBytes = total
         self.counts = counts
+        self.incompleteKeys = incompleteKeys
     }
 
     private static func add(bytes: Int64, to total: Int64) -> Int64 {
@@ -68,15 +79,23 @@ public struct LocalMedia: Sendable {
     }
 
     /// Counts each physical file only after its last reference has been selected.
-    public func estimatedBytes(for selection: Set<MediaCopy>) -> Int64 {
+    public func estimatedSize(for selection: Set<MediaCopy>) -> (bytes: Int64, incomplete: Bool) {
         var included: [String: Int] = [:]
         var result: Int64 = 0
+        var incomplete = false
         for copy in selection where copies.contains(copy) {
             let key = copy.file.storageKey
             included[key, default: 0] += 1
-            if included[key] == counts[key] { result = Self.add(bytes: copy.file.bytes, to: result) }
+            if included[key] == counts[key] {
+                result = Self.add(bytes: copy.file.bytes, to: result)
+                if incompleteKeys.contains(key) { incomplete = true }
+            }
         }
-        return result
+        return (result, incomplete)
+    }
+
+    public func estimatedBytes(for selection: Set<MediaCopy>) -> Int64 {
+        estimatedSize(for: selection).bytes
     }
 }
 

@@ -16,6 +16,9 @@ final class ResolutionControl {
     var enhanceOnline = false {
         didSet { if !enhanceOnline { resetOnlineDisplay() } }
     }
+    #if os(macOS)
+    var useAnime4K = false
+    #endif
     private(set) var onlineDisplay: SDRDisplayState = .original
     @ObservationIgnored private weak var displayMount: SDRVideoMount?
     @ObservationIgnored private var displayUpdate: Task<Void, Never>?

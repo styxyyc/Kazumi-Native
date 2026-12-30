@@ -12,3 +12,34 @@
 - [The Movie Database](https://www.themoviedb.org/about/logos-attribution) 剧照服务为可选项。设置和关于使用 TMDB 官方提供的 [Blue Short 标识原件](https://www.themoviedb.org/assets/v4/logos/v2/blue_short-8e7b30f73a4020692ccca9c88bafe5dcb6f8a62a4c6bc55cd9ba82bb2cd95f6c.svg)，标识及在线图片权利归原权利人。使用时需遵守 [TMDB 条款](https://www.themoviedb.org/api-terms-of-use)。This product uses the TMDB API but is not endorsed or certified by TMDB.
 - [trace.moe API](https://github.com/soruly/trace.moe-api/blob/master/docs/docs.md) 用于可选的截图识别，候选片名使用其返回的 AniList 信息。受[服务条款](https://github.com/soruly/trace.moe-api/blob/master/docs/terms.md)约束，目前用于个人非商业使用。应用不加载或分发接口提供的片段。
 - [弹弹play 开放弹幕网络](https://www.dandanplay.com/)为可选的弹幕搜索和分集匹配服务。使用方应先获得[接入许可](https://doc.dandanplay.com/open/)。工程不包含通用凭据或服务返回的弹幕数据。测试使用自制示例。
+
+## Anime4K · Mac 可选画面增强
+
+Mac 播放器将 bloc97 的 [Anime4K v4.0.1 Upscale CNN x2 S 着色器与权重](https://github.com/bloc97/Anime4K/blob/4029bf701ecaa15f163cdc49cffe5501c1acf410/glsl/Upscale/Anime4K_Upscale_CNN_x2_S.glsl)移植到 Metal，使用现有 SDR 颜色转换和画幅规划，并在输出时合并像素重排与缩放。[仓库许可](https://github.com/bloc97/Anime4K/blob/4029bf701ecaa15f163cdc49cffe5501c1acf410/LICENSE)和着色器文件均采用 MIT 许可。两处版权声明如下，许可正文相同。
+
+```text
+MIT License
+
+Copyright (c) 2019 bloc97
+
+Copyright (c) 2019-2021 bloc97
+All rights reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

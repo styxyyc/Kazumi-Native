@@ -411,17 +411,19 @@ final class DownloadCenter {
                 guard let url = Self.destination(job), let model else {
                     throw MediaError.message("没有找到离线文件，请重新下载。")
                 }
-                let bytes = try await Self.validate(url, package: job.packagePath != nil)
+                let size = try await Self.validate(url, package: job.packagePath != nil)
                 let file = SavedFile(
-                    name: url.lastPathComponent, displayName: job.title, bytes: bytes, downloaded: true,
-                    assetPath: job.packagePath)
+                    name: url.lastPathComponent, displayName: job.title, bytes: size.bytes, downloaded: true,
+                    assetPath: job.packagePath, sizeIncomplete: size.incomplete)
                 try await model.attachFiles([job.number: file], to: job.show)
                 forget(id)
             } catch { fail(id, readableError(error)) }
         }
     }
 
-    nonisolated private static func validate(_ url: URL, package: Bool) async throws -> Int64 {
+    nonisolated private static func validate(
+        _ url: URL, package: Bool
+    ) async throws -> (bytes: Int64, incomplete: Bool) {
         let asset = AVURLAsset(url: url)
         guard try await asset.load(.isPlayable), try await !asset.load(.hasProtectedContent) else {
             throw MediaError.message("此媒体不支持离线播放。")
@@ -435,19 +437,39 @@ final class DownloadCenter {
             guard variants.contains(where: { $0.videoAttributes != nil }) else {
                 throw MediaError.message("离线包中没有视频版本。")
             }
-            var bytes: Int64 = 0
-            if let iterator = FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.fileSizeKey]) {
-                for case let item as URL in iterator.allObjects {
-                    bytes += Int64((try? item.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
-                }
-            }
-            return bytes
+            return packageSize(at: url)
         }
         let tracks = try await asset.loadTracks(withMediaType: .video)
         guard !tracks.isEmpty else { throw MediaError.message("下载内容没有可播放的视频轨道。") }
         let count = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
         guard count > 0 else { throw MediaError.unexpectedData }
-        return Int64(count)
+        return (Int64(count), false)
+    }
+
+    // Once AVFoundation confirms offline playback, an unreadable size only limits the estimate.
+    nonisolated private static func packageSize(at url: URL) -> (bytes: Int64, incomplete: Bool) {
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .fileSizeKey]
+        var incomplete = false
+        guard
+            let items = FileManager.default.enumerator(
+                at: url, includingPropertiesForKeys: Array(keys),
+                errorHandler: { _, _ in
+                    incomplete = true
+                    return true
+                })
+        else { return (0, true) }
+        var bytes: Int64 = 0
+        for case let item as URL in items {
+            let values = try? item.resourceValues(forKeys: keys)
+            if values?.isDirectory == true { continue }
+            guard let count = values?.fileSize, count >= 0 else {
+                incomplete = true
+                continue
+            }
+            guard Int64(count) <= Int64.max - bytes else { return (.max, true) }
+            bytes += Int64(count)
+        }
+        return (bytes, incomplete)
     }
 
     private static func destination(_ job: DownloadJob) -> URL? {

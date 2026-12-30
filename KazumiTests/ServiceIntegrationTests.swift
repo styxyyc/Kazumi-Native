@@ -192,6 +192,22 @@ final class ServiceIntegrationTests: XCTestCase {
     }
     #endif
 
+    func testUnreadableSeasonLinksSurviveNewSelectionAndReset() throws {
+        let key = "app.kazuminative.tests." + UUID().uuidString
+        defer { UserDefaults.standard.removeObject(forKey: key) }
+        let truncated = Data(#"{"432":{"series":12,"season":2,"offset":12}"#.utf8)
+        UserDefaults.standard.set(truncated, forKey: key)
+        let services = Integrations(mappingKey: key)
+        let selection = try XCTUnwrap(TMDBSeason(series: 13))
+
+        XCTAssertThrowsError(try services.setSeries(selection, for: 433)) { error in
+            XCTAssertTrue(readableError(error).contains("无法读取"))
+        }
+        XCTAssertThrowsError(try services.setSeries(nil, for: 432))
+        XCTAssertEqual(UserDefaults.standard.data(forKey: key), truncated)
+        XCTAssertTrue(services.links.isEmpty)
+    }
+
     func testIsolatedKeychainLifecycleAndConsent() async throws {
         let namespace = "app.kazuminative.tests." + UUID().uuidString
         let vault = CredentialVault(service: namespace)

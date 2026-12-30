@@ -14,6 +14,7 @@
 | 随附规则 | iPhone、iPad 和 Mac 共用四条可选规则，来自 violetACER 和 JHeyzo 的 GitHub 仓库，分别保留 © 2026 violet 与 © 2024 Predidit 的 [MIT 许可和来源](Kazumi/Resources/MacRulePicks-MIT.txt)。仅调整打包格式，由用户选择安装。 |
 | Apple 工程 | 整合桌面版的 AppKit 窗口、菜单、键盘、目录及可选追番同步。原版功能和来源记录见 [Mac 0.2.4 声明](https://github.com/styxyyc/Kazumi-Native/blob/macos-v0.2.4/NOTICE.md)。 |
 | 图标与字体 | [上游美术说明](https://github.com/Predidit/Kazumi#美术资源)列明官方图标归 Yuquanaaa 所有，需单独获得授权。本项目使用自行设计的[分层图标](Kazumi/Kazumi.icon)及系统字体，不打包官方角色插画、图标或 Mi Sans 字体。 |
+| Mac 可选画面增强 | bloc97 Anime4K v4.0.1 Upscale CNN x2 S 的 Metal 移植，保留[版权及 MIT 许可](THIRD_PARTY_LICENSES.md)。 |
 | 演示及界面截图 | 《暮色湖畔》为本项目制作的静音演示片。播放截图使用《Big Buck Bunny》无声节选，© 2008 Blender Foundation，详见[素材归属和许可](THIRD_PARTY_LICENSES.md)。画面中出现的番剧海报、剧照、标志与条目资料等第三方内容，权利归各自权利人所有。 |
 
 ## 软件许可和再分发

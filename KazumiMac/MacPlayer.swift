@@ -51,6 +51,7 @@ private struct MacPlayer: View {
                 MacVideoSurface(
                     workspace: workspace, session: session, player: engine.player,
                     video: engine.surface, enhanceOnline: !recovery && session.enhanceOnlineVideo,
+                    algorithm: engine.resolution.useAnime4K ? .anime4K : .bicubic,
                     sliderFocused: focusedSlider != nil, action: handle
                 )
                 .contentShape(Rectangle())

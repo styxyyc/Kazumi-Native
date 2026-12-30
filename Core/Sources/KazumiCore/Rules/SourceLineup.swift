@@ -88,12 +88,12 @@ public struct SourceLineup: Sendable {
     public let episodes: [Entry]
     public let initial: Int
 
-    /// Check one saved chapter page without searching or resolving any media.
+    /// Keep the same chapter response available for a later, explicit play action.
     /// A requested target with conflicting labels must not look like a missing episode.
     public static func listedEpisodes(
         showID: Int, binding: RuleBinding, catalog: [Episode] = [], checking target: Int? = nil,
         enabled: [SourceRule], using transport: any RuleTransport
-    ) async throws -> (road: Int, numbers: [Int]) {
+    ) async throws -> (road: Int, numbers: [Int], roads: [SourceRoad]) {
         let uncertain = MediaError.message(
             target == nil ? "无法确认上次来源的分集编号，请手动核对。" : "无法确认待看集的编号，请打开详情核对。")
         guard showID > 0, binding.source.nonEmpty != nil,
@@ -119,7 +119,7 @@ public struct SourceLineup: Sendable {
             let label = target + binding.offset
             if info.ambiguous.contains(label) || info.uniqueLabels[label] != nil { throw uncertain }
         }
-        return (index, numbers)
+        return (index, numbers, roads)
     }
 
     private static func roadIndex(in roads: [SourceRoad], for previous: RuleBinding) throws -> Int {

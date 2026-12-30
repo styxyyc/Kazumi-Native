@@ -29,6 +29,7 @@ struct MacVideoSurface: NSViewRepresentable {
     let player: AVPlayer
     let video: AVPlayerLayer
     let enhanceOnline: Bool
+    let algorithm: SDRVideoOverlay.Algorithm
     let sliderFocused: Bool
     let action: (Key) -> Void
 
@@ -100,7 +101,8 @@ struct MacVideoSurface: NSViewRepresentable {
         }
         if enhanceOnline { session.engine.resolution.observeDisplay(of: view.enhancement) }
         view.enhancement.display(
-            in: view, video: video, source: enhanceOnline ? .hls : nil, picture: session.picture.controller)
+            in: view, video: video, source: enhanceOnline ? .hls : nil, picture: session.picture.controller,
+            algorithm: algorithm)
         view.action = sliderFocused || session.showingSheet || session.notice != nil || session.renderer.active
             ? nil : action
     }
