@@ -34,13 +34,13 @@ extension PlayRequest {
     }
 
     func episodeTitle(_ track: PlayTrack) -> String? {
-        // A provider can supply the catalogue number itself as the title.
-        if let item = episode(track.number), item.seasonPosition != nil,
-            let ordinal = Int(item.ordinal), SourceEpisode.bareNumber(in: track.name) == ordinal
-        {
-            return nil
-        }
-        return track.episodeTitle
+        guard let title = track.episodeTitle else { return nil }
+        guard let number = SourceEpisode.bareNumber(in: title) else { return title }
+        let item = episode(track.number)
+        if let item, Int(item.ordinal) == number { return nil }
+        // A rule track uses the catalog title first, even when that title is itself a number.
+        guard track.rule != nil, item?.title.nonEmpty == nil else { return title }
+        return "来源第 \(number) 集"
     }
 
     func episodeCaption(_ track: PlayTrack) -> String {

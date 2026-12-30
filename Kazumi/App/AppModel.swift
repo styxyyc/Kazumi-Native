@@ -108,7 +108,7 @@ struct Playlist: Identifiable {
         let road = roads[lineup.binding.road]
         let tracks = lineup.episodes.map { item in
             PlayTrack(
-                number: item.number, name: request.title(item.number).nonEmpty ?? item.source.name,
+                number: item.number, name: request.title(item.number).nonEmpty ?? item.source.selectionTitle,
                 url: item.source.url, rule: rule, provider: rule.name + " · " + road.name)
         }
         return Playlist(

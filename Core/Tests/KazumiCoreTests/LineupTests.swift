@@ -6,7 +6,7 @@ private let source = RuleBinding(ruleID: "demo", source: "s", title: "测试", r
 private func road(_ names: [String], _ title: String = "A") throws -> SourceRoad {
     let items = try names.enumerated().map { index, label in
         let url = try WebAddress.checked("https://demo.example.org/\(index).mp4")
-        return SourceEpisode(name: label, url: url)
+        return SourceEpisode(label: label, index: index, url: url)
     }
     return SourceRoad(name: title, episodes: items)
 }
@@ -40,6 +40,54 @@ private func road(_ names: [String], _ title: String = "A") throws -> SourceRoad
     let duplicate = try road(["EP1", "EP1"])
     let one = try SourceLineup(roads: [duplicate], binding: source, episode: 1, selecting: 0)
     #expect(throws: MediaError.self) { try SourceLineup(roads: [duplicate], binding: one.binding, episode: 1) }
+}
+
+@Test func manualLookupKeepsOriginalRoadPositions() throws {
+    let first = try road(["EP101", "EP11", "EP10", "预告", "EP3", "EP1", "SP", "EP1"])
+    let matches = try #require(first.matchingEpisodeIndices(for: " １ "))
+    try #require(matches == [5, 7])
+    #expect(first.matchingEpisodeIndices(for: "预告") == [3])
+    #expect(first.matchingEpisodeIndices(for: "sp") == [6])
+    #expect(first.matchingEpisodeIndices(for: "2") == [])
+    #expect(first.matchingEpisodeIndices(for: "  ") == nil)
+
+    let second = try road(["", "EP1"], "B")
+    let roads = [first, second]
+    let chosen = try SourceLineup(roads: roads, binding: source, episode: 4, selecting: matches[1])
+    #expect(chosen.episodes[chosen.initial].source == first.episodes[7])
+    #expect(chosen.binding.numbering == .single(number: 4, index: 7, title: "EP1"))
+
+    let next = try #require(second.matchingEpisodeIndices(for: "第1集"))
+    try #require(next == [1])
+    #expect(second.index(for: 1) == 1)
+    let hit = RuleHit(title: source.title, source: source.source)
+    #expect(AutomaticSourceMatch.binding(ruleID: source.ruleID, hit: hit, roads: [second], episode: 1) != nil)
+    var binding = source
+    binding.road = 1
+    let switched = try SourceLineup(roads: roads, binding: binding, episode: 4, selecting: next[0])
+    #expect(switched.binding.road == 1)
+    #expect(switched.episodes[switched.initial].source == second.episodes[1])
+}
+
+@Test func unnamedRowsDoNotSupplyEpisodeNumbers() throws {
+    let mixed = try road(["EP1", "", "EP3"])
+    let first = try SourceLineup(roads: [mixed], binding: source, episode: 1, selecting: 0)
+    #expect(first.episodes.map(\.number) == [1, 3])
+    #expect(mixed.matchingEpisodeIndices(for: "2") == [])
+    #expect(throws: MediaError.self) {
+        try SourceLineup(roads: [mixed], binding: first.binding, episode: 2)
+    }
+
+    let selected = try SourceLineup(roads: [mixed], binding: source, episode: 2, selecting: 1)
+    let resumed = try SourceLineup(roads: [mixed], binding: selected.binding, episode: 2)
+    #expect(resumed.episodes.map(\.source) == [mixed.episodes[1]])
+
+    let unnamed = try road(["", ""])
+    let ordered = try SourceLineup(roads: [unnamed], binding: source, episode: 1, selecting: 0)
+    #expect(ordered.binding.numbering == .order)
+    #expect(ordered.episodes.map(\.source) == unnamed.episodes)
+    let hit = RuleHit(title: source.title, source: source.source)
+    #expect(AutomaticSourceMatch.binding(ruleID: source.ruleID, hit: hit, roads: [unnamed], episode: 1) == nil)
 }
 
 @Test func orderedAndOffsetEpisodes() throws {

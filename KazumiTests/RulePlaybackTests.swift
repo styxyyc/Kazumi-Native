@@ -75,6 +75,27 @@ final class RulePlaybackTests: XCTestCase {
         XCTAssertEqual(session.chapter, "第 13 集（本季第 1 集）")
         XCTAssertEqual(session.chapter, catalog[0].captionWithSeason)
 
+        let sourceURL = try WebAddress.checked("https://demo.example.org/7.mp4")
+        func sourceTrack(_ name: String) -> PlayTrack {
+            PlayTrack(number: 1, name: name, url: sourceURL, rule: rule, provider: rule.name)
+        }
+        let seventh = sourceTrack("第 7 集")
+        XCTAssertEqual(request.episodeCaption(seventh), "第 13 集（本季第 1 集）  来源第 7 集")
+        XCTAssertNil(request.episodeTitle(sourceTrack("EP01")))
+        XCTAssertEqual(request.episodeTitle(sourceTrack("第 7 集 湖面")), "第 7 集 湖面")
+        let titled = PlayRequest(show, episodes: [Episode(id: 31, number: 1, title: "第 7 集", ordinal: "13")])
+        XCTAssertEqual(titled.episodeTitle(seventh), "第 7 集")
+        let local = PlayTrack(number: 1, name: "第 7 集", url: folder.appending(path: "7.mp4"), rule: nil, provider: "本机")
+        XCTAssertEqual(request.episodeTitle(local), "第 7 集")
+
+        let html = """
+            <ul><li><a href="/1.mp4">EP1</a></li><li><a href="/2.mp4"></a></li>
+            <li><a href="/3.mp4">EP3</a></li></ul>
+            """
+        let mixed = try rule.parseRoads(Data(html.utf8), source: candidate.source)
+        let unnamed = try Playlist.provider(request, rule: rule, match: candidate, roads: mixed, chooseIndex: 1)
+        XCTAssertEqual(request.episodeCaption(unnamed.tracks[unnamed.initial]), "第 13 集（本季第 1 集）  未命名条目")
+
         var entry = LibraryEntry(show: show)
         entry.binding = queue.binding
         entry.record(PlaybackMark(episode: session.track.number, elapsed: 42, duration: 600))
