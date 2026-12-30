@@ -24,6 +24,23 @@ private actor DiscoveryServer {
 
 @MainActor
 final class DiscoveryTests: XCTestCase {
+    func testScheduleLocatesSeasonPositionsAcrossPages() throws {
+        let calendar = Calendar(identifier: .gregorian)
+        let day = try XCTUnwrap(calendar.date(from: DateComponents(year: 2027, month: 1, day: 6)))
+        let episodes = (1...80).map { number in
+            Episode(
+                id: number, number: number, date: (25...26).contains(number) ? "2027-01-06" : "",
+                ordinal: number == 26 ? "37.5" : String(number + 12))
+        }
+        let group = try XCTUnwrap(EpisodeSchedule(episodes, now: day).latest)
+        XCTAssertEqual(EpisodeRows.scheduleLabel(group, in: episodes), "第 37、37.5 集")
+        let first = try XCTUnwrap(group.numbers.first)
+        let last = try XCTUnwrap(group.numbers.last)
+        XCTAssertEqual(EpisodeRows.pageIndex(for: first, in: episodes, reversed: false, size: 24), 1)
+        XCTAssertEqual(EpisodeRows.pageIndex(for: last, in: episodes, reversed: true, size: 24), 2)
+        XCTAssertEqual(EpisodeRows.pageIndex(for: last, in: episodes, reversed: true, size: 72), 0)
+    }
+
     func testMidnightAndQuarterBoundaryInvalidateOnlyTimeSensitiveCharts() throws {
         let calendar = Calendar(identifier: .gregorian)
         let day = try XCTUnwrap(calendar.date(from: DateComponents(year: 2027, month: 1, day: 1)))

@@ -113,13 +113,47 @@ public struct CatalogCursor: Hashable, Codable, Sendable {
     }
 
     private func released(_ value: String, inMonth expected: Int?) -> Bool {
-        guard value.utf8.count == 10, value <= cutoff else { return false }
-        let parts = value.split(separator: "-", omittingEmptySubsequences: false)
-        guard parts.count == 3, parts[0] == String(year), parts[1].count == 2, parts[2].count == 2,
-            let month = Int(parts[1]), expected == nil || month == expected, let day = Int(parts[2]),
-            String(format: "%04d-%02d-%02d", year, month, day) == value
-        else { return false }
-        return DateComponents(year: year, month: month, day: day).isValidDate(in: Calendar(identifier: .gregorian))
+        value <= cutoff && validCatalogDate(value, inYear: year, month: expected)
+    }
+}
+
+private func validCatalogDate(
+    _ value: String, inYear expectedYear: Int? = nil, month expectedMonth: Int? = nil
+) -> Bool {
+    guard value.utf8.count == 10 else { return false }
+    let parts = value.split(separator: "-", omittingEmptySubsequences: false)
+    guard parts.count == 3, parts[1].count == 2, parts[2].count == 2, let year = Int(parts[0]), year > 0,
+        let month = Int(parts[1]), let day = Int(parts[2]),
+        String(format: "%04d-%02d-%02d", year, month, day) == value
+    else { return false }
+    if let expectedYear, parts[0] != String(expectedYear) { return false }
+    if let expectedMonth, month != expectedMonth { return false }
+    return DateComponents(year: year, month: month, day: day).isValidDate(in: Calendar(identifier: .gregorian))
+}
+
+/// Known calendar dates only. A scheduled episode need not be available for playback.
+public struct EpisodeSchedule: Sendable, Equatable {
+    public struct Group: Sendable, Equatable {
+        public let date: String
+        public let isToday: Bool
+        /// Season positions. Keep the original episode's ordinal for display.
+        public let numbers: [Int]
+    }
+
+    public let latest: Group?
+    public let next: Group?
+
+    public init(_ episodes: [Episode], now: Date = Date(), timeZone: TimeZone = .current) {
+        let today = CatalogCursor(.daily, now: now, timeZone: timeZone).cutoff
+        var days: [String: Set<Int>] = [:]
+        for episode in episodes where episode.id > 0 && episode.number > 0 && validCatalogDate(episode.date) {
+            days[episode.date, default: []].insert(episode.number)
+        }
+        func group(_ date: String) -> Group {
+            Group(date: date, isToday: date == today, numbers: days[date, default: []].sorted())
+        }
+        latest = days.keys.lazy.filter { $0 <= today }.max().map(group)
+        next = days.keys.lazy.filter { $0 > today }.min().map(group)
     }
 }
 

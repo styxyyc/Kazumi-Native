@@ -89,6 +89,36 @@ private let secondSeason = [
     #expect(resumed.episodes[resumed.initial].source == both.episodes[1])
 }
 
+@Test func continuousLabelDoesNotFillAnotherSeasonPosition() throws {
+    let catalog = Bangumi.mainEpisodes(
+        (13...25).map {
+            .object(["id": .int($0), "type": .int(0), "sort": .int($0)])
+        })
+    let roads = [try road((13...24).map { "EP\($0)" })]
+    let hit = RuleHit(title: source.title, source: source.source)
+    #expect(catalog.first?.ordinal == "13" && catalog.last?.ordinal == "25")
+    #expect(
+        AutomaticSourceMatch.binding(
+            ruleID: source.ruleID, hit: hit, roads: roads, episode: 13, catalog: catalog) == nil)
+    #expect(SourceLineup.suggestion(for: 13, catalog: catalog, roads: roads, candidate: source) == nil)
+
+    let saved = try #require(
+        AutomaticSourceMatch.binding(ruleID: source.ruleID, hit: hit, roads: roads, episode: 13))
+    #expect(throws: MediaError.self) {
+        try SourceLineup(roads: roads, binding: saved, episode: 13, catalog: catalog)
+    }
+    let mixed = try road(["EP12", "EP13", "EP26"])
+    let queue = try SourceLineup(roads: [mixed], binding: saved, episode: 12, catalog: catalog)
+    #expect(queue.episodes.map(\.number) == [12, 26])
+
+    let first = try #require(SourceLineup.suggestion(for: 1, catalog: catalog, roads: roads, candidate: source))
+    #expect(first.index == 0)
+    let chosen = try SourceLineup(
+        roads: roads, binding: saved, episode: 1, catalog: catalog, selecting: first.index)
+    #expect(chosen.binding.offset == 12)
+    #expect(chosen.episodes.map(\.number) == Array(1...12))
+}
+
 @Test func manualContinuousNumbersKeepSeasonProgress() throws {
     let reversed = try road(["第14集", "第13集"])
     let suggestion = try #require(SourceLineup.suggestion(

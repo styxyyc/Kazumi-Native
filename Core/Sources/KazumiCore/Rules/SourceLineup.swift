@@ -16,12 +16,13 @@ struct EpisodeNumbering {
             if seen.updateValue(index, forKey: number) != nil { ambiguous.insert(number) }
         }
         hasLabels = !seen.isEmpty
-        // Check the original labels on this road before dropping duplicates.
-        // Both season and catalog numbers present require a manual choice.
-        for entry in automaticCatalog where seen[entry.number] != nil {
+        // When the season starts at catalog 13, EP13 alone cannot prove its 13th episode.
+        // If EP1 is also present, choosing between them still needs a tap.
+        for entry in automaticCatalog {
             guard let ordinal = Int(entry.ordinal), (1...100_000).contains(ordinal),
                 ordinal != entry.number, seen[ordinal] != nil
             else { continue }
+            ambiguous.insert(ordinal)
             ambiguous.insert(entry.number)
         }
         for number in ambiguous { seen[number] = nil }
@@ -63,13 +64,13 @@ extension SourceLineup {
             if ordinal != number, labels.numbers.contains(ordinal) {
                 // Even a duplicate season label is contrary evidence. It won't
                 // appear in uniqueLabels, so check the original numbers here.
-                guard !labels.numbers.contains(number),
-                    !catalog.contains(where: { $0.number != number && Int($0.ordinal) == ordinal })
-                else { return nil }
+                guard !labels.numbers.contains(number) else { return nil }
                 target = ordinal
             }
         }
-        guard let index = labels.uniqueLabels[target], road.episodes[index].explicitlyNumbered else { return nil }
+        guard let index = labels.uniqueLabels[target], road.episodes[index].explicitlyNumbered,
+            !catalog.contains(where: { $0.number != number && Int($0.ordinal) == target })
+        else { return nil }
         return (index, nil)
     }
 }
@@ -85,6 +86,48 @@ public struct SourceLineup: Sendable {
     public let episodes: [Entry]
     public let initial: Int
 
+    /// Check one saved chapter page without searching or resolving any media.
+    public static func listedEpisodes(
+        showID: Int, binding: RuleBinding, catalog: [Episode] = [], enabled: [SourceRule],
+        using transport: any RuleTransport
+    ) async throws -> (road: Int, numbers: [Int]) {
+        let uncertain = MediaError.message("无法确认上次来源的分集编号，请手动核对。")
+        guard showID > 0, binding.source.nonEmpty != nil,
+            let rule = enabled.first(where: { $0.id == binding.ruleID }),
+            binding.numbering == nil || binding.numbering == .labels,
+            (-100_000...100_000).contains(binding.offset)
+        else { throw uncertain }
+        let roads = try await rule.roads(source: binding.source, using: transport)
+        let index = try roadIndex(in: roads, for: binding)
+        let road = roads[index]
+        guard roads.lazy.filter({ $0.name == road.name }).prefix(2).count == 1 else { throw uncertain }
+        let info = EpisodeNumbering(
+            road.episodes, automaticCatalog: binding.requiresExplicitNumbers == true ? catalog : [])
+        let numbers = info.uniqueLabels.compactMap { label, row -> Int? in
+            let position = label - binding.offset
+            guard (1...100_000).contains(position), road.episodes[row].explicitlyNumbered else { return nil }
+            return position
+        }.sorted()
+        guard !numbers.isEmpty else { throw uncertain }
+        return (index, numbers)
+    }
+
+    private static func roadIndex(in roads: [SourceRoad], for previous: RuleBinding) throws -> Int {
+        if let name = previous.roadName,
+            !roads.indices.contains(previous.road) || roads[previous.road].name != name
+        {
+            let positions = roads.indices.filter { roads[$0].name == name }
+            guard positions.count == 1, let found = positions.first else {
+                throw MediaError.message("上次的线路已经变更，请重新选择。")
+            }
+            return found
+        }
+        guard roads.indices.contains(previous.road) else {
+            throw MediaError.message("上次的线路已失效，请重新选择。")
+        }
+        return previous.road
+    }
+
     public init(
         roads: [SourceRoad], binding previous: RuleBinding, episode: Int, catalog: [Episode] = [],
         selecting explicit: Int? = nil
@@ -94,18 +137,7 @@ public struct SourceLineup: Sendable {
             throw mismatch
         }
         var updated = previous
-        if let name = previous.roadName,
-            !roads.indices.contains(updated.road) || roads[updated.road].name != name
-        {
-            let positions = roads.indices.filter { roads[$0].name == name }
-            guard positions.count == 1, let found = positions.first else {
-                throw MediaError.message("上次的线路已经变更，请重新选择。")
-            }
-            updated.road = found
-        }
-        guard roads.indices.contains(updated.road) else {
-            throw MediaError.message("上次的线路已失效，请重新选择。")
-        }
+        updated.road = try Self.roadIndex(in: roads, for: previous)
         let road = roads[updated.road]
         guard !road.episodes.isEmpty, road.episodes.count <= 100_000 else { throw mismatch }
         updated.roadName = road.name

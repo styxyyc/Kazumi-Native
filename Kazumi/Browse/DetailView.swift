@@ -72,6 +72,10 @@ struct DetailView: View {
     private var playRequest: PlayRequest { PlayRequest(show, number: current, episodes: episodes) }
 
     var body: some View {
+        ScrollViewReader { scroll in detail(scroll) }
+    }
+
+    private func detail(_ scroll: ScrollViewProxy) -> some View {
         GeometryReader { geo in
             #if os(macOS)
             let wide = MacBrowserLayout.wideDetail(
@@ -98,7 +102,7 @@ struct DetailView: View {
                         }.padding(.horizontal, inset)
                     }
                     if !show.summary.isEmpty { synopsis(wide: wide).padding(.horizontal, inset) }
-                    episodeSection(wide: wide).padding(.horizontal, inset)
+                    episodeSection(wide: wide, scroll: scroll).padding(.horizontal, inset)
                     if !characters.isEmpty {
                         credits("角色与配音", list: characters).padding(.horizontal, inset)
                     }
@@ -209,7 +213,7 @@ struct DetailView: View {
             }
             .lineLimit(1).minimumScaleFactor(0.72)
             .font(.headline).foregroundStyle(Color.pageBackground)
-            .padding(.horizontal, typeSize.isAccessibilitySize ? 18 : 4)
+            .padding(.horizontal, typeSize.isAccessibilitySize ? 18 : 15)
             .padding(.vertical, typeSize.isAccessibilitySize ? 10 : 5)
             .frame(maxWidth: .infinity, minHeight: 50)
             .background(Color.primary, in: Capsule())
@@ -371,7 +375,7 @@ struct DetailView: View {
         }
     }
 
-    private func episodeSection(wide: Bool) -> some View {
+    private func episodeSection(wide: Bool, scroll: ScrollViewProxy) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             let group =
                 typeSize.isAccessibilitySize
@@ -403,7 +407,8 @@ struct DetailView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 EpisodeRows(
-                    show: show, episodes: episodes, preferred: current, stills: stills?.images ?? [:], wide: wide)
+                    show: show, episodes: episodes, preferred: current, scroll: scroll,
+                    stills: stills?.images ?? [:], wide: wide)
             } else if loading {
                 ProgressView().frame(maxWidth: .infinity, minHeight: 100)
             } else {
@@ -454,6 +459,10 @@ struct DetailView: View {
         let id = show.id
         #if DEBUG && targetEnvironment(simulator)
         if PlaybackFixture.usesCatalogPages && show.title.hasPrefix(PlaybackFixture.title + " ") {
+            if id == PlaybackFixture.scheduledShow.id {
+                episodes = PlaybackFixture.scheduledEpisodes
+                numbersOnly = false
+            }
             loading = false
             return
         }
