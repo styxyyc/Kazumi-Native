@@ -125,11 +125,12 @@ struct Playlist: Identifiable {
     }
 
     func hasSingleMatch(for track: PlayTrack, rule: SourceRule) -> Bool {
+        // A manual choice for the opening episode cannot settle a later numbering conflict.
+        let checkCatalog = binding?.requiresExplicitNumbers == true || track.number != request.number
         guard let binding, binding.ruleID == rule.id, binding.numbering == .labels, binding.offset == 0,
             let match = AutomaticSourceMatch.binding(
                 ruleID: rule.id, hit: RuleHit(title: binding.title, source: binding.source),
-                roads: roads, episode: track.number,
-                catalog: binding.requiresExplicitNumbers == true ? request.episodes : []),
+                roads: roads, episode: track.number, catalog: checkCatalog ? request.episodes : []),
             match.road == binding.road, let row = roads[match.road].index(for: track.number),
             roads[match.road].episodes[row].url == track.url
         else { return false }

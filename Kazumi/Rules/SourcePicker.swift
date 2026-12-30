@@ -814,11 +814,7 @@ private struct RoadPicker: View {
                 let roadIndex = selection
                 let road = roads[roadIndex]
                 let matches = road.matchingEpisodeIndices(for: query)
-                let suggested = matches == nil ? request.flatMap { request in
-                    SourceLineup.suggestion(
-                        for: request.number, catalog: request.show.id > 0 ? request.episodes : [],
-                        roads: roads, candidate: candidate, saved: app.library.entries[request.show.id]?.binding)
-                } : nil
+                let suggested = matches == nil ? request.flatMap { suggestion(for: $0, on: roadIndex) } : nil
                 List {
                     Section {
                         Picker("播放线路", selection: $selection) {
@@ -855,11 +851,7 @@ private struct RoadPicker: View {
                                     .accessibilityIdentifier("downloadFromSource")
                                 }
                             } else if matches == nil {
-                                Label(
-                                    "没有找到唯一的\(request.episodeLabel(request.number))，请在下面手动选择。",
-                                    systemImage: "info.circle"
-                                )
-                                .font(.subheadline)
+                                alternateRoad(for: request)
                             }
                             if request.download || matches == nil {
                                 Text(
@@ -957,13 +949,39 @@ private struct RoadPicker: View {
         }
     }
 
-    private var candidate: RuleBinding {
-        RuleBinding(ruleID: rule.id, source: hit.source, title: hit.title, road: selection)
+    private func candidate(on road: Int) -> RuleBinding {
+        RuleBinding(ruleID: rule.id, source: hit.source, title: hit.title, road: road)
+    }
+
+    private func suggestion(for request: PlayRequest, on road: Int) -> (index: Int, saved: RuleBinding?)? {
+        SourceLineup.suggestion(
+            for: request.number, catalog: request.show.id > 0 ? request.episodes : [],
+            roads: roads, candidate: candidate(on: road), saved: app.library.entries[request.show.id]?.binding)
+    }
+
+    @ViewBuilder private func alternateRoad(for request: PlayRequest) -> some View {
+        let target = request.episodeLabel(request.number)
+        if roads.count > 1, let other = roads.indices.first(where: {
+            $0 != selection && suggestion(for: request, on: $0) != nil
+        }) {
+            Button {
+                selection = other
+            } label: {
+                Label("切换到「\(roads[other].name)」核对\(target)", systemImage: "arrow.left.arrow.right")
+                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityHint("只切换线路，仍需确认分集")
+            .accessibilityIdentifier("switchToMatchedRoad")
+        } else {
+            Label("没有找到唯一的\(target)，请在下面手动选择。", systemImage: "info.circle")
+                .font(.subheadline)
+        }
     }
 
     private func matched(_ index: Int, _ request: PlayRequest, saved: RuleBinding? = nil) throws -> Playlist {
         return try Playlist.provider(
-            request, rule: rule, match: saved ?? candidate, roads: roads, chooseIndex: saved == nil ? index : nil)
+            request, rule: rule, match: saved ?? candidate(on: selection), roads: roads,
+            chooseIndex: saved == nil ? index : nil)
     }
 
     private func play(_ index: Int, _ request: PlayRequest, on road: Int, saved: RuleBinding? = nil) {

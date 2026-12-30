@@ -28,7 +28,7 @@
 
 ## 手选 HTTPS MP4
 
-仅对用户从已启用规则手动确认的条目或线路使用 [区间读取器](../Core/Sources/KazumiCore/Playback/MP4RangeReader.swift)。自动连播不继承手选。探测文件长度和强 ETag 后，后续请求使用 If-Range，每段最多 256 KiB。逐次要求代理观测、HTTP 206、准确的 Content-Range、字节数、文件长度和版本。核实失败停止，不退回直连。
+仅对用户从已启用规则手动确认的条目或线路使用 [区间读取器](../Core/Sources/KazumiCore/Playback/MP4RangeReader.swift)。自动连播不继承手选。下一集和线路可唯一确定时仍需用户重新确认，再按原指定代理核对线路、出口及文件版本。探测文件长度和强 ETag 后，后续请求使用 If-Range，每段最多 256 KiB。逐次要求代理观测、HTTP 206、准确的 Content-Range、字节数、文件长度和版本。核实失败停止，不退回直连。
 
 [原生资源加载器](../Kazumi/Playback/MP4ResourceLoader.swift)按播放器请求交付字节，不开回环端口，不将原地址交给外部播放、投屏或预览。取消定位会撤销相应读取，切集、关闭或网络失效时释放传输。指定代理下下载限制不变。
 

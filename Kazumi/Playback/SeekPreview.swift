@@ -53,7 +53,10 @@ struct SeekPreview: View {
             .onReceive(
                 session.engine.player.publisher(for: \.isExternalPlaybackActive).receive(on: DispatchQueue.main)
             ) { active in
-                if active { session.allowsStreamPreview = false }
+                if active {
+                    session.allowsStreamPreview = false
+                    if stream != nil { clear() }
+                }
             }
             .onDisappear { clear() }
     }
@@ -65,26 +68,31 @@ struct SeekPreview: View {
         guard phase == .active, let time = session.seeking, time.isFinite,
             engine.ready, !engine.usesControlledTransport,
             let item = engine.player.currentItem, item.status == .readyToPlay,
-            item.duration.isNumeric, item.duration.seconds > 0, let asset = item.asset as? AVURLAsset,
-            asset.url.pathExtension.lowercased() != "movpkg"
+            item.duration.isNumeric, item.duration.seconds > 0, let asset = item.asset as? AVURLAsset
         else { return nil }
+        let package = asset.url.pathExtension.lowercased() == "movpkg"
+        guard !package || asset.url.isFileURL else { return nil }
         let network = CatalogRouting.shared.snapshot
         guard PlaybackNetwork.allowsSystemPlayer(asset.url, route: network.route) else { return nil }
         if !asset.url.isFileURL, let rule = session.track.rule, !session.permitsRule(rule) { return nil }
+        let hls = engine.hasNetworkStream || package
+        if hls {
+            guard !session.renderer.active, !session.renderer.preparing, !session.picture.active,
+                !engine.player.isExternalPlaybackActive, !session.showingSheet, !session.locked
+            else { return nil }
+        }
         if engine.hasNetworkStream {
             // Even a second item on the same asset can download whole segments.
             guard session.allowsStreamPreview, let path = network.path, path.status == .satisfied,
                 !path.metered, !path.constrained,
                 !path.interfaces.isDisjoint(with: [.wifi, .ethernet]),
-                !session.renderer.active, !session.renderer.preparing, !session.picture.active,
-                !engine.player.isExternalPlaybackActive, !session.showingSheet, !session.locked,
                 session.resolvedURL == asset.url, session.track.rule?.referrer == nil
             else { return nil }
         }
-        let point = engine.hasNetworkStream ? time : (time * 2).rounded() / 2
+        let point = hls ? time : (time * 2).rounded() / 2
         return Target(
             token: session.playbackToken, item: ObjectIdentifier(item),
-            epoch: asset.url.isFileURL ? nil : network.transportEpoch, hls: engine.hasNetworkStream,
+            epoch: asset.url.isFileURL ? nil : network.transportEpoch, hls: hls,
             seconds: max(0, min(point, item.duration.seconds - 0.08)))
     }
 
@@ -104,11 +112,18 @@ struct SeekPreview: View {
             let item = player.currentItem, let asset = item.asset as? AVURLAsset
         else { return }
         if stream == nil {
-            guard WebAddress.allowed(asset.url), await AppleEngine.playbackType(item) == "VOD",
-                !Task.isCancelled, (try? await asset.load(.hasProtectedContent)) == false,
-                !Task.isCancelled, target == request, session.accepts(request.token), player.rate == 0
-            else { return }
-            stream = HLSSeekPreview(asset: asset)
+            if asset.url.isFileURL {
+                guard let preview = await session.engine.makeOfflinePreviewItem(for: item),
+                    target == request, session.accepts(request.token)
+                else { return }
+                stream = HLSSeekPreview(item: preview)
+            } else {
+                guard WebAddress.allowed(asset.url), await AppleEngine.playbackType(item) == "VOD",
+                    !Task.isCancelled, (try? await asset.load(.hasProtectedContent)) == false,
+                    !Task.isCancelled, target == request, session.accepts(request.token), player.rate == 0
+                else { return }
+                stream = HLSSeekPreview(item: AVPlayerItem(asset: asset))
+            }
         }
         guard let sample = await stream?.image(at: request.seconds),
             !Task.isCancelled, target == request, session.accepts(request.token), player.rate == 0

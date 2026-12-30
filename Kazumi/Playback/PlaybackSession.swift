@@ -415,7 +415,8 @@ final class PlaybackSession {
         guard permitsRule(rule), case .proxy = snapshot.route,
             epoch == snapshot.transportEpoch, snapshot.path?.status != .unsatisfied,
             !queue.manualRuleSelection, !queue.isTest, !queue.request.download, show.id > 0,
-            !showingSheet, queue.request.number == track.number, queue.lookup?.hasNext != true,
+            !showingSheet, queue.lookup?.hasNext != true,
+            queue.lookup == nil || queue.request.number == track.number,
             queue.hasSingleMatch(for: track, rule: rule)
         else {
             failOpening(.init(.preparing, .init(.policy, proxy: true)))
