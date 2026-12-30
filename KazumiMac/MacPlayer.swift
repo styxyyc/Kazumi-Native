@@ -248,7 +248,7 @@ private struct MacPlayer: View {
                 HStack(spacing: 6) {
                     speed
                     control(
-                        engine.audio.count > 1 ? "音轨、字幕与弹幕" : "字幕与弹幕",
+                        OverlayOptions.title(engine),
                         "captions.bubble", "mediaTracks"
                     ) { sheet = .comments }
                     Spacer()

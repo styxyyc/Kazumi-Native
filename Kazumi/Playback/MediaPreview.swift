@@ -145,7 +145,7 @@ struct MediaPreview {
             try await Task.sleep(for: .milliseconds(20))
         }
         let duration = item.duration.seconds
-        let playlist = (item.asset as? AVURLAsset)?.url.pathExtension.lowercased() == "m3u8"
+        let playlist = (item.asset as? AVURLAsset).map { HLSGrant.hasPlaylistExtension($0.url) } ?? false
         let seek = Seek()
         if point > 0 || item.currentTime().seconds > 0.15 {
             player.seek(

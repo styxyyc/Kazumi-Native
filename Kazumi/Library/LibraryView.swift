@@ -339,12 +339,9 @@ struct MediaStorageView: View {
                                         Text(file.downloaded ? "第 \(number) 集" : file.displayName).foregroundStyle(
                                             .primary
                                         ).lineLimit(1)
-                                        Text(
-                                            (file.downloaded ? "已下载  ·  " : "第 \(number) 集  ·  ")
-                                                + ByteCountFormatter.string(
-                                                    fromByteCount: file.bytes, countStyle: .file)
-                                        )
-                                        .font(.caption).foregroundStyle(.secondary)
+                                        Text(entry.localFileDetails(file, episode: number))
+                                            .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                                            .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
                                     }
                                 } icon: {
                                     Image(systemName: file.downloaded ? "arrow.down.circle.fill" : "film")
@@ -412,5 +409,17 @@ struct MediaStorageView: View {
             Text(item.file.displayName + "。原始文件和观看进度会保留。")
         }
         .statusMessage($error)
+    }
+}
+
+private extension LibraryEntry {
+    func localFileDetails(_ file: SavedFile, episode: Int) -> String {
+        let label = file.downloaded ? "已下载" : "第 \(episode) 集"
+        let size = ByteCountFormatter.string(fromByteCount: file.bytes, countStyle: .file)
+        let details = label + "  ·  " + size
+        guard let mark = progress[episode] else { return details }
+        if mark.completed { return details + "  ·  已看完" }
+        guard mark.resume > 0 else { return details }
+        return details + "  ·  看到 " + MediaTime.string(mark.resume)
     }
 }

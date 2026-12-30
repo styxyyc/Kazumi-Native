@@ -42,8 +42,12 @@ enum TrackPreference: String, Identifiable, Sendable {
     /// Preserve a matching system choice (e.g. an accessibility track). Don't use a forced-only
     /// rendition as a full subtitle track or a commentary track in place of the main audio.
     func match(in group: AVMediaSelectionGroup, current: AVMediaSelectionOption?) -> Int? {
+        match(in: group.options, current: current)
+    }
+
+    func match(in options: [AVMediaSelectionOption], current: AVMediaSelectionOption?) -> Int? {
         guard self != .automatic, self != .off else { return nil }
-        let available = group.options.filter {
+        let available = options.filter {
             $0.isPlayable && !$0.hasMediaCharacteristic(.containsOnlyForcedSubtitles)
                 && !$0.hasMediaCharacteristic(.isAuxiliaryContent)
         }
@@ -55,8 +59,66 @@ enum TrackPreference: String, Identifiable, Sendable {
                 from: available, filteredAndSortedAccordingToPreferredLanguages: [rawValue]
             )
         }
-        if let current, matches.contains(current) { return group.options.firstIndex(of: current) }
-        return matches.first.flatMap { group.options.firstIndex(of: $0) }
+        if let current, matches.contains(current) { return options.firstIndex(of: current) }
+        return matches.first.flatMap { options.firstIndex(of: $0) }
+    }
+}
+
+/// The HLS manifest may describe more tracks than the system saved. Keep the
+/// original option objects in display order so every index uses the same list.
+@MainActor
+struct MediaTrackGroup {
+    private let group: AVMediaSelectionGroup
+    private let options: [AVMediaSelectionOption]
+    let names: [String]
+    let isOffline: Bool
+    let allowsOff: Bool
+
+    init(_ group: AVMediaSelectionGroup, kind: AVMediaCharacteristic, asset: AVAsset) {
+        self.group = group
+        allowsOff = kind == .legible && group.allowsEmptySelection
+        if let asset = asset as? AVURLAsset, asset.url.isFileURL, asset.url.pathExtension.lowercased() == "movpkg" {
+            isOffline = true
+            let cached = asset.assetCache?.mediaSelectionOptions(in: group) ?? []
+            options = group.options.filter { $0.isPlayable && cached.contains($0) }
+            names = options.map { $0 == group.defaultOption ? $0.displayName + " · 默认" : $0.displayName }
+        } else {
+            isOffline = false
+            options = group.options
+            names = options.map(\.displayName)
+        }
+    }
+
+    func selectedIndex(in item: AVPlayerItem) -> Int? {
+        item.currentMediaSelection.selectedMediaOption(in: group).flatMap { options.firstIndex(of: $0) }
+    }
+
+    func apply(_ preference: TrackPreference, to item: AVPlayerItem) {
+        let current = item.currentMediaSelection.selectedMediaOption(in: group)
+        if preference == .off && allowsOff {
+            select(nil, in: item)
+        } else if let index = preference.match(in: options, current: current) {
+            select(index, in: item)
+        } else if isOffline {
+            if let current, options.contains(current) { return }
+            if current == nil && allowsOff { return }
+            if let standard = group.defaultOption, let index = options.firstIndex(of: standard) {
+                select(index, in: item)
+            } else if allowsOff {
+                select(nil, in: item)
+            } else if let index = options.firstIndex(where: { !$0.hasMediaCharacteristic(.isAuxiliaryContent) }) {
+                select(index, in: item)
+            }
+        }
+    }
+
+    func select(_ index: Int?, in item: AVPlayerItem) {
+        if let index {
+            guard options.indices.contains(index), options[index].isPlayable else { return }
+            item.select(options[index], in: group)
+        } else if allowsOff {
+            item.select(nil, in: group)
+        }
     }
 }
 
@@ -75,6 +137,34 @@ struct MediaPreferences: Sendable {
             audio: TrackPreference(rawValue: defaults.string(forKey: "preferredAudio") ?? "") ?? .automatic,
             subtitles: TrackPreference(rawValue: defaults.string(forKey: "preferredSubtitles") ?? "") ?? .automatic
         )
+    }
+
+    @MainActor
+    func downloadConfiguration(for asset: AVURLAsset, title: String) async -> AVAssetDownloadConfiguration {
+        let config = AVAssetDownloadConfiguration(asset: asset, title: title)
+        guard audio != .automatic || (subtitles != .automatic && subtitles != .off) else { return config }
+
+        // Start with this asset's system selection. Override only the groups we can match.
+        await withTaskCancellationHandler {
+            guard !Task.isCancelled, let preferred = try? await asset.load(.preferredMediaSelection),
+                let selection = preferred.mutableCopy() as? AVMutableMediaSelection else { return }
+            var matched = false
+            for (kind, preference) in [(AVMediaCharacteristic.audible, audio), (.legible, subtitles)]
+            where preference != .automatic {
+                guard !Task.isCancelled else { return }
+                guard let group = try? await asset.loadMediaSelectionGroup(for: kind) else { continue }
+                if preference == .off {
+                    if group.allowsEmptySelection { selection.select(nil, in: group) }
+                } else if let index = preference.match(in: group, current: preferred.selectedMediaOption(in: group)) {
+                    selection.select(group.options[index], in: group)
+                    matched = true
+                }
+            }
+            if matched { config.primaryContentConfiguration.mediaSelections = [selection] }
+        } onCancel: {
+            asset.cancelLoading()
+        }
+        return config
     }
 }
 
@@ -97,7 +187,7 @@ struct TrackPreferenceSection: View {
         } header: {
             Text("首选语言")
         } footer: {
-            Text("打开视频或换集时生效。原声以片源标记为准。没有匹配轨道时由系统选择。开启外挂字幕后会优先显示外挂字幕。")
+            Text("打开视频、换集和新下载 HLS 视频时，优先选择匹配的语言。原声以片源标记为准。没有匹配轨道时由系统选择。开启外挂字幕后优先显示外挂字幕。")
         }
     }
 }

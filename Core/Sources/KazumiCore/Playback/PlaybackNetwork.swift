@@ -14,6 +14,16 @@ public enum PlaybackNetwork {
         guard route == .system else { throw MediaError.message(downloadBoundary) }
     }
 
+    /// A direct file transfer can also reveal a playlist at its final URL or in its response headers.
+    public static func isPlaylistDownload(_ url: URL, mimeType: String? = nil) -> Bool {
+        if HLSGrant.hasPlaylistExtension(url) { return true }
+        switch mimeType?.lowercased() {
+        case "application/vnd.apple.mpegurl", "audio/mpegurl", "application/x-mpegurl", "audio/x-mpegurl":
+            return true
+        default: return false
+        }
+    }
+
     /// Zero delegates to AVFoundation when the path is unknown. Keep the
     /// silent preview and local playback independent of the streaming target.
     public static func forwardBuffer(

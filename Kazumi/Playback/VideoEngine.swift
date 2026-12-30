@@ -31,8 +31,11 @@ final class AppleEngine: VideoEngine {
     private(set) var problem: String?
     private(set) var failure: PlaybackFailure?
     private(set) var buffered: Double = 0
-    private(set) var audio: [String] = []
-    private(set) var subtitles: [String] = []
+    private var groups: [AVMediaCharacteristic: MediaTrackGroup] = [:]
+    var audio: [String] { groups[.audible]?.names ?? [] }
+    var subtitles: [String] { groups[.legible]?.names ?? [] }
+    var showsAudioTracks: Bool { audio.count > 1 || (!audio.isEmpty && groups[.audible]?.isOffline == true) }
+    var hasNoOfflineSubtitles: Bool { groups[.legible]?.isOffline == true && subtitles.isEmpty }
     private(set) var audioIndex: Int?
     private(set) var subtitleIndex: Int?
     private(set) var videoSize: CGSize = .zero
@@ -59,7 +62,7 @@ final class AppleEngine: VideoEngine {
     }
     var heightLimit: Int = 0 { didSet { applyHeightLimit() } }
     private let preferences: MediaPreferences
-    private(set) var canDisableSubtitles = false
+    var canDisableSubtitles: Bool { groups[.legible]?.allowsOff == true }
     private var suspendedSubtitle: Int?
     var externalCaptions = false {
         didSet {
@@ -88,7 +91,6 @@ final class AppleEngine: VideoEngine {
         return tokens
     }
     #endif
-    @ObservationIgnored private var groups: [AVMediaCharacteristic: AVMediaSelectionGroup] = [:]
     @ObservationIgnored private var selectionTask: Task<Void, Never>?
     @ObservationIgnored private var generation = UUID()
     @ObservationIgnored private var pendingSeek: (id: UUID, beforeStart: Bool)?
@@ -204,7 +206,7 @@ final class AppleEngine: VideoEngine {
                     })
             }
         }
-        hasNetworkStream = !url.isFileURL && url.pathExtension.lowercased() == "m3u8"
+        hasNetworkStream = !url.isFileURL && HLSGrant.hasPlaylistExtension(url)
         #if DEBUG && os(macOS)
         player.allowsExternalPlayback = !usesControlledTransport && !LocalFiles.verifyingPlayback
         if LocalFiles.verifyingPlayback { player.isMuted = true }
@@ -428,36 +430,19 @@ final class AppleEngine: VideoEngine {
         for kind in [AVMediaCharacteristic.audible, .legible] {
             guard let group = try? await item.asset.loadMediaSelectionGroup(for: kind) else { continue }
             guard generation == key, !Task.isCancelled else { return }
-            groups[kind] = group
-            let names = group.options.map(\.displayName)
+            let tracks = MediaTrackGroup(group, kind: kind, asset: item.asset)
+            groups[kind] = tracks
             let isText = kind == .legible
-            if isText {
-                subtitles = names
-                canDisableSubtitles = group.allowsEmptySelection
-            } else {
-                audio = names
-            }
-            let preference = isText ? preferences.subtitles : preferences.audio
-            let current = item.currentMediaSelection.selectedMediaOption(in: group)
-            if isText && preference == .off {
-                select(nil, subtitles: true)
-            } else if let index = preference.match(in: group, current: current) {
-                select(index, subtitles: isText)
-            } else {
-                refreshSelection()
-            }
+            tracks.apply(isText ? preferences.subtitles : preferences.audio, to: item)
+            refreshSelection()
             if isText && externalCaptions { suspendEmbeddedText() }
         }
     }
 
-    private func selectedIndex(in group: AVMediaSelectionGroup, item: AVPlayerItem) -> Int? {
-        item.currentMediaSelection.selectedMediaOption(in: group).flatMap { group.options.firstIndex(of: $0) }
-    }
-
     private func refreshSelection() {
         guard let item = player.currentItem else { return }
-        if let group = groups[.audible] { audioIndex = selectedIndex(in: group, item: item) }
-        if let group = groups[.legible] { subtitleIndex = selectedIndex(in: group, item: item) }
+        audioIndex = groups[.audible]?.selectedIndex(in: item)
+        subtitleIndex = groups[.legible]?.selectedIndex(in: item)
     }
 
     private func suspendEmbeddedText() {
@@ -469,13 +454,7 @@ final class AppleEngine: VideoEngine {
     func select(_ index: Int?, subtitles: Bool) {
         let key: AVMediaCharacteristic = subtitles ? .legible : .audible
         guard let item = player.currentItem, let group = groups[key] else { return }
-        if let index {
-            guard group.options.indices.contains(index), group.options[index].isPlayable else { return }
-            item.select(group.options[index], in: group)
-        } else {
-            guard subtitles && group.allowsEmptySelection else { return }
-            item.select(nil, in: group)
-        }
+        group.select(index, in: item)
         refreshSelection()
     }
 
@@ -502,8 +481,8 @@ final class AppleEngine: VideoEngine {
         resolution.detach()
         player.replaceCurrentItem(with: nil)
         groups = [:]
-        audio = []; subtitles = []; audioIndex = nil; subtitleIndex = nil
-        suspendedSubtitle = nil; canDisableSubtitles = false
+        audioIndex = nil; subtitleIndex = nil
+        suspendedSubtitle = nil
         requiresReferrer = false
         self.waitingForConnection = waitingForConnection
         if !waitingForConnection || !ready {

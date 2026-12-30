@@ -16,6 +16,18 @@ import Testing
         #expect(PlaybackNetwork.allowsSystemPlayer(video, route: .system))
     }
 
+    @Test func downloadRecognizesExplicitPlaylistsBeforeSavingAFile() throws {
+        let base = try WebAddress.checked("https://provider.example.org")
+        let playlist = try WebAddress.checked("movie.M3U?episode=1", relativeTo: base)
+        #expect(PlaybackNetwork.isPlaylistDownload(playlist))
+        #expect(PlaybackNetwork.isPlaylistDownload(base.appending(path: "movie.m3u8")))
+        let file = base.appending(path: "movie.mp4")
+        #expect(PlaybackNetwork.isPlaylistDownload(file, mimeType: "application/vnd.apple.mpegURL"))
+        #expect(PlaybackNetwork.isPlaylistDownload(base, mimeType: "audio/mpegurl"))
+        #expect(!PlaybackNetwork.isPlaylistDownload(file, mimeType: "video/mp4"))
+        #expect(!PlaybackNetwork.isPlaylistDownload(base))
+    }
+
     @Test func lowDataAndPowerOverrideUnmeteredWiFi() {
         let wifi = NetworkPathFingerprint(status: .satisfied, interfaces: [.wifi])
         let mixed = NetworkPathFingerprint(status: .satisfied, interfaces: [.wifi, .cellular])

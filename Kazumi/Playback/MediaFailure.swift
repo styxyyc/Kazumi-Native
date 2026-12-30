@@ -17,11 +17,11 @@ extension PlaybackFailure {
         reports = item.errorLog()
         #endif
         let log = reports?.events.last
-        let ext = log?.uri.flatMap { URL(string: $0)?.pathExtension.lowercased() }
+        let resource = log?.uri.flatMap { URL(string: $0) }
         let location: PlaybackStage
-        if ext == "m3u8" {
+        if let resource, HLSGrant.hasPlaylistExtension(resource) {
             location = .manifest
-        } else if ["m4s", "ts", "aac", "vtt"].contains(ext ?? "") {
+        } else if ["m4s", "ts", "aac", "vtt"].contains(resource?.pathExtension.lowercased() ?? "") {
             location = .segment
         } else {
             location = stage
