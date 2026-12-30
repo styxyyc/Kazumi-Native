@@ -7,6 +7,14 @@ import MetalKit
 /// item. This overlay never creates another player or replaces the item.
 @MainActor
 final class SDRVideoOverlay: NSObject, MTKViewDelegate {
+    enum Algorithm {
+        case bicubic
+        #if os(macOS)
+        case anime4K
+        #endif
+    }
+
+    let algorithm: Algorithm
     let view: SDRVideoSurface
     var onDisplayChange: ((SDRDisplayState) -> Void)?
     private var displayed: SDRDisplayState?
@@ -30,10 +38,16 @@ final class SDRVideoOverlay: NSObject, MTKViewDelegate {
     private var binding = 0
     private var generation = 0
 
-    static func make() async -> SDRVideoOverlay? {
-        guard let device = MTLCreateSystemDefaultDevice(), device.hasUnifiedMemory,
-            let filter = await SDRBicubicFilter(device: device), !Task.isCancelled
-        else { return nil }
+    static func make(algorithm: Algorithm = .bicubic) async -> SDRVideoOverlay? {
+        guard let device = MTLCreateSystemDefaultDevice(), device.hasUnifiedMemory else { return nil }
+        let filter: (any SDRComputeFilter)?
+        switch algorithm {
+        case .bicubic: filter = await SDRBicubicFilter(device: device)
+        #if os(macOS)
+        case .anime4K: filter = await Anime4KFilter(device: device)
+        #endif
+        }
+        guard let filter, !Task.isCancelled else { return nil }
         return SDRVideoOverlay(device: device, filter: filter)
     }
 
@@ -45,6 +59,11 @@ final class SDRVideoOverlay: NSObject, MTKViewDelegate {
         self.queue = queue
         self.cache = result
         self.filter = filter
+        #if os(macOS)
+        algorithm = filter is Anime4KFilter ? .anime4K : .bicubic
+        #else
+        algorithm = .bicubic
+        #endif
         view = SDRVideoSurface(frame: .zero, device: device)
         super.init()
         view.isPaused = true
@@ -139,7 +158,12 @@ final class SDRVideoOverlay: NSObject, MTKViewDelegate {
                 self.inFlight = false
                 guard self.generation == key else { return }
                 guard success else { self.detach(); return }
-                self.show(.enhanced(source: source, surface: surface))
+                switch self.algorithm {
+                case .bicubic: self.show(.enhanced(source: source, surface: surface))
+                #if os(macOS)
+                case .anime4K: self.show(.anime4K(source: source, surface: surface))
+                #endif
+                }
             }
         }
         command.present(drawable)
@@ -153,7 +177,14 @@ final class SDRVideoOverlay: NSObject, MTKViewDelegate {
     private func show(_ state: SDRDisplayState) {
         guard displayed != state else { return }
         displayed = state
-        let opacity: CGFloat = if case .enhanced = state { 1 } else { 0 }
+        let opacity: CGFloat =
+            switch state {
+            case .enhanced: 1
+            #if os(macOS)
+            case .anime4K: 1
+            #endif
+            default: 0
+            }
         #if os(macOS)
         view.alphaValue = opacity
         #else

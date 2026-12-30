@@ -22,6 +22,7 @@ struct DetailView: View {
     @State private var expanded = false
     @State private var revision = 0
     @State private var showTiming = false
+    @State private var progressRequest: ShowProgressReview.Request?
     @State private var hasScrolled = false
     @State private var showRating = false
     @State private var editStills = false
@@ -151,6 +152,12 @@ struct DetailView: View {
                     }
                     Button("片头片尾", systemImage: "timer") { showTiming = true }
                     if !show.isPersonal {
+                        if show.id > 0, let connection = app.services.davConnectionID {
+                            Button("同步本作进度", systemImage: "arrow.triangle.2.circlepath") {
+                                progressRequest = .init(id: connection, show: show)
+                            }
+                            .accessibilityIdentifier("detailSyncProgress")
+                        }
                         if app.services.profile != nil {
                             Button("Bangumi 收藏与评分", systemImage: "star") { showRating = true }
                         }
@@ -184,6 +191,9 @@ struct DetailView: View {
                 try Task.checkCancellation()
                 stills = result
             } catch { if !Task.isCancelled { stillFailure = readableError(error) } }
+        }
+        .sheet(item: $progressRequest) { request in
+            ShowProgressReview(request: request).privacySensitive()
         }
         .sheet(isPresented: $showRating) { RatingEditor(show: show) }
         .sheet(isPresented: $editStills) {

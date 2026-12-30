@@ -27,6 +27,7 @@ struct FollowedEpisodeCheck: Identifiable, Equatable {
     let show: Show
     let number: Int
     let source: SavedEpisodeSource
+    let latest: PlaybackMark?
     var id: Int { show.id }
 
     @MainActor init?(entry: LibraryEntry, app: AppModel) {
@@ -42,42 +43,65 @@ struct FollowedEpisodeCheck: Identifiable, Equatable {
         show = entry.show
         self.number = number
         self.source = source
+        latest = entry.latest
     }
 
-    @MainActor func isListed(in app: AppModel) async throws -> Bool {
-        let epoch = CatalogRouting.shared.snapshot.epoch
-        func validate() throws {
-            try Task.checkCancellation()
-            let network = CatalogRouting.shared.snapshot
-            guard network.epoch == epoch, let entry = app.library.entries[id],
-                FollowedEpisodeCheck(entry: entry, app: app) == self
-            else { throw CancellationError() }
-            guard !app.discovery.offline, network.path?.status != .unsatisfied else {
-                throw NetworkFailure(.offline)
-            }
-            guard network.route != .invalid else { throw NetworkFailure(.policy, proxy: true) }
+    @MainActor fileprivate func validate(in app: AppModel, epoch: NetworkEpoch) throws {
+        try Task.checkCancellation()
+        let network = CatalogRouting.shared.snapshot
+        guard network.epoch == epoch, let entry = app.library.entries[id],
+            FollowedEpisodeCheck(entry: entry, app: app) == self
+        else { throw CancellationError() }
+        guard !app.discovery.offline, network.path?.status != .unsatisfied else {
+            throw NetworkFailure(.offline)
         }
+        guard network.route != .invalid else { throw NetworkFailure(.policy, proxy: true) }
+    }
 
-        try validate()
-        var catalog: [Episode] = []
+    @MainActor func listedPlayback(in app: AppModel) async throws -> FollowedPlayback? {
+        let epoch = CatalogRouting.shared.snapshot.epoch
+        try validate(in: app, epoch: epoch)
+        let catalog = await CatalogCache.shared.detail(id)?.episodes ?? []
+        try validate(in: app, epoch: epoch)
         if source.binding.requiresExplicitNumbers == true {
-            catalog = await CatalogCache.shared.detail(id)?.episodes ?? []
-            try validate()
             let matches = catalog.filter { $0.number == number }
             guard matches.count == 1, let target = matches.first, target.id > 0,
                 let ordinal = Int(target.ordinal), (1...100_000).contains(ordinal)
             else { throw MediaError.message("本机目录无法确认待看集，请打开详情核对。") }
         }
 
-        let result: Result<Bool, Error>
+        let result: Result<[SourceRoad]?, Error>
         do {
             let listing = try await SourceLineup.listedEpisodes(
                 showID: id, binding: source.binding, catalog: catalog, checking: number,
                 enabled: app.ruleStore.enabled, using: app.ruleTransport)
-            result = .success(listing.numbers.contains(number))
+            result = .success(listing.numbers.contains(number) ? listing.roads : nil)
         } catch { result = .failure(error) }
-        try validate()
-        return try result.get()
+        try validate(in: app, epoch: epoch)
+        guard let roads = try result.get() else { return nil }
+        return FollowedPlayback(check: self, epoch: epoch, catalog: catalog, roads: roads)
+    }
+}
+
+/// The page holds only the checked response. Build tracks once, when the user taps play.
+struct FollowedPlayback {
+    fileprivate let check: FollowedEpisodeCheck
+    fileprivate let epoch: NetworkEpoch
+    fileprivate let catalog: [Episode]
+    fileprivate let roads: [SourceRoad]
+
+    @MainActor func start(in app: AppModel) -> Bool {
+        do {
+            try check.validate(in: app, epoch: epoch)
+            let request = PlayRequest(check.show, number: check.number, episodes: catalog)
+            let queue = try Playlist.provider(
+                request, rule: check.source.rule, match: check.source.binding, roads: roads)
+            app.cancelLookup()
+            app.start(queue)
+            return true
+        } catch {
+            return false
+        }
     }
 }
 

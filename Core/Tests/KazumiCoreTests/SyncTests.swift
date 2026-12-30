@@ -7,6 +7,55 @@ private let companion = Show(id: 102, title: "日落")
 private let personal = Show(id: -100, title: "我的私人文件")
 private let provider = RuleBinding(ruleID: "abc", source: "private-link", title: "test", road: 1)
 
+@Test func showProgressMergesOnlyNewerEpisodesAndChecksTheReviewedShow() throws {
+    let early = Date(timeIntervalSince1970: 100), late = early.addingTimeInterval(60)
+    let show = Show(id: story.id, title: story.title, summary: "本机详情", episodeCount: 8)
+    var local = MediaLibrary(), remote = MediaLibrary()
+    local.edit(show) {
+        $0.record(.init(episode: 1, elapsed: 80, updated: early))
+        $0.record(.init(episode: 2, completed: true, updated: late))
+        $0.record(.init(episode: 3, elapsed: 20, updated: early))
+        $0.binding = provider
+        $0.files[1] = SavedFile(name: "private.mov", displayName: "本机", bytes: 5, downloaded: false)
+        $0.favorite = true
+    }
+    local.edit(personal) { $0.favorite = true }
+    remote.edit(story) {
+        $0.record(.init(episode: 1, elapsed: 9, updated: late))
+        $0.record(.init(episode: 2, elapsed: 12, updated: early))
+        $0.record(.init(episode: 3, elapsed: 99, updated: early))
+        $0.record(.init(episode: 5, elapsed: 42, updated: late))
+        $0.shelf = .paused
+    }
+    remote.edit(companion) { $0.intro = 30 }
+    let plan = try ShowProgressComparison(show: show, local: local, remote: remote)
+    #expect(plan.changes.map(\.episode) == [1, 2, 3, 5])
+    #expect(plan.changes.map(\.direction) == [.receive, .send, .conflict, .receive])
+    #expect(plan.receiveCount == 2 && plan.sendCount == 1)
+
+    local.edit(show) { $0.shelf = .wish }
+    local.edit(companion) { $0.intro = 60 }
+    let device = try plan.localResult(current: local)
+    let server = try plan.remoteResult(current: local)
+    let a = try #require(device.entries[show.id]), b = try #require(server.entries[show.id])
+    #expect(a.progress[1]?.resume == 9 && a.progress[5]?.resume == 42 && b.progress[2]?.completed == true)
+    #expect(a.progress[3]?.resume == 20 && b.progress[3]?.resume == 99)
+    #expect(a.shelf == .wish && a.favorite && a.binding == provider && a.files[1]?.name == "private.mov")
+    #expect(b.shelf == .paused && !b.favorite && b.binding == nil && b.files.isEmpty)
+    #expect(device.entries[companion.id]?.intro == 60 && server.entries[companion.id]?.intro == 30)
+    #expect(device.entries[personal.id] != nil && server.entries[personal.id] == nil)
+
+    let initial = try ShowProgressComparison(show: show, local: local, remote: MediaLibrary())
+    let created = try initial.remoteResult(current: local)
+    #expect(created.entries.count == 1 && created.entries[show.id]?.progress == local.entries[show.id]?.progress)
+    #expect(created.entries[show.id]?.show == Show(id: story.id, title: story.title, episodeCount: 8))
+    #expect(created.entries[show.id]?.shelf == nil && created.entries[show.id]?.binding == nil)
+    local.edit(show) { $0.record(.init(episode: 1, elapsed: 90, updated: late)) }
+    #expect(throws: MediaError.self) { try plan.localResult(current: local) }
+    #expect(throws: MediaError.self) { try plan.remoteResult(current: local) }
+    #expect(throws: MediaError.self) { try ShowProgressComparison(show: personal, local: local, remote: remote) }
+}
+
 @Test func manualResolutionPreservesDeviceOnlyData() throws {
     var local = MediaLibrary()
     local.groups = ["周末"]

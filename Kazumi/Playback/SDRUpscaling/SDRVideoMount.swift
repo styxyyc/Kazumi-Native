@@ -4,6 +4,9 @@ import MetalKit
 enum SDRDisplayState: Equatable {
     case original, captions, external, limited, noScale
     case enhanced(source: CGSize, surface: CGSize)
+    #if os(macOS)
+    case anime4K(source: CGSize, surface: CGSize)
+    #endif
 }
 
 /// Own one mount per native video host. The host remains responsible for its
@@ -24,6 +27,7 @@ final class SDRVideoMount {
     private weak var item: AVPlayerItem?
     private weak var picture: AVPictureInPictureController?
     private var source: SDRVideoSource?
+    private var requestedAlgorithm: SDRVideoOverlay.Algorithm = .bicubic
     private var pending: Task<Void, Never>?
     private var revision = 0
 
@@ -34,7 +38,8 @@ final class SDRVideoMount {
     /// Call after installing the native layer. Repeated layout passes update
     /// cropping without restarting the feed. A nil source selects native video.
     func display(
-        in host: Host, video: AVPlayerLayer, source: SDRVideoSource?, picture: AVPictureInPictureController?
+        in host: Host, video: AVPlayerLayer, source: SDRVideoSource?, picture: AVPictureInPictureController?,
+        algorithm: SDRVideoOverlay.Algorithm = .bicubic
     ) {
         guard let source, let player = video.player, let item = player.currentItem,
             item.status == .readyToPlay, item.videoComposition == nil,
@@ -43,13 +48,15 @@ final class SDRVideoMount {
         else { remove(); return }
 
         if self.host === host, self.player === player, self.video === video,
-            self.item === item, self.source == source, self.picture === picture
+            self.item === item, self.source == source, self.picture === picture, requestedAlgorithm == algorithm
         {
             overlay?.fill = video.videoGravity == .resizeAspectFill
             return
         }
 
-        let reusable = overlay
+        // A filter change invalidates pending compilation and in-flight frames
+        // even if the player, item and drawable size did not change.
+        let reusable = overlay?.algorithm == algorithm ? overlay : nil
         remove()
         self.host = host
         self.player = player
@@ -57,6 +64,7 @@ final class SDRVideoMount {
         self.item = item
         self.source = source
         self.picture = picture
+        requestedAlgorithm = algorithm
         if let reusable {
             install(reusable)
         } else {
@@ -65,7 +73,7 @@ final class SDRVideoMount {
             let key = revision
             pending = Task { [weak self] in
                 guard !Task.isCancelled else { return }
-                let result = await SDRVideoOverlay.make()
+                let result = await SDRVideoOverlay.make(algorithm: algorithm)
                 guard let self, revision == key, !Task.isCancelled else { return }
                 pending = nil
                 if let result { install(result) }

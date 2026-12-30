@@ -27,7 +27,7 @@
 | 下载 | services/download/download_manager，background_download_service，分段与直接文件 | 选集、分页多选、受限并发解析，URLSession 下载及 AVAssetDownloadURLSession，限授权内容 | 高 | 本地回放、取消、去重、空间不足、删除 |
 | 外部播放器 | services/player/external_playback_launcher，platform channel | [Infuse 回调协议](https://support.firecore.com/hc/en-us/articles/215090997-API-for-Third-Party-Apps-Services)，要求安装 | 中 | 地址转义、秒数、回调验证与回退 |
 | 投屏 | services/player/remote，dlna_dart 发现及 AVTransport | [系统 AirPlay 路由、手动 DLNA 和 AVTransport 控制](Documentation/RemotePlayback.md)。自动发现需要组播权限 | 高 | 同意发送、进度、断线、换台、回到本机，实体设备待验 |
-| 超分 | pages/player/controller/player_super_resolution，assets/shaders 下 Anime4K CNN S/M/VL GLSL | [Apple 低延迟模型和 AVVideoComposition](Documentation/SuperResolution.md)，兼容本地 SDR 文件。在线 HLS 可按需使用 Metal 双三次缩放，适用于 720p 及以下的 SDR 画面 | 高 | 真实输出帧、跳转、原画恢复，iOS 真机能耗待验 |
+| 超分 | pages/player/controller/player_super_resolution，assets/shaders 下 Anime4K CNN S/M/VL GLSL | [Apple 低延迟模型和 AVVideoComposition](Documentation/SuperResolution.md)，兼容本地 SDR 文件。在线 HLS 增强默认关闭，适用于 720p 及以下 SDR。开启后默认双三次，Apple 芯片 Mac 可选 Anime4K Upscale CNN x2 S（实验性） | 高 | 真实输出帧、跳转、原画恢复，iOS 真机能耗待验 |
 | 一起看 | services/player/syncplay_client，Socket、TLS、Hello/State/Set/Chat | [Network.framework 与 Syncplay](Documentation/WatchTogether.md) 同步当前视频。无聊天、密码、远程片单或 SharePlay | 高 | 两路 AVPlayer 加密同步、暂停、跳转、退出，公网待验 |
 | 网络与镜像 | request/core/dio_factory，services/network/proxy_manager | 默认跟随系统，公开 HTTP 请求可指定 HTTPS CONNECT、HTTP CONNECT 或 SOCKS5 代理。选择原站不改变代理设置。账号和系统播放独立 | 中 | 显式切换、指定代理失败时不自动改为直连、清缓存 |
 | 主题与体验 | bean/settings/theme_provider，pages/settings，Material | SwiftUI、系统外观与液态玻璃，四套原生应用图标 | 中 | 两种设备、两种外观及旋转，桌面图标、重启回读和恢复默认 |

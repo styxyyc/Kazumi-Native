@@ -348,7 +348,7 @@ private struct FollowedCheckPage: View {
             else { return nil }
             let source = check.source
             let host = try? source.rule.chapterRequest(for: source.binding.source).url?.host()?.lowercased()
-            return Item(check: check, mark: entry.latest, host: host)
+            return Item(check: check, host: host)
         }
         FollowedCheckList(items: items)
             .id(app.discovery.epoch)
@@ -357,7 +357,6 @@ private struct FollowedCheckPage: View {
 
     struct Item: Identifiable, Equatable {
         let check: FollowedEpisodeCheck
-        let mark: PlaybackMark?
         let host: String?
         var id: Int { check.id }
     }
@@ -368,7 +367,8 @@ private struct FollowedCheckList: View {
     let items: [Item]
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var phase
-    private typealias Answer = (text: String, icon: String)
+    private typealias Answer = (text: String, icon: String, playback: FollowedPlayback?)
+    private var expired: Answer { ("结果已失效，请重新核对", "arrow.clockwise", nil) }
     @State private var selected: [Int: Item] = [:]
     @State private var answers: [Int: (item: Item, result: Answer)] = [:]
     @State private var active: Item?
@@ -379,7 +379,14 @@ private struct FollowedCheckList: View {
         List {
             Section {
                 ForEach(items) { item in
-                    checkRow(item)
+                    VStack(alignment: .leading, spacing: 4) {
+                        checkRow(item)
+                        if let answer = answers[item.id], answer.item == item,
+                            answer.result.playback != nil, !app.discovery.offline
+                        {
+                            playButton(item).padding(.leading, 52)
+                        }
+                    }
                 }
             } header: {
                 VStack(alignment: .leading, spacing: 4) {
@@ -412,9 +419,21 @@ private struct FollowedCheckList: View {
         .onChange(of: items) { _, current in
             let valid = Dictionary(uniqueKeysWithValues: current.map { ($0.id, $0) })
             selected = selected.filter { valid[$0.key] == $0.value }
-            answers = answers.filter { valid[$0.key] == $0.value.item }
+            answers = answers.filter { valid[$0.key] != nil }
+            for item in current {
+                if let previous = answers[item.id], previous.item != item {
+                    answers[item.id] = (item, expired)
+                }
+            }
         }
-        .onChange(of: phase) { _, phase in if phase == .background { stop() } }
+        .onChange(of: phase) { _, phase in
+            if phase == .background {
+                stop()
+                for item in items where answers[item.id]?.result.playback != nil {
+                    answers[item.id] = (item, expired)
+                }
+            }
+        }
         .onChange(of: app.discovery.offline) { _, _ in stop(); answers.removeAll() }
         .onDisappear { stop() }
     }
@@ -448,9 +467,33 @@ private struct FollowedCheckList: View {
                     }
                 }.font(.subheadline).fixedSize(horizontal: false, vertical: true)
             }
+            .buttonStyle(.plain)
             .accessibilityHint("打开作品详情")
             .accessibilityIdentifier("followedDetail-\(item.id)")
         }
+    }
+
+    private func playButton(_ item: Item) -> some View {
+        let number = item.check.number
+        let resume = (app.library.entries[item.id]?.progress[number]?.resume ?? 0) > 0
+        let action = resume ? "继续观看" : "播放"
+        return Button {
+            guard let answer = answers[item.id], answer.item == item,
+                let playback = answer.result.playback else { return }
+            stop()
+            if !app.discovery.offline && playback.start(in: app) {
+                answers[item.id] = nil
+            } else {
+                answers[item.id] = (item, expired)
+            }
+        } label: {
+            Label("\(action)第 \(number) 集", systemImage: "play.fill")
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel("\(action)《\(item.check.show.title)》第 \(number) 集")
+        .accessibilityIdentifier("followedPlay-\(item.id)")
     }
 
     private func stop() {
@@ -467,31 +510,36 @@ private struct FollowedCheckList: View {
             var limited = Set<String>()
             for item in chosen {
                 guard !Task.isCancelled, app.discovery.epoch == epoch, !app.discovery.offline else { break }
-                guard selected[item.id] == item, app.library.entries[item.id]?.latest == item.mark else { continue }
+                guard selected[item.id] == item, app.library.entries[item.id]?.latest == item.check.latest else {
+                    continue
+                }
                 guard let host = item.host else {
-                    answers[item.id] = (item, ("无法确认来源，请打开详情核对", "questionmark.circle"))
+                    answers[item.id] = (item, ("无法确认来源，请打开详情核对", "questionmark.circle", nil))
                     continue
                 }
                 if limited.contains(host) {
-                    answers[item.id] = (item, ("站点限流，本次未查", "pause.circle"))
+                    answers[item.id] = (item, ("站点限流，本次未查", "pause.circle", nil))
                     continue
                 }
                 active = item
                 let answer: Answer
                 do {
-                    answer = try await item.check.isListed(in: app)
-                        ? ("来源已列出", "checkmark.circle") : ("未确认列出", "questionmark.circle")
+                    if let playback = try await item.check.listedPlayback(in: app) {
+                        answer = ("来源已列出", "checkmark.circle", playback)
+                    } else {
+                        answer = ("未确认列出", "questionmark.circle", nil)
+                    }
                 } catch is CancellationError {
                     continue
                 } catch MediaError.message {
-                    answer = ("无法确认，请打开详情核对", "questionmark.circle")
+                    answer = ("无法确认，请打开详情核对", "questionmark.circle", nil)
                 } catch {
                     let failure = NetworkFailure.classify(error)
                     if failure.kind == .rateLimit { limited.insert(host) }
-                    answer = ("查询失败 · " + failure.localizedDescription, "exclamationmark.triangle")
+                    answer = ("查询失败 · " + failure.localizedDescription, "exclamationmark.triangle", nil)
                 }
                 guard !Task.isCancelled, app.discovery.epoch == epoch, !app.discovery.offline else { break }
-                if selected[item.id] == item, app.library.entries[item.id]?.latest == item.mark {
+                if selected[item.id] == item, app.library.entries[item.id]?.latest == item.check.latest {
                     answers[item.id] = (item, answer)
                 }
             }
@@ -812,7 +860,7 @@ struct MediaStorageView: View {
 private extension LibraryEntry {
     func localFileDetails(_ file: SavedFile, episode: Int) -> String {
         let label = file.downloaded ? "已下载" : "第 \(episode) 集"
-        let size = ByteCountFormatter.string(fromByteCount: file.bytes, countStyle: .file)
+        let size = StorageManager.size(file.bytes, incomplete: file.sizeIncomplete)
         let details = label + "  ·  " + size
         guard let mark = progress[episode] else { return details }
         if mark.completed { return details + "  ·  已看完" }

@@ -211,7 +211,7 @@ final class AutomaticPlaybackTests: XCTestCase {
         }
         func expectUncertain(_ check: FollowedEpisodeCheck) async throws {
             do {
-                _ = try await check.isListed(in: app)
+                _ = try await check.listedPlayback(in: app)
                 XCTFail("目录不全或编号冲突时应提示核对")
             } catch MediaError.message(let message) {
                 XCTAssertTrue(message.contains("详情"))
@@ -223,15 +223,31 @@ final class AutomaticPlaybackTests: XCTestCase {
         await CatalogCache.shared.store(CachedDetail(show: season, episodes: [first], date: .now))
         try await expectUncertain(check)
         await CatalogCache.shared.store(CachedDetail(show: season, episodes: [first, second], date: .now))
-        let listed = try await check.isListed(in: app)
-        XCTAssertTrue(listed)
+        let listed = try await check.listedPlayback(in: app)
+        let playback = try XCTUnwrap(listed)
+        XCTAssertNil(app.playback)
+        XCTAssertEqual(app.library.entries[season.id]?.binding, check.source.binding)
+        XCTAssertTrue(playback.start(in: app))
+        let queue = try XCTUnwrap(app.playback)
+        XCTAssertEqual(queue.request.episodes, [first, second])
+        XCTAssertEqual(queue.tracks.map(\.number), [1, 2])
+        XCTAssertEqual(queue.tracks[queue.initial].number, 2)
+        XCTAssertEqual(queue.tracks[queue.initial].url.path, "/a/2.mp4")
+        XCTAssertFalse(queue.manualRuleSelection)
+        XCTAssertFalse(queue.request.restart)
+        XCTAssertEqual(app.library.entries[season.id]?.progress[2]?.elapsed, 14)
+
+        app.playback = nil
+        try app.ruleStore.enable("可用", false)
+        XCTAssertFalse(playback.start(in: app))
+        XCTAssertNil(app.playback)
 
         // EP01 is clear, but EP13 can refer to the second episode of this season.
         let conflict = try bind("双编号")
         try await expectUncertain(conflict)
         try app.ruleStore.enable("双编号", false)
         do {
-            _ = try await conflict.isListed(in: app)
+            _ = try await conflict.listedPlayback(in: app)
             XCTFail("停用后不能再查")
         } catch is CancellationError {}
         let events = await probe.requests

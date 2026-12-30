@@ -12,15 +12,21 @@ struct StorageManager: View {
     @State private var issue: String?
     @State private var removing = false
 
-    static func size(_ bytes: Int64) -> String {
-        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    nonisolated static func size(_ bytes: Int64, incomplete: Bool) -> String {
+        if incomplete && bytes == 0 { return "大小未知" }
+        let value = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+        return incomplete ? "已知 \(value)（统计不全）" : value
+    }
+
+    private static func releaseEstimate(_ estimate: (bytes: Int64, incomplete: Bool)) -> String {
+        let label = estimate.incomplete ? "预计释放空间 · " : "预计释放 "
+        return label + size(estimate.bytes, incomplete: estimate.incomplete)
     }
 
     var body: some View {
         let inventory = LocalMedia(app.library)
         let selected = selection.intersection(inventory.copies)
         let all = selected == inventory.copies
-        let bytes = inventory.estimatedBytes(for: selected)
         List {
             if inventory.copies.isEmpty {
                 ContentUnavailableView(
@@ -30,10 +36,9 @@ struct StorageManager: View {
                 .listRowBackground(Color.clear)
             } else {
                 Section {
-                    LabeledContent(
-                        "本机视频", value: "\(inventory.copies.count) 个 · \(Self.size(inventory.totalBytes))"
-                    )
-                    .accessibilityIdentifier("storageSize")
+                    let total = Self.size(inventory.totalBytes, incomplete: inventory.sizeIncomplete)
+                    LabeledContent("本机视频", value: "\(inventory.copies.count) 个 · \(total)")
+                        .accessibilityIdentifier("storageSize")
                     if !inventory.watched.isEmpty {
                         Button("选择已看完的 \(inventory.watched.count) 集", systemImage: "checkmark.circle") {
                             selection = inventory.watched
@@ -67,14 +72,15 @@ struct StorageManager: View {
         }
         .safeAreaInset(edge: .bottom) {
             if !selected.isEmpty {
+                let estimate = Self.releaseEstimate(inventory.estimatedSize(for: selected))
                 ViewThatFits(in: .horizontal) {
                     HStack {
-                        summary(selected.count, bytes).fixedSize()
+                        summary(selected.count, estimate).fixedSize()
                         Spacer(minLength: 20)
                         removeButton(selected).fixedSize()
                     }
                     VStack(spacing: 10) {
-                        summary(selected.count, bytes)
+                        summary(selected.count, estimate)
                         removeButton(selected)
                     }
                 }
@@ -89,7 +95,7 @@ struct StorageManager: View {
                     Button("移除副本", role: .destructive) { remove(confirmed) }
                     Button("取消", role: .cancel) {}
                 } message: { confirmed in
-                    Text("预计释放 \(Self.size(inventory.estimatedBytes(for:confirmed)))。如需再次离线观看，请重新下载或导入。")
+                    Text("\(Self.releaseEstimate(inventory.estimatedSize(for: confirmed)))。如需再次离线观看，请重新下载或导入。")
                 }
             }
         }
@@ -107,7 +113,7 @@ struct StorageManager: View {
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(group.show.title).font(.headline).foregroundStyle(.primary)
-                Text(Self.size(group.bytes)).font(.caption).monospacedDigit()
+                Text(Self.size(group.bytes, incomplete: group.sizeIncomplete)).font(.caption).monospacedDigit()
             }
             Spacer(minLength: 0)
             Button(all ? "取消整部" : "选择整部") {
@@ -121,7 +127,8 @@ struct StorageManager: View {
     }
 
     private func row(_ copy: MediaCopy, selected: Bool, watched: Bool) -> some View {
-        let description = (copy.file.downloaded ? "下载" : "导入") + " · " + Self.size(copy.file.bytes)
+        let description = (copy.file.downloaded ? "下载" : "导入") + " · "
+            + Self.size(copy.file.bytes, incomplete: copy.file.sizeIncomplete)
         return Button {
             if selected { selection.remove(copy) } else { selection.insert(copy) }
         } label: {
@@ -146,10 +153,10 @@ struct StorageManager: View {
         .accessibilityIdentifier("storageCopy-\(copy.showID)-\(copy.episode)")
     }
 
-    private func summary(_ count: Int, _ bytes: Int64) -> some View {
+    private func summary(_ count: Int, _ estimate: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text("已选 \(count) 个视频").font(.subheadline.weight(.semibold))
-            Text("预计释放 \(Self.size(bytes))").font(.footnote).foregroundStyle(.secondary)
+            Text(estimate).font(.footnote).foregroundStyle(.secondary)
         }.monospacedDigit().accessibilityIdentifier("storageSelection")
     }
 

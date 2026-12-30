@@ -71,14 +71,19 @@ public struct SavedFile: Hashable, Codable, Sendable {
     public let downloaded: Bool
     public let added: Date
     public let assetPath: String?
+    // Only partial counts need an extra key in the on-disk library.
+    private let partialSize: Bool?
+    public var sizeIncomplete: Bool { partialSize == true }
+
     public init(
         name: String, displayName: String, bytes: Int64, downloaded: Bool, added: Date = Date(),
-        assetPath: String? = nil
+        assetPath: String? = nil, sizeIncomplete: Bool = false
     ) {
         self.name = name; self.displayName = displayName; self.bytes = bytes; self.downloaded = downloaded
         // File identity is compared before replacing a copy. Match the library's millisecond precision.
         self.added = Date(timeIntervalSince1970: (added.timeIntervalSince1970 * 1000).rounded() / 1000)
         self.assetPath = assetPath
+        self.partialSize = sizeIncomplete ? true : nil
     }
 }
 
