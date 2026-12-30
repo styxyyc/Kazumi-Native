@@ -56,17 +56,6 @@ struct DetailView: View {
 
     private var entry: LibraryEntry? { app.library.entries[show.id] }
     private var current: Int { entry?.nextEpisode ?? 1 }
-    private var playText: String {
-        #if os(macOS)
-        // Sequels can start at e.g. episode 13 while the source and progress are indexed from 1.
-        let label = episodes.first { $0.number == current }?.label ?? "第 \(current) 集"
-        #else
-        let label = "第 \(current) 集"
-        #endif
-        if let mark = entry?.progress[current], mark.resume > 0 { return "续播" + label }
-        if show.episodeCount == 1 || (episodes.count == 1 && !loading) { return "播放" }
-        return "播放" + label
-    }
     private var sourceLabel: String {
         let fallback =
             show.id > 0 && app.ruleStore.automaticMatching && !app.ruleStore.enabled.isEmpty
@@ -203,17 +192,29 @@ struct DetailView: View {
     }
 
     private var primaryButton: some View {
-        Button {
-            app.play(show, episode: current, episodes: episodes)
+        let request = playRequest
+        let episode = request.episode(request.number)
+        let resume = (entry?.progress[request.number]?.resume ?? 0) > 0
+        let action = resume ? "续播" : "播放"
+        let single = show.episodeCount == 1 || (episodes.count == 1 && !loading)
+        let omitNumber = single && !resume && episode?.seasonPosition == nil
+        let title = omitNumber ? action : action + request.episodeLabel(request.number)
+        let compact = if let episode, episode.seasonPosition != nil { action + episode.label } else { title }
+        return Button {
+            app.play(show, episode: request.number, episodes: episodes)
         } label: {
-            Label(playText, systemImage: "play.fill")
-                .lineLimit(1).minimumScaleFactor(0.72)
-                .font(.headline).foregroundStyle(Color.pageBackground)
-                .padding(.horizontal, typeSize.isAccessibilitySize ? 18 : 4)
-                .padding(.vertical, typeSize.isAccessibilitySize ? 10 : 5)
-                .frame(maxWidth: .infinity, minHeight: 50)
-                .background(Color.primary, in: Capsule())
-        }.buttonStyle(.plain).accessibilityIdentifier("playPrimary")
+            ViewThatFits(in: .horizontal) {
+                Label(title, systemImage: "play.fill").fixedSize()
+                Label(compact, systemImage: "play.fill")
+            }
+            .lineLimit(1).minimumScaleFactor(0.72)
+            .font(.headline).foregroundStyle(Color.pageBackground)
+            .padding(.horizontal, typeSize.isAccessibilitySize ? 18 : 4)
+            .padding(.vertical, typeSize.isAccessibilitySize ? 10 : 5)
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .background(Color.primary, in: Capsule())
+        }
+        .buttonStyle(.plain).accessibilityLabel(title).accessibilityIdentifier("playPrimary")
     }
 
     private var shelfButton: some View {

@@ -40,6 +40,8 @@
 
 [![Mac 上的葬送的芙莉莲，播放、追番和双列分集](Documentation/Screenshots/Mac-Detail.jpg)](Documentation/Screenshots/Mac-Detail.jpg)
 
+**核对集号**　当前源码在手选线路时会提示可确认的集号对应关系，例如「来源第 13 集对应本季第 1 集」。核对后再点选，续播仍按本季位置记录。
+
 **没找到或播不了**　可以只为未命中的来源换片名。已经开始播放时，看到「换线路」可从当前进度尝试同集的另一条线路。使用[指定代理](Documentation/PlaybackNetwork.md#指定代理下的能力)时自动匹配优先找同集 HLS 点播。手选 HTTPS MP4 需逐集确认，站点须支持精确区间读取和强版本标识。无法核实代理出口会停止播放，系统也可能预读整片。
 
 [播放手势与键盘](使用说明.md#播放操作) · [跳过片头片尾](使用说明.md#续播和片头片尾) · [离线观看](使用说明.md#离线观看) · [清理缓存](使用说明.md#清理海报和缩略图) · [网络诊断](Documentation/NetworkAcceptance.md) · [Metal 增强](Documentation/SuperResolution.md)

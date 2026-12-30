@@ -27,6 +27,45 @@ struct EpisodeNumbering {
     }
 }
 
+extension SourceLineup {
+    /// A suggestion still requires a tap. Never infer a season offset from row order.
+    public static func suggestion(
+        for number: Int, catalog: [Episode], roads: [SourceRoad], candidate: RuleBinding, saved: RuleBinding? = nil
+    ) -> (index: Int, saved: RuleBinding?)? {
+        guard (1...100_000).contains(number), roads.indices.contains(candidate.road) else { return nil }
+        let road = roads[candidate.road]
+        if let saved, saved.requiresExplicitNumbers != true,
+            saved.ruleID == candidate.ruleID, saved.source == candidate.source,
+            saved.roadName.map({ $0 == road.name }) ?? (saved.road == candidate.road)
+        {
+            guard let lineup = try? Self(roads: roads, binding: saved, episode: number),
+                lineup.binding.road == candidate.road,
+                let index = road.episodes.firstIndex(of: lineup.episodes[lineup.initial].source),
+                road.episodes[index].explicitlyNumbered
+            else { return nil }
+            return (index, saved)
+        }
+
+        let entries = catalog.filter { $0.number == number }
+        guard entries.count <= 1 else { return nil }
+        let labels = EpisodeNumbering(road.episodes)
+        var target = number
+        if let entry = entries.first {
+            guard let ordinal = Int(entry.ordinal), (1...100_000).contains(ordinal) else { return nil }
+            if ordinal != number, labels.numbers.contains(ordinal) {
+                // Even a duplicate season label is contrary evidence. It won't
+                // appear in uniqueLabels, so check the original numbers here.
+                guard !labels.numbers.contains(number),
+                    !catalog.contains(where: { $0.number != number && Int($0.ordinal) == ordinal })
+                else { return nil }
+                target = ordinal
+            }
+        }
+        guard let index = labels.uniqueLabels[target], road.episodes[index].explicitlyNumbered else { return nil }
+        return (index, nil)
+    }
+}
+
 /// Joins one catalog episode to a selection in a provider's response. The resulting numbering
 /// policy travels with the binding and is checked when the provider is queried again.
 public struct SourceLineup: Sendable {

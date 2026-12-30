@@ -59,3 +59,54 @@ private func road(_ names: [String], _ title: String = "A") throws -> SourceRoad
     #expect(migrated.initial == 2)
     #expect(migrated.binding.numbering == .labels)
 }
+
+private let secondSeason = [
+    Episode(id: 31, number: 1, ordinal: "13"), Episode(id: 32, number: 2, ordinal: "14"),
+]
+
+@Test func manualContinuousNumbersKeepSeasonProgress() throws {
+    let reversed = try road(["第14集", "第13集"])
+    let suggestion = try #require(SourceLineup.suggestion(
+        for: 1, catalog: secondSeason, roads: [reversed], candidate: source))
+    #expect(suggestion.index == 1)
+    #expect(suggestion.saved == nil)
+    let hit = RuleHit(title: source.title, source: source.source)
+    #expect(AutomaticSourceMatch.binding(ruleID: source.ruleID, hit: hit, roads: [reversed], episode: 1) == nil)
+
+    let lineup = try SourceLineup(roads: [reversed], binding: source, episode: 1, selecting: suggestion.index)
+    var entry = LibraryEntry(show: Show(id: 517, title: "暮色湖畔 第二季", episodeCount: 2))
+    entry.binding = lineup.binding
+    entry.record(PlaybackMark(episode: lineup.episodes[lineup.initial].number, elapsed: 42, duration: 600))
+    let restored = try JSONDecoder().decode(LibraryEntry.self, from: JSONEncoder().encode(entry))
+    #expect(restored.progress[1]?.elapsed == 42)
+    #expect(restored.progress[13] == nil)
+    let saved = try #require(restored.binding)
+    #expect(saved.offset == 12)
+    #expect(saved.numbering == .labels)
+    let next = try SourceLineup(roads: [reversed], binding: saved, episode: 2)
+    #expect(next.episodes[next.initial].source == reversed.episodes[0])
+    #expect(next.episodes[next.initial].number == 2)
+
+    // A later list may also carry season numbers. Keep the explicit choice on this source only.
+    let both = try road(["EP2", "EP14"])
+    let confirmed = try #require(SourceLineup.suggestion(
+        for: 2, catalog: secondSeason, roads: [both], candidate: source, saved: saved))
+    #expect(confirmed.index == 1)
+    #expect(confirmed.saved == saved)
+    let other = RuleBinding(ruleID: source.ruleID, source: "other", title: source.title, road: 0)
+    #expect(SourceLineup.suggestion(for: 2, catalog: secondSeason, roads: [both], candidate: other, saved: saved) == nil)
+}
+
+@Test func manualSuggestionRequiresUniqueEpisodeEvidence() throws {
+    func suggested(_ names: [String], catalog: [Episode] = secondSeason) throws -> Int? {
+        SourceLineup.suggestion(for: 1, catalog: catalog, roads: [try road(names)], candidate: source)?.index
+    }
+    #expect(try suggested(["EP2", "第１集"]) == 1)
+    #expect(try suggested(["EP1"], catalog: []) == 0)
+    #expect(try suggested(["14", "13"], catalog: []) == nil)
+    #expect(try suggested(["13"], catalog: [Episode(id: 31, number: 1, ordinal: "13.5")]) == nil)
+    #expect(try suggested(["13"], catalog: secondSeason + [Episode(id: 33, number: 3, ordinal: "13")]) == nil)
+    for names in [["1", "13"], ["1", "EP1", "13"], ["EP13", "13"], ["第13集预告"], ["SP13"], ["13.5"], ["预告"]] {
+        #expect(try suggested(names) == nil)
+    }
+}

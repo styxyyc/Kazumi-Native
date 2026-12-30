@@ -118,7 +118,8 @@ struct UpNextPrompt: View {
     var body: some View {
         if let seconds = session.upcomingSeconds, let next = session.nextNumber {
             let running = seconds > 0 && session.engine.playing
-            let title = running ? "\(seconds) 秒后播放第 \(next) 集" : "播放第 \(next) 集"
+            let label = session.queue.request.episodeLabel(next)
+            let title = (running ? "\(seconds) 秒后播放" : "播放") + label
             let layout =
                 size.isAccessibilitySize
                 ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
@@ -136,7 +137,7 @@ struct UpNextPrompt: View {
                     Label(title, systemImage: "forward.end.fill")
                         .monospacedDigit().frame(minHeight: 34)
                 }
-                .accessibilityLabel("立即播放第 \(next) 集")
+                .accessibilityLabel("立即播放" + label)
                 .accessibilityValue(running ? "\(seconds) 秒后自动播放" : "已暂停")
                 .accessibilityIdentifier("playNextNow")
             }

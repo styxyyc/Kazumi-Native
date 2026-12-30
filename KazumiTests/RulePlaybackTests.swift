@@ -57,6 +57,39 @@ final class RulePlaybackTests: XCTestCase {
         XCTAssertNil(session.waitingID)
     }
 
+    func testReversedSourceKeepsCatalogTitleAndSeasonProgress() throws {
+        let catalog = [Episode(id: 31, number: 1, ordinal: "13"), Episode(id: 32, number: 2, ordinal: "14")]
+        let rule = try PlaybackFixture.makeRule()
+        let candidate = RuleBinding(ruleID: rule.id, source: "season2", title: show.title, road: 0)
+        let reversed = try [14, 13].map { number in
+            SourceEpisode(name: "第\(number)集", url: try WebAddress.checked("https://demo.example.org/\(number).mp4"))
+        }
+        let roads = [SourceRoad(name: "A", episodes: reversed)]
+        let request = PlayRequest(show, number: 1, episodes: catalog)
+        let choice = try XCTUnwrap(
+            SourceLineup.suggestion(for: request.number, catalog: catalog, roads: roads, candidate: candidate))
+        XCTAssertEqual(choice.index, 1)
+        let queue = try Playlist.provider(request, rule: rule, match: candidate, roads: roads, chooseIndex: choice.index)
+        let session = PlaybackSession(queue: queue)
+        XCTAssertEqual(session.track.url, reversed[1].url)
+        XCTAssertEqual(session.chapter, "第 13 集（本季第 1 集）")
+        XCTAssertEqual(session.chapter, catalog[0].captionWithSeason)
+
+        var entry = LibraryEntry(show: show)
+        entry.binding = queue.binding
+        entry.record(PlaybackMark(episode: session.track.number, elapsed: 42, duration: 600))
+        let restored = try JSONDecoder().decode(LibraryEntry.self, from: JSONEncoder().encode(entry))
+        XCTAssertEqual(restored.progress[1]?.elapsed, 42)
+        XCTAssertNil(restored.progress[13])
+        let saved = try XCTUnwrap(restored.binding)
+        let next = try Playlist.provider(
+            PlayRequest(show, number: 2, episodes: catalog), rule: rule, match: saved, roads: roads)
+        let resumed = PlaybackSession(queue: next)
+        XCTAssertEqual(resumed.track.number, 2)
+        XCTAssertEqual(resumed.track.url, reversed[0].url)
+        XCTAssertEqual(resumed.chapter, "第 14 集（本季第 2 集）")
+    }
+
     func testBindingPlaybackAndFailedReplacementKeepsProgress() async throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let fixture = PlaybackFixture()

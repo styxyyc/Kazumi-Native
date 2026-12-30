@@ -79,7 +79,8 @@ struct PlayerView: View {
                                 } else {
                                     Spacer(minLength: 0)
                                     if session.showNext, let number = session.nextNumber {
-                                        Button("播放第 \(number) 集", systemImage: "forward.end.fill") {
+                                        let label = session.queue.request.episodeLabel(number)
+                                        Button("播放" + label, systemImage: "forward.end.fill") {
                                             session.select(session.index + 1)
                                         }
                                         .buttonStyle(.glassProminent).padding(.bottom, 15)
