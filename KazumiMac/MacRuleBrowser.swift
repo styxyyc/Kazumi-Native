@@ -60,7 +60,7 @@ private struct MacRulePickList: View {
                         }
                         .buttonStyle(.bordered)
                         .accessibilityIdentifier("macCheckPicks")
-                        .disabled(app.network.route == .invalid && !probe.busy)
+                        .disabled(!probe.busy && (app.discovery.offline || app.network.route == .invalid))
                         Spacer(minLength: 4)
                         if remaining.isEmpty {
                             Label("均已添加", systemImage: "checkmark.circle").foregroundStyle(.secondary)
@@ -73,9 +73,11 @@ private struct MacRulePickList: View {
                 } footer: {
                     VStack(alignment: .leading, spacing: 5) {
                         Text("随附规则可离线安装。点“安装”只添加并启用这一条，已装规则及开关保持不变。")
-                        Text("检测沿用当前公开内容代理设置，仅在下列站点搜索“\(MacRuleProbe.keyword)”并查询分集，不测试播放。")
+                        Text("按公开内容代理设置（\(app.network.label)）在下列站点搜索示例词“\(MacRuleProbe.keyword)”。各站只查唯一同名作品的分集列表，核对第 1 集，不测试播放。")
                         if app.network.route == .invalid {
                             Text("指定代理配置无效，请先检查网络设置。").foregroundStyle(.red)
+                        } else if app.discovery.offline {
+                            Text("当前离线，仍可查看和安装随附规则。")
                         }
                         if let message = store.loadError {
                             Text(message).foregroundStyle(.red)
@@ -93,7 +95,9 @@ private struct MacRulePickList: View {
                     }
                 }
             }
-            .onDisappear { probe.stop() }
+            .onChange(of: app.discovery.epoch) { _, _ in probe.reset() }
+            .onChange(of: app.discovery.offline) { _, _ in probe.reset() }
+            .onDisappear { probe.reset() }
             .navigationDestination(item: $selected) { id in
                 if let pick = picks.first(where: { $0.id == id }) {
                     BundledRuleDetail(pick: pick)

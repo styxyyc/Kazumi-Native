@@ -14,11 +14,15 @@ public enum AutomaticSourceMatch {
 
     public static func uniqueHit(for show: Show, in hits: [RuleHit]) -> RuleHit? {
         guard show.id > 0 else { return nil }
+        return uniqueHit(matching: [show.title, show.original], in: hits)
+    }
+
+    public static func uniqueHit(matching titles: [String], in hits: [RuleHit]) -> RuleHit? {
         func key(_ value: String) -> String {
             value.folding(options: [.caseInsensitive, .widthInsensitive], locale: nil)
                 .filter { !$0.isWhitespace }
         }
-        let names = Set([show.title, show.original].map(key)).subtracting([""])
+        let names = Set(titles.map(key)).subtracting([""])
         let exact = hits.filter { names.contains(key($0.title)) }.unique()
         return exact.count == 1 ? exact.first : nil
     }

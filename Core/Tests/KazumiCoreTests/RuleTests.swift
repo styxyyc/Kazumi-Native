@@ -23,6 +23,42 @@ private let fixture = #"""
     #expect(throws: MediaError.self) { try SourceRule(.object(values)).parseSearch(html) }
 }
 
+@Test func attributeSelectorsValidateAndStayInsideEachSearchHit() throws {
+    var fields = try JSONValue(data: Data(fixture.utf8)).object
+    fields["searchName"] = .string("//a/preceding-sibling::b")
+    let html = Data("""
+        <ul><li><b>甲</b><a class="watch later" title="[@class*='watch']|//note" href="/a"></a></li>
+        <li><b>乙</b><a class="rewatch" href="/b"></a></li></ul>
+        """.utf8)
+    let a = RuleHit(title: "甲", source: "/a"), b = RuleHit(title: "乙", source: "/b")
+    for (path, expected) in [
+        ("//a[@class*='watch']", [a, b]),
+        (#"//a[@class ~= "watch"]"#, [a]),
+        ("//a[@class^='watch']", [a]),
+        ("//a[@class$='watch']", [b]),
+        ("//a[ends-with(@class, 'watch')]", [b]),
+        (#"//a[@title="[@class*='watch']|//note"]"#, [a]),
+    ] {
+        fields["searchResult"] = .string(path)
+        let rule = try SourceRule(.object(fields))
+        #expect(try rule.parseSearch(html) == expected)
+        #expect(try JSONValue(data: Data(rule.json.utf8))["searchResult"].text == path)
+    }
+    fields["searchList"] = .string("//li/a")
+    fields["searchName"] = .string("preceding-sibling::b")
+    fields["searchResult"] = .string("")
+    #expect(try SourceRule(.object(fields)).parseSearch(html) == [a, b])
+}
+
+@Test func selectorLimitAppliesBeforeDialectExpansion() throws {
+    var fields = try JSONValue(data: Data(fixture.utf8)).object
+    let value = "中" + String(repeating: "x", count: 2048 - "//a[@class*='中']".utf8.count)
+    fields["searchResult"] = .string("//a[@class*='\(value)']")
+    _ = try SourceRule(.object(fields))
+    fields["searchResult"] = .string("//a[@class*='\(value)x']")
+    #expect(throws: MediaError.self) { try SourceRule(.object(fields)) }
+}
+
 @Test func bothSearchAndChaptersReturnManualVerification() throws {
     var values = try JSONValue(data: Data(fixture.utf8)).object
     values["antiCrawlerConfig"] = .object([
@@ -210,6 +246,42 @@ private let apiFixture = #"""
      "searchApiConfig":{"request":{"url":"https://example.org/s","method":"POST","bodyType":"json","body":{"kw":"@keyword","types":[2,true]},"query":{"wd":"@keyword"}},"listPath":"$['results'][*]","namePath":"$.cn","sourcePath":"$.id"},
      "chapterApiConfig":{"request":{"url":"https://example.org/detail/@source"},"roadsPath":"$.list[*]","variables":{"season":"$.season"},"episodePage":{"url":"https://example.org/@source-@season-@roadNumber-@episodeNumber","query":{"link":"@episodeUrl"}}}}
     """#
+
+@Test func xpathCountsSeparateMissingFieldsFromDuplicates() throws {
+    var fields = try JSONValue(data: Data(fixture.utf8)).object
+    fields["searchList"] = .string("//ol/li")
+    let rule = try SourceRule(.object(fields))
+    let html = Data("""
+        <ol><li><a href="/show">甲</a></li><li><a href="/show">重复</a></li>
+        <li><a href="/other"></a></li><li></li><li><a href="#">占位</a></li></ol>
+        <ul></ul><ul><li><a href="http://example.net/blocked">无效</a></li></ul>
+        <ul><li><a href="#">占位</a></li><li><a href="/one">EP1</a></li><li><a href="/one">重复</a></li></ul>
+        """.utf8)
+    let search = try rule.inspectSearch(html)
+    let rows = try #require(search.xpath)
+    #expect(rows.rows == 5 && rows.missingTitles == 2 && rows.invalidLinks == 1)
+    #expect(search.hits == [RuleHit(title: "甲", source: "/show")])
+
+    let detail = try rule.inspectRoads(html, source: "/show")
+    let counts = try #require(detail.xpath)
+    #expect(counts.roads == 3 && counts.emptyRoads == 1)
+    #expect(counts.nodes == 4 && counts.invalidLinks == 2)
+    #expect(detail.roads.map { $0.episodes.map(\.name) } == [["EP1"]])
+}
+
+@Test func xpathZeroMatchesDifferFromAPIMode() throws {
+    let rule = try #require(SourceRule.importing(fixture).first)
+    let html = Data("<p>没有匹配行</p>".utf8)
+    let search = try rule.inspectSearch(html)
+    let detail = try rule.inspectRoads(html, source: "/show")
+    #expect(search.hits.isEmpty && search.xpath?.rows == 0)
+    #expect(detail.roads.isEmpty && detail.xpath?.roads == 0 && detail.xpath?.nodes == 0)
+
+    let api = try #require(SourceRule.importing(apiFixture).first)
+    let json = Data(#"{"results":[],"season":2,"list":[]}"#.utf8)
+    #expect(try api.inspectSearch(json).xpath == nil)
+    #expect(try api.inspectRoads(json, source: "7").xpath == nil)
+}
 
 @Test func legacyAPISearchEncodesTheURLQueryAndFormExactlyOnce() throws {
     var fields = try JSONValue(data: Data(apiFixture.utf8)).object

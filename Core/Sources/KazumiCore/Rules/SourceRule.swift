@@ -197,8 +197,7 @@ public struct SourceRule: Codable, Identifiable, Equatable, Sendable {
             else {
                 throw MediaError.message("请输入有效的搜索网址。")
             }
-            for key in ["searchList", "searchName"] { try HTMLDocument.validate(selector(key)) }
-            try HTMLDocument.validate(raw["searchResult"].text.nonEmpty ?? ".")
+            try validateSelectors(["searchList", "searchName", "searchResult"])
         }
         if apiChapter {
             let cfg = chapterConfig
@@ -223,7 +222,7 @@ public struct SourceRule: Codable, Identifiable, Equatable, Sendable {
             default: throw MediaError.message("不支持的分集格式。")
             }
         } else {
-            for key in ["chapterRoads", "chapterResult"] { try HTMLDocument.validate(selector(key)) }
+            try validateSelectors(["chapterRoads", "chapterResult"])
         }
     }
 
@@ -380,10 +379,26 @@ extension SourceRule {
         let path = raw[key].text.trimmed
         if key == "chapterRoads", path == "//" { return "/*" }
         if key == "searchResult", path.isEmpty { return "." }
-        // Legacy selector dialect allowed [@class*='value'].
-        return path.replacingOccurrences(
-            of: #"\[@([\w-]+)\s*\*=\s*('[^']*'|"[^"]*")\]"#,
-            with: "[contains(@$1,$2)]", options: .regularExpression)
+        // Consume quoted text intact. Only whole attribute predicates with a
+        // literal operand can be translated without interpreting arbitrary XPath.
+        let tokens = #/
+            '[^']*' | "[^"]*"
+            | \[ \s* (@[\w-]+) \s* ([*~^$])= \s* ('[^']*'|"[^"]*") \s* \]
+            | \[ \s* ends-with \s* \( \s* (@[\w-]+) \s* , \s* ('[^']*'|"[^"]*") \s* \) \s* \]
+            /#
+        return path.replacing(tokens) { match in
+            guard let attribute = match.1 ?? match.4, let value = match.3 ?? match.5 else { return String(match.0) }
+            switch match.2 {
+            case "*": return "[contains(\(attribute),\(value))]"
+            case "^": return "[starts-with(\(attribute),\(value))]"
+            case "~":
+                // The upstream word separator is a literal space.
+                guard value.count > 2, !value.contains(" ") else { return String(match.0) }
+                return "[contains(concat(' ',\(attribute),' '),concat(' ',\(value),' '))]"
+            default: // $= and ends-with
+                return "[substring(\(attribute),string-length(\(attribute)) - string-length(\(value)) + 1) = \(value)]"
+            }
+        }
     }
 
     func resolve(_ raw: String, relativeTo page: URL? = nil) throws -> URL {

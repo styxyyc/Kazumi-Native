@@ -5,21 +5,35 @@ import KazumiCore
 
 private actor PickPages: RuleTransport {
     private(set) var requests = 0
+    private(set) var hosts = Set<String>()
     private(set) var peak = 0
     private var active = 0
     let external: Bool
-    init(external: Bool = false) { self.external = external }
+    let cancelChapters: Bool
+    let apiTitles: [String]
+    let apiEpisode: String
+    init(
+        external: Bool = false, cancelChapters: Bool = false,
+        apiTitles: [String] = [MacRuleProbe.keyword + " 剧场版", MacRuleProbe.keyword], apiEpisode: String = "第1集"
+    ) {
+        self.external = external
+        self.cancelChapters = cancelChapters
+        self.apiTitles = apiTitles
+        self.apiEpisode = apiEpisode
+    }
 
     func load(_ request: URLRequest, for rule: SourceRule) async throws -> Data {
         guard MacRulePick.allowed(request, rule: rule), let url = request.url else {
             throw Failure("检测发送了目录以外的请求")
         }
         requests += 1
+        hosts.insert(url.host() ?? "")
         active += 1
         peak = max(peak, active)
         defer { active -= 1 }
         try await Task.sleep(for: .milliseconds(20))
         let search = url.absoluteString.removingPercentEncoding?.contains(MacRuleProbe.keyword) == true
+        if cancelChapters && !search { throw CancellationError() }
         let path = external ? "https://other.example.org/detail" : "/detail/77"
         let hit = "<a href='\(path)'>\(MacRuleProbe.keyword)</a>"
         let episode = "<a class='module-play-list-link' href='/episode/1'>第1集</a>"
@@ -36,10 +50,12 @@ private actor PickPages: RuleTransport {
         case ("yhdmat", false):
             body = "<div class='ep-panel mb-3'><ul><li>\(episode)</li></ul></div>"
         case ("guangsu", true):
-            body = #"{"list":[{"vod_name":"\#(MacRuleProbe.keyword)","vod_id":"77"}]}"#
+            let rows = apiTitles.enumerated().map { ["vod_name": $0.element, "vod_id": String(76 + $0.offset)] }
+            return try JSONSerialization.data(withJSONObject: ["list": rows])
         case ("guangsu", false):
+            guard try rule.chapterRequest(for: "77").url == url else { throw Failure("误查了近似片名的分集") }
             body =
-                #"{"list":[{"vod_play_from":"sample","vod_play_url":"第1集$https://media.example.org/example.m3u8"}]}"#
+                #"{"list":[{"vod_play_from":"sample","vod_play_url":"\#(apiEpisode)$https://media.example.org/example.m3u8"}]}"#
         default: body = "<div class='module-play-list'>\(episode)</div>"
         }
         return Data(body.utf8)
@@ -108,17 +124,34 @@ extension VerifyMacPlayback {
         let peak = await fixture.peak
         let count = await fixture.requests
         try check(
-            count == 8 && peak <= 2 && checkup.results.values.allSatisfy { $0 == .episodes },
+            count == 8 && peak <= 2 && picks.allSatisfy { checkup.results[$0.id] == .episodes },
             "模拟检测失败 \(count) \(peak) \(checkup.results)")
+        let api = picks[3].rule
+        let title = MacRuleProbe.keyword
+        for titles in [[title + " 剧场版"], [title, title]] {
+            let uncertain = PickPages(apiTitles: titles)
+            let result = await MacRuleProbe.check(api, using: uncertain)
+            try check(await uncertain.requests == 1 && result == .checkTitle, "片名未唯一匹配时不应查分集")
+        }
+        let preview = PickPages(apiEpisode: "第1集预告")
+        let previewResult = await MacRuleProbe.check(api, using: preview)
+        try check(await preview.requests == 2 && previewResult == .chooseEpisode, "预告不能确认示例第 1 集")
         let cross = PickPages(external: true)
         let stopped = await MacRuleProbe.check(picks[0].rule, using: cross)
         try check(await cross.requests == 1 && stopped == .searchOnly, "跨域详情不应跟随")
+        let single = PickPages(cancelChapters: true)
+        await checkup.start([picks[0]], using: single)?.value
+        let hosts = await single.hosts
+        try check(
+            await single.requests == 2 && hosts == Set(picks[0].rule.targets)
+                && !checkup.busy && checkup.results.isEmpty,
+            "单条检测应只搜一次、查一次分集，分集取消后不应留下站点结论")
         let canceled = checkup.start(picks, using: fixture)
         try await Task.sleep(for: .milliseconds(2))
         checkup.stop()
         await canceled?.value
         try check(!checkup.busy && checkup.results.isEmpty, "取消后仍回写检测状态")
-        print("备选检测通过。8 次离线请求验证搜索和分集，限制并发 2，拦截跨域，取消后不回写。")
+        print("随附规则离线检测通过。四条共 8 次请求，最多并发 2。另核对片名、集号、跨域和取消。")
     }
 
     static func liveRulePicks(bundle: Bundle) async throws {
@@ -126,6 +159,8 @@ extension VerifyMacPlayback {
         let probe = MacRuleProbe()
         await probe.start(picks)?.value
         for entry in picks { print(entry.rule.name, probe.results[entry.id]?.rawValue ?? "未检测") }
-        try check(picks.allSatisfy { probe.results[$0.id] == .episodes }, "部分规则当前未能取得分集")
+        try check(
+            picks.count == 4 && picks.allSatisfy { probe.results[$0.id] == .episodes },
+            "未能在全部四条随附规则的分集列表中确认示例第 1 集。此项不测试播放。")
     }
 }
