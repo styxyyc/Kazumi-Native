@@ -6,6 +6,12 @@
 
 正式发版先核对候选提交的主线三端结果。若托管机排队满 15 分钟仍未分配，按[同一提交的本机标准验收](CI.md#发版前最多排队-15-分钟)放行并记录未执行项。真实编译或测试失败须先修复。
 
+## 0.5.2 · 构建 36
+
+[Apple 统一发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.5.2) · [打包源码 96834ecfbf70](https://github.com/styxyyc/Kazumi-Native/tree/96834ecfbf70c7aa43a67f7b931f5b6c3bb28bb4) · [附件校验清单](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.5.2/SHA256SUMS.txt)
+
+iPhone 和 iPad 共用未签名 IPA，Mac 使用临时签名的 DMG 或应用 ZIP。规则安装结果单列跨源提交片名的限制，重试只处理可恢复的失败项。可继续查看规则和离线检查样本。
+
 ## 0.5.1 · 构建 35
 
 [Apple 统一发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.5.1) · [打包源码 ab35e3c00f23](https://github.com/styxyyc/Kazumi-Native/tree/ab35e3c00f2336e4803b97fe3df0a44849ef3f7a) · [附件校验清单](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.5.1/SHA256SUMS.txt)
