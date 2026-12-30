@@ -195,9 +195,10 @@ public struct RuleRepository: Sendable {
             guard receipt.source == .raw else { throw NetworkFailure(.policy) }
             sources = [.raw]
         }
+        typealias CheckedFile = Result<(SourceRule, RuleEndpoint?), MediaError>
         let candidates = try sources.map { source in
             let request = try source.request(file)
-            return RequestCandidate<(SourceRule, RuleEndpoint?)>(host: source.host) { active, slice in
+            return RequestCandidate<CheckedFile>(host: source.host) { active, slice in
                 // Every alternate must reproduce the selected index before the rule is read.
                 if source != receipt.source {
                     try await verifyIndex(source, receipt: receipt, snapshot: active, budget: slice)
@@ -209,18 +210,21 @@ public struct RuleRepository: Sendable {
                     guard RulePublication.digest(data) == digest else { throw NetworkFailure(.ruleMismatch) }
                 }
                 let rule = try decode(data, item: item)
-                guard rule.canExecute else { throw NetworkFailure(.invalidData) }
+                let issue = rule.executionIssue
+                if let issue, issue != .unsupportedSearchPost { throw NetworkFailure(.invalidData) }
                 if receipt.fileDigest == nil {
                     // A mutable publication must still match the exact index
                     // the user saw after this source delivered the rule.
                     try await verifyIndex(source, receipt: receipt, snapshot: active, budget: slice)
                 }
-                return ValidatedResponse(value: (rule, source))
+                // A verified but incompatible publication is the same on every mirror.
+                if let issue { return ValidatedResponse(value: .failure(issue)) }
+                return ValidatedResponse(value: .success((rule, source)))
             }
         }
         return try await http.executor.run(
             candidates, original: original, category: .ruleFile, service: .rules,
-            snapshot: snapshot, budget: budget, hedgeAfter: .milliseconds(700), preferFirst: true)
+            snapshot: snapshot, budget: budget, hedgeAfter: .milliseconds(700), preferFirst: true).get()
     }
 
     private func verifyIndex(

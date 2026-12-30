@@ -83,9 +83,16 @@ func activeRuleSamples() throws {
         let name = item.name
         guard let sample = fixtures[name] else { Issue.record("新增规则 \(name) 缺少样本"); continue }
         let rule = try SourceRule(JSONValue(data: Data(contentsOf: folder.appending(path: name + ".json"))))
-        #expect(rule.canExecute, "\(name) 配置了可执行的 HTTPS 端点")
-        let request = try rule.searchRequest(for: "风 之旅 +&")
-        #expect(request.url?.scheme == "https", "\(name) 搜索")
+        if name == "zakoway" {
+            // This fixture submits the keyword to a different origin. Still exercise both parsers below.
+            #expect(rule.searchPostRequiresSameOrigin)
+            #expect(!rule.canExecute)
+            #expect(throws: NetworkFailure(.policy)) { try rule.searchRequest(for: "风 之旅 +&") }
+        } else {
+            #expect(rule.canExecute, "\(name) 配置了可执行的 HTTPS 端点")
+            let request = try rule.searchRequest(for: "风 之旅 +&")
+            #expect(request.url?.scheme == "https", "\(name) 搜索")
+        }
         let results = try rule.parseSearch(Data(sample.search.utf8))
         guard let match = results.first else { Issue.record("\(name) 未解析搜索样本"); continue }
         #expect(match.title == "风之旅", "\(name) 标题")

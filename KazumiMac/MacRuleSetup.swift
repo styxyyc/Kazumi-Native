@@ -11,8 +11,13 @@ final class MacRuleSetup {
     private(set) var message: String?
     private(set) var canRetry = false
     @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var retry: (origin: RuleOrigin, ids: Set<String>)?
 
-    func dismiss() { message = nil }
+    func dismiss() {
+        message = nil
+        canRetry = false
+        retry = nil
+    }
 
     struct Preview {
         let plan: CatalogPlan
@@ -27,6 +32,7 @@ final class MacRuleSetup {
     ) -> Task<Void, Never>? {
         guard !busy, !catalog.busy, store.loadError == nil else { return nil }
         let existing = store.rules
+        if !canRetry { retry = nil }
         busy = true
         message = nil
         canRetry = false
@@ -48,6 +54,9 @@ final class MacRuleSetup {
                     repository = try RuleRepository.configured(source)
                     #endif
                 }
+                // Freeze the retry scope before awaiting an index refresh.
+                if retry?.origin != RuleOrigin(repository: repository.base) { retry = nil }
+                let ids = retry?.ids
                 let index = try await repository.catalog()
                 try Task.checkCancellation()
                 if let failure = index.refreshFailure {
@@ -55,10 +64,11 @@ final class MacRuleSetup {
                     message = "规则索引未更新，已保留缓存。" + readableError(failure)
                     return
                 }
-                let plan = CatalogPlan(.install, from: index.rules, base: repository.base, installed: existing)
                 guard !index.rules.isEmpty else { throw MediaError.message("仓库暂无可安装的规则") }
+                let items = ids.map { selected in index.rules.filter { selected.contains($0.id) } } ?? index.rules
+                let plan = CatalogPlan(.install, from: items, base: repository.base, installed: existing)
                 guard !plan.items.isEmpty else {
-                    message = "规则已全部安装"
+                    message = ids == nil ? "规则已全部安装" : "没有待重试的规则"
                     return
                 }
                 let pending = Preview(plan: plan, repository: repository, invalidCount: index.invalidCount)
@@ -85,13 +95,18 @@ final class MacRuleSetup {
         guard let job = installer.run(pending.plan, repository: pending.repository, store: store) else { return }
         await job.value
         guard let result = installer.result else { return }
-        canRetry = result.remaining > 0 || !result.failed.isEmpty
+        let ids = result.retryIDs(in: pending.plan)
+        canRetry = !ids.isEmpty
+        retry = canRetry ? (pending.plan.origin, ids) : nil
         var summary = result.networkChanged ? "网络已更改，请重试。" : (result.remaining > 0 ? "已取消，" : "")
         summary += "已安装 \(result.installed) 条"
         if result.skipped > 0 { summary += "，保留 \(result.skipped) 条" }
         if !result.failed.isEmpty { summary += "，失败 \(result.failed.count) 条" }
         if !result.paused.isEmpty { summary += "，\(result.paused.count) 条未启用" }
         if pending.invalidCount > 0 { summary += "，跳过 \(pending.invalidCount) 条无效记录" }
+        if !result.unsupportedPostIDs.isEmpty {
+            summary += "，\(result.unsupportedPostIDs.count) 条不兼容。" + MediaError.unsupportedSearchPost.localizedDescription
+        }
         message = summary
     }
 
@@ -181,6 +196,7 @@ struct MacInstallRulesButton: View {
         .onChange(of: source) { _, _ in
             pending = nil
             customSource = nil
+            setup.dismiss()
         }
         .alert(
             "确认仓库来源",

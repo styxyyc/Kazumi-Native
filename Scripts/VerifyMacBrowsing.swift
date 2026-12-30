@@ -75,13 +75,29 @@ extension VerifyMacPlayback {
         let file = LocalFiles.root.appending(path: "repository-check.json")
         let store = RuleStore(file: file)
         let setup = MacRuleSetup()
-        await setup.install(source: "", store: store)?.value
-        guard let result = setup.installer.result else { throw Failure(setup.message ?? "未能读取公开索引") }
-        print("公开规则索引校验", result.summary, "可启用", store.enabled.count)
+        var selection: MacRuleSetup.Preview?
+        await setup.install(source: "", store: store, preview: { selection = $0 })?.value
+        guard let selection, selection.invalidCount == 0, !selection.plan.items.isEmpty else {
+            throw Failure(setup.message ?? "未能读取有效的公开索引")
+        }
+        await setup.installer.run(selection.plan, repository: selection.repository, store: store)?.value
+        guard let result = setup.installer.result else { throw Failure("未能安装公开规则") }
+        let items = selection.plan.items
+        let expected = items.filter { !result.unsupportedPostIDs.contains($0.id) }
+        let saved = RuleStore(file: file)
+        try check(result.failed.isEmpty && result.remaining == 0 && result.skipped == 0, "部分规则文件未能安装")
         try check(
-            !store.rules.isEmpty && store.rules.count == RuleStore(file: file).rules.count,
-            "未能读取临时规则库")
-        try check(result.failed.isEmpty && result.remaining == 0, "部分规则文件未能安装")
+            result.installed > 0 && result.installed + result.unsupportedPostIDs.count == items.count
+                && result.installed == expected.count && saved.rules.count == expected.count,
+            "规则安装与受限总数未对应公开索引")
+        try check(
+            saved.rules.map(\.revision) == store.rules.map(\.revision)
+                && zip(saved.rules, expected).allSatisfy { saved, item in
+                    saved.id == item.id && saved.rule.version == item.version && saved.rule.canExecute
+                },
+            "安装与重读结果未对应公开索引")
+        print(
+            "公开规则 \(items.count) 条，安装 \(result.installed) 条，跨站搜索 POST 受限 \(result.unsupportedPostIDs.count) 条，已启用 \(saved.enabled.count) 条")
     }
 
     private static func charts() async throws {
@@ -427,13 +443,20 @@ extension VerifyMacPlayback {
 
     private static func quickInstall() async throws {
         let setup = MacRuleSetup()
-        let repo = CatalogFixture()
+        let blocked = "跨站样本"
+        let repo = CatalogFixture(unsupportedPost: blocked)
         let url = LocalFiles.root.appending(path: "quick.json")
         let store = RuleStore(file: url)
         let job = setup.install(source: "", store: store, provider: repo)
         try check(job != nil && setup.install(source: "", store: store, provider: repo) == nil, "一键安装重复启动")
         await job?.value
-        try check(store.rules.count == 13 && setup.canRetry, "部分失败时未保存已完成的规则")
+        guard let first = setup.installer.result, let failed = first.failed.keys.first else {
+            throw Failure("未记录临时失败项")
+        }
+        try check(
+            store.rules.count == 13 && setup.canRetry && first.failed.count == 1
+                && first.unsupportedPostIDs == [blocked] && first.remaining == 0,
+            "未区分已安装、跨站提交和临时失败的规则")
         let id = store.rules[0].id
         let edited = RuleExample.json.replacingOccurrences(of: "本地练习", with: store.rules[0].rule.name)
             .replacingOccurrences(of: "video.example.invalid", with: "edited.example.org")
@@ -443,14 +466,20 @@ extension VerifyMacPlayback {
         let saved = store.rules[0].rule
         await setup.install(source: "", store: store, provider: repo)?.value
         try check(
-            store.rules.count == 14 && !setup.canRetry && setup.installer.result?.installed == 1,
-            "重试应只补未安装项")
+            store.rules.count == 14 && store.rules.last?.id == failed && !setup.canRetry
+                && setup.installer.processed == 1 && setup.installer.result?.installed == 1,
+            "重试应只补临时失败项")
         let restored = RuleStore(file: url)
         try check(
             restored.rules.count == 14 && saved == custom && restored.rules.first?.rule == saved
                 && restored.rules.first?.enabled == false,
             "未保留原顺序、已有规则或停用状态")
         await setup.install(source: "", store: store, provider: repo)?.value
+        try check(
+            !setup.canRetry && setup.installer.result?.unsupportedPostIDs == [blocked]
+                && setup.installer.result?.failed.isEmpty == true && store.rules.count == 14,
+            "仅剩跨站提交时不能提示重试")
+        await setup.install(source: "", store: store, provider: CatalogFixture())?.value
         try check(setup.message == "规则已全部安装" && setup.installer.result == nil, "重复安装没有跳过已有项")
         let interrupted = RuleStore(file: LocalFiles.root.appending(path: "stopped.json"))
         let cancel = setup.install(source: "", store: interrupted, provider: repo)
@@ -458,6 +487,6 @@ extension VerifyMacPlayback {
         setup.cancel()
         await cancel?.value
         try check(interrupted.rules.isEmpty && !setup.busy && setup.canRetry, "取消后仍写入或无法重试")
-        print("一键安装通过。隔离仓库 14 条，首次成功 13 条，重试补 1 条，保留停用状态，重复操作与取消正确。")
+        print("一键安装通过。隔离仓库 15 条，首次成功 13 条，跨站提交受限 1 条，仅重试补齐临时失败的 1 条。保留停用状态，重复操作与取消正确。")
     }
 }

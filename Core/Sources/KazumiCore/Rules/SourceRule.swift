@@ -98,17 +98,23 @@ public struct SourceRule: Codable, Identifiable, Equatable, Sendable {
     public var mode: String { (apiSearch ? "API" : "XPath") + " → " + (apiChapter ? "API" : "XPath") }
     public var deprecated: Bool { raw["deprecated"].flag }
     public var isExample: Bool { base.host?.lowercased().hasSuffix(".invalid") == true }
-    public var canExecute: Bool {
-        guard WebAddress.allowed(base), !isExample else { return false }
-        let search = apiSearch ? searchConfig["request"]["url"].text : raw["searchURL"].text
-        let post = apiSearch ? searchConfig["request"]["method"].text.uppercased() == "POST" : raw["usePost"].flag
+    public var canExecute: Bool { executionIssue == nil }
+    public var searchPostRequiresSameOrigin: Bool { executionIssue == .unsupportedSearchPost }
+
+    var executionIssue: MediaError? {
+        guard WebAddress.allowed(base), !isExample else { return .badAddress }
+        let api = apiSearch ? searchConfig["request"] : nil
+        let search = api?["url"].text ?? raw["searchURL"].text
         guard let endpoint = endpointURL(search), WebAddress.allowed(endpoint),
-            endpoint.host?.lowercased().hasSuffix(".invalid") == false,
-            !post || WebAddress.sameOrigin(base, endpoint)
-        else { return false }
-        guard apiChapter else { return true }
-        guard let chapter = endpointURL(chapterConfig["request"]["url"].text) else { return false }
-        return WebAddress.allowed(chapter) && chapter.host?.lowercased().hasSuffix(".invalid") == false
+            endpoint.host?.lowercased().hasSuffix(".invalid") == false
+        else { return .badAddress }
+        if apiChapter {
+            guard let chapter = endpointURL(chapterConfig["request"]["url"].text), WebAddress.allowed(chapter),
+                chapter.host?.lowercased().hasSuffix(".invalid") == false
+            else { return .badAddress }
+        }
+        let post = api.map { $0["method"].text.uppercased() == "POST" } ?? raw["usePost"].flag
+        return post && !WebAddress.sameOrigin(base, endpoint) ? .unsupportedSearchPost : nil
     }
 
     /// Treat the configured site prefix as a directory, including when the

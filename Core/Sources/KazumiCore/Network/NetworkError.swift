@@ -72,7 +72,7 @@ public struct NetworkFailure: LocalizedError, Sendable, Equatable {
         if let error = error as? MediaError {
             switch error {
             case .status(let code): return .http(code)
-            case .badAddress: return Self(.policy)
+            case .badAddress, .unsupportedSearchPost: return Self(.policy)
             default: break
             }
         }
