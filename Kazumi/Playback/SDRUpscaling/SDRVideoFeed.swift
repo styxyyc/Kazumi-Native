@@ -36,6 +36,10 @@ final class SDRVideoFeed {
     private var wake: Task<Void, Never>?
     private var wakeAt: ContinuousClock.Instant?
     private(set) var hasOutput = false
+    private(set) var fallback: SDRDisplayState = .original {
+        // With no output to suspend, a restriction can still appear or clear.
+        didSet { if !hasOutput && fallback != oldValue { handler?(nil) } }
+    }
 
     init?(player: AVPlayer, source: SDRVideoSource, picture: AVPictureInPictureController?) async {
         guard let current = player.currentItem, let rate = await source.frameRate(for: current),
@@ -69,15 +73,18 @@ final class SDRVideoFeed {
 
     // Read all live conditions together. A foreground notification, for
     // example, cannot restore an opaque surface over native captions or PiP.
-    private var canShowOverlay: Bool {
-        if let legible, item.currentMediaSelection.selectedMediaOption(in: legible) != nil { return false }
-        guard !player.isExternalPlaybackActive, picture?.isPictureInPictureActive != true else { return false }
+    private var restriction: SDRDisplayState? {
+        if let legible, item.currentMediaSelection.selectedMediaOption(in: legible) != nil { return .captions }
+        if player.isExternalPlaybackActive || picture?.isPictureInPictureActive == true { return .external }
         #if os(iOS)
-        return UIApplication.shared.applicationState != .background
-            && !AVAudioSession.sharedInstance().currentRoute.outputs.contains(where: { $0.portType == .airPlay })
+        if UIApplication.shared.applicationState == .background { return .original }
+        if AVAudioSession.sharedInstance().currentRoute.outputs.contains(where: { $0.portType == .airPlay }) {
+            return .external
+        }
         #else
-        return !NSRunningApplication.current.isHidden
+        if NSRunningApplication.current.isHidden { return .original }
         #endif
+        return nil
     }
 
     func start(_ receive: @escaping (CVReadOnlyPixelBuffer?) -> Void) -> Bool {
@@ -154,23 +161,26 @@ final class SDRVideoFeed {
             presentation = size
             decodedSizeLimit = nil
         }
-        let decision = availability.update(constrained: constrained, presentation: decodedSizeLimit ?? size, now: .now)
-        guard canShowOverlay else {
+        let limited = constrained
+        let input = decodedSizeLimit ?? size
+        let decision = availability.update(constrained: limited, presentation: input, now: .now)
+        if let restriction {
             cancelWake()
-            releaseOutput()
+            releaseOutput(restriction)
             return
         }
         if let viewport,
             viewport == .zero || (size != .zero && SDRScalePlan(source: size, viewport: viewport, fill: fill) == nil)
         {
             cancelWake()
-            releaseOutput()
+            releaseOutput(viewport == .zero ? .original : .noScale)
             return
         }
         switch decision {
         case .original:
             cancelWake()
-            releaseOutput()
+            let sizeReason: SDRDisplayState = input == .zero ? .original : .noScale
+            releaseOutput(limited ? .limited : sizeReason)
             return
         case .wait(let deadline):
             releaseOutput()
@@ -189,6 +199,7 @@ final class SDRVideoFeed {
             cancelWake()
         }
         if !hasOutput {
+            fallback = .original
             item.add(output)
             hasOutput = true
         }
@@ -214,7 +225,7 @@ final class SDRVideoFeed {
 
     private func tick(_ time: CMTime) {
         guard bindingIsValid else { stop(); return }
-        if !canShowOverlay || constrained || (isHLS && item.presentationSize != presentation) {
+        if restriction != nil || constrained || (isHLS && item.presentationSize != presentation) {
             update()
             return
         }
@@ -280,7 +291,8 @@ final class SDRVideoFeed {
         wakeAt = nil
     }
 
-    private func releaseOutput() {
+    private func releaseOutput(_ reason: SDRDisplayState = .original) {
+        fallback = reason
         guard hasOutput else { return }
         item.remove(output)
         hasOutput = false

@@ -170,6 +170,26 @@ struct SourcePicker: View {
         neededSetup && keyword == request.show.title ? request : nil
     }
 
+    private func suggestionRows(
+        _ items: [PlaybackLookup.Suggestion], among suggestions: [PlaybackLookup.Suggestion]
+    ) -> some View {
+        ForEach(items) { item in
+            let source = suggestions.filter { $0.rule.id == item.rule.id }
+            let number = source.prefix { $0.id != item.id }.count + 1
+            let label = source.count > 1 ? "\(item.rule.name) · 候选 \(number)" : item.rule.name
+            NavigationLink {
+                RoadPicker(rule: item.rule, hit: item.hit, request: request, choose: choose)
+            } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(item.hit.title).lineLimit(2)
+                    Text(label).font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            .accessibilityLabel("\(item.hit.title)，\(label)，\(item.exactTitle ? "片名或原名相同" : "其他搜索结果")")
+            .accessibilityIdentifier("confirmSource-\(item.rule.id)")
+        }
+    }
+
     var body: some View {
         let available = ruleList
         List {
@@ -196,18 +216,20 @@ struct SourcePicker: View {
             }
             if keyword == request.show.title {
                 let suggestions = request.suggestions.filter { available.contains($0.rule) }
-                if !suggestions.isEmpty {
-                    Section("请确认匹配的作品") {
-                        ForEach(suggestions) { item in
-                            NavigationLink {
-                                RoadPicker(rule: item.rule, hit: item.hit, request: request, choose: choose)
-                            } label: {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(item.hit.title).lineLimit(2)
-                                    Text(item.rule.name).font(.footnote).foregroundStyle(.secondary)
-                                }
-                            }.accessibilityIdentifier("confirmSource-\(item.rule.id)")
-                        }
+                let exact = suggestions.filter(\.exactTitle)
+                if !exact.isEmpty {
+                    Section {
+                        suggestionRows(exact, among: suggestions)
+                    } header: {
+                        Text("请确认匹配的作品 · 片名或原名相同")
+                    } footer: {
+                        Text("请核对季度和分集。")
+                    }
+                }
+                let others = suggestions.filter { !$0.exactTitle }
+                if !others.isEmpty {
+                    Section(exact.isEmpty ? "请确认匹配的作品" : "其他搜索结果") {
+                        suggestionRows(others, among: suggestions)
                     }
                 }
             }

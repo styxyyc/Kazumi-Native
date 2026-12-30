@@ -23,6 +23,8 @@ final class PlaybackLookup {
         let id = UUID()
         let rule: SourceRule
         let hit: RuleHit
+        /// Only the title or original name matches. The episode may still be missing.
+        let exactTitle: Bool
     }
 
     private var request: PlayRequest
@@ -30,7 +32,7 @@ final class PlaybackLookup {
     private let store: RuleStore
     private let transport: any RuleTransport
     private var remaining: ArraySlice<SourceRule>
-    private let count: Int
+    private let positions: [String: Int]
     let preferredRuleID: String?
     private var suggestions: [Suggestion] = []
     // Reuse verified chapter lists if a preview cannot be decoded and the
@@ -60,7 +62,8 @@ final class PlaybackLookup {
     private(set) var currentRule: SourceRule?
     var status: String {
         guard let currentRule else { return "" }
-        return currentRule.name + (count > 1 ? " · \(count - remaining.count)/\(count)" : "")
+        guard positions.count > 1, let index = positions[currentRule.id] else { return currentRule.name }
+        return currentRule.name + " · \(index)/\(positions.count)"
     }
     var hasNext: Bool { !remaining.isEmpty }
     var comparisonRules: [SourceRule] {
@@ -120,6 +123,19 @@ final class PlaybackLookup {
         return result
     }
 
+    private func suggest(_ hits: [RuleHit], exact: [RuleHit], from rule: SourceRule) {
+        guard !hits.isEmpty, !suggestions.contains(where: { $0.rule == rule }) else { return }
+        let candidates = exact.isEmpty ? hits : exact
+        let incoming = candidates.prefix(3).map { Suggestion(rule: rule, hit: $0, exactTitle: !exact.isEmpty) }
+        let enabled = store.enabled
+        // Rank before truncating. Stable sorting preserves the order within each source.
+        let ranked = (suggestions.filter { enabled.contains($0.rule) } + incoming).sorted {
+            if $0.exactTitle != $1.exactTitle { return $0.exactTitle }
+            return positions[$0.rule.id, default: .max] < positions[$1.rule.id, default: .max]
+        }
+        suggestions = Array(ranked.prefix(8))
+    }
+
     init(
         request: PlayRequest, binding: RuleBinding?, store: RuleStore, transport: any RuleTransport,
         lastSuccessful: @autoclosure () -> String?, timeout: Duration = .seconds(6)
@@ -144,8 +160,8 @@ final class PlaybackLookup {
         }
         preferredRuleID = priority
         remaining = ordered[...]
-        count = ordered.count
-        let single = bound != nil && count == 1
+        positions = Dictionary(uniqueKeysWithValues: ordered.enumerated().map { ($0.element.id, $0.offset + 1) })
+        let single = bound != nil && ordered.count == 1
         self.transport =
             single && startupBudget == nil
             ? transport
@@ -159,64 +175,79 @@ final class PlaybackLookup {
     func next() async throws -> Playlist? {
         defer { if Task.isCancelled { cancelPending() } }
         // Resume shortcuts can lack the detail page's catalog. Look it up locally
-        // once before the first batch, keeping the original request for manual confirmation.
+        // once before searching, keeping the original request for manual confirmation.
         if hasNext, currentRule == nil, request.action == .play, request.show.id > 0, request.episodes.isEmpty {
             try Task.checkCancellation()
             let cached = await CatalogCache.shared.detail(request.show.id)
             try Task.checkCancellation()
             request.episodes = cached?.episodes ?? []
         }
-        let canTransfer = request.action == .play && request.show.id > 0 && store.automaticMatching && count > 1
-        while let first = remaining.popFirst() {
+        let canTransfer = startupBudget != nil && store.automaticMatching && positions.count > 1
+        while hasNext {
             synchronizeEpoch()
             let started = epoch
-            if let budget = startupBudget, budget.remaining == .zero {
-                cancelPending()
-                lastFailure = PlaybackFailure(.matching, NetworkFailure(.connect))
-                failure = lastFailure?.localizedDescription
+            var pending: [SourceRule] = []
+            let match: (SourceRule, Playlist)? = try await withThrowingTaskGroup(
+                of: (SourceRule, Playlist?)?.self
+            ) { group in
+                defer { group.cancelAll() }
+                // A single wake-up (nil event) shares the three slots with
+                // active lookups. Only consume the next rule when it can start.
+                var nextStart: ContinuousClock.Instant? = .now
+                while started == CatalogRouting.shared.snapshot.transportEpoch, startupBudget?.remaining != .zero {
+                    try Task.checkCancellation()
+                    if lastFailure?.blocksAutomaticRetry == true {
+                        if pending.isEmpty { break }
+                    } else if pending.count < 3, hasNext, let start = nextStart {
+                        let delay = ContinuousClock.now.duration(to: start)
+                        if delay <= .zero {
+                            let rule = remaining.removeFirst()
+                            pending.append(rule)
+                            currentRule = rule
+                            group.addTask { (rule, try await self.attempt(rule, transferring: canTransfer)) }
+                            nextStart = .now + .milliseconds(300)
+                            continue
+                        }
+                        let wait = min(delay, startupBudget?.remaining ?? delay)
+                        nextStart = nil
+                        group.addTask { try await Task.sleep(for: wait); return nil }
+                    }
+                    guard let event = try await group.next() else { break }
+                    guard let (rule, result) = event else {
+                        nextStart = .now
+                        continue
+                    }
+                    guard started == CatalogRouting.shared.snapshot.transportEpoch, startupBudget?.remaining != .zero
+                    else { break }
+                    if let result { return (rule, result) }
+                    pending.removeAll { $0.id == rule.id }
+                }
                 return nil
             }
             try Task.checkCancellation()
-            currentRule = first
-            let batch = [first] + Array(remaining.prefix(2))
-            remaining = remaining.dropFirst(batch.count - 1)
-            var pending = batch
-            let winner: Playlist? = try await withThrowingTaskGroup(of: (SourceRule, Playlist?).self) { group in
-                for (index, rule) in batch.enumerated() {
-                    group.addTask {
-                        if index > 0 { try await Task.sleep(for: .milliseconds(300 * index)) }
-                        return (rule, try await self.attempt(rule, transferring: canTransfer))
-                    }
-                }
-                defer { group.cancelAll() }
-                for try await (rule, result) in group {
-                    pending.removeAll { $0.id == rule.id }
-                    if let result { return Optional(result) }
-                }
-                return nil as Playlist?
-            }
-            try Task.checkCancellation()
+            remaining = (pending + remaining)[...]
             if started != CatalogRouting.shared.snapshot.transportEpoch {
                 synchronizeEpoch()
                 guard startupBudget != nil else { return nil }
-                remaining = (batch + remaining)[...]
                 continue
             }
-            remaining = (pending + remaining)[...]
-            if winner == nil, lastFailure?.blocksAutomaticRetry == true {
+            guard let (rule, result) = match else {
                 cancelPending()
-                failure = lastFailure?.localizedDescription
+                if lastFailure?.blocksAutomaticRetry == true {
+                    failure = lastFailure?.localizedDescription
+                } else if startupBudget?.remaining == .zero {
+                    lastFailure = PlaybackFailure(.matching, NetworkFailure(.connect))
+                    failure = lastFailure?.localizedDescription
+                }
                 return nil
             }
-            if var winner {
-                lastFailure = nil
-                if winner.binding?.requiresExplicitNumbers != true { cancelPending() }
-                failure = nil
-                if hasNext || !suggestions.isEmpty || winner.binding?.requiresExplicitNumbers == true {
-                    winner.lookup = self
-                }
-                return winner
+            selected(rule)
+            var winner = result
+            if winner.binding?.requiresExplicitNumbers != true { cancelPending() }
+            if hasNext || !suggestions.isEmpty || winner.binding?.requiresExplicitNumbers == true {
+                winner.lookup = self
             }
+            return winner
         }
         return nil
     }
@@ -282,14 +313,9 @@ final class PlaybackLookup {
                 let hits = try await rule.search(request.show.title, using: transport)
                 try Task.checkCancellation()
                 guard allowed() else { return nil }
-                let hit = AutomaticSourceMatch.uniqueHit(for: request.show, in: hits)
-                if suggestions.count < 8, !suggestions.contains(where: { $0.rule == rule }) {
-                    let candidates = hit.map { [$0] } ?? Array(hits.prefix(3))
-                    suggestions += candidates.prefix(8 - suggestions.count).map {
-                        Suggestion(rule: rule, hit: $0)
-                    }
-                }
-                guard let hit else {
+                let titles = AutomaticSourceMatch.titleMatches(for: request.show, in: hits)
+                suggest(hits, exact: titles.exact, from: rule)
+                guard let hit = titles.unique else {
                     failure = hits.isEmpty ? "没有找到同名作品，可以换个片名再试。" : "片名无法唯一确认，请核对作品和季度。"
                     return nil
                 }

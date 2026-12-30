@@ -1,6 +1,11 @@
 import AVKit
 import MetalKit
 
+enum SDRDisplayState: Equatable {
+    case original, captions, external, limited, noScale
+    case enhanced(source: CGSize, surface: CGSize)
+}
+
 /// Own one mount per native video host. The host remains responsible for its
 /// AVPlayerLayer and the decision to enable this optional display path.
 @MainActor
@@ -11,6 +16,7 @@ final class SDRVideoMount {
     typealias Host = UIView
     #endif
 
+    var onDisplayChange: ((SDRDisplayState) -> Void)?
     private var overlay: SDRVideoOverlay?
     private weak var host: Host?
     private weak var player: AVPlayer?
@@ -73,6 +79,10 @@ final class SDRVideoMount {
             item.videoComposition == nil, let parent = video.superlayer, parent === host.layer
         else { remove(); return }
         self.overlay = overlay
+        overlay.onDisplayChange = { [weak self] state in
+            guard let self, state == .original || self.player?.currentItem === self.item else { return }
+            self.onDisplayChange?(state)
+        }
         overlay.fill = video.videoGravity == .resizeAspectFill
         let picture = self.picture
         let key = revision
@@ -111,6 +121,7 @@ final class SDRVideoMount {
         pending?.cancel()
         pending = nil
         overlay?.detach()
+        overlay?.onDisplayChange = nil
         overlay?.view.removeFromSuperview()
         overlay = nil
         host = nil

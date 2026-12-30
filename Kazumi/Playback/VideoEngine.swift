@@ -225,6 +225,13 @@ final class AppleEngine: VideoEngine {
                 Task { @MainActor in self?.changedTimeControl(key: key) }
             })
         let center = NotificationCenter.default
+        if !url.isFileURL, !hasNetworkStream, !usesControlledTransport {
+            notifications.append(
+                center.addObserver(forName: AVPlayerItem.newAccessLogEntryNotification, object: item, queue: .main) {
+                    [weak self] _ in
+                    Task { @MainActor in await self?.recognizeStream(key: key) }
+                })
+        }
         notifications.append(
             center.addObserver(
                 forName: AVPlayerItem.mediaSelectionDidChangeNotification, object: item, queue: .main
@@ -437,6 +444,35 @@ final class AppleEngine: VideoEngine {
             refreshSelection()
             if isText && externalCaptions { suspendEmbeddedText() }
         }
+        // An adopted player may already have emitted its first access log entry.
+        await recognizeStream(key: key)
+    }
+
+    private func recognizeStream(key: UUID) async {
+        // A media playlist need not have variants. Check the existing dynamic
+        // video track against the asset's already-loaded, empty file track list.
+        guard key == generation, ready, !hasNetworkStream, !usesControlledTransport,
+            let item = player.currentItem, let asset = item.asset as? AVURLAsset, !asset.url.isFileURL,
+            case .loaded(let tracks) = asset.status(of: .tracks), tracks.isEmpty,
+            item.tracks.contains(where: { $0.isEnabled && $0.assetTrack?.mediaType == .video }),
+            let type = await Self.playbackType(item), type == "VOD" || type == "LIVE",
+            !Task.isCancelled, key == generation, player.currentItem === item, item.status == .readyToPlay
+        else { return }
+        hasNetworkStream = true
+    }
+
+    static func playbackType(_ item: AVPlayerItem) async -> String? {
+        let log: AVPlayerItemAccessLog?
+        #if compiler(>=6.4)
+        if #available(iOS 27, macOS 27, *) {
+            log = await item.accessLog
+        } else {
+            log = item.accessLog()
+        }
+        #else
+        log = item.accessLog()
+        #endif
+        return log?.events.last?.playbackType
     }
 
     private func refreshSelection() {

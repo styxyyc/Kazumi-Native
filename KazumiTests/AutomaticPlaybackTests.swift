@@ -20,14 +20,22 @@ private actor PlaybackProbe: RuleTransport {
         }
         if rule.id == "等待" { try await Task.sleep(for: .milliseconds(250)) }
         if rule.id == "断开" { throw MediaError.status(503) }
+        if rule.id == "限流" { throw MediaError.status(429) }
         if url.path == "/search" {
             guard
                 let name = URLComponents(url: url, resolvingAgainstBaseURL: false)?
                     .queryItems?.first(where: { $0.name == "q" })?.value
             else { throw MediaError.unexpectedData }
-            let extra = rule.id == "同名" ? "<article><a href='/other'>\(name)</a></article>" : ""
+            if rule.id == "同名" || rule.id.hasPrefix("近似") {
+                var titles = ["\(name) 预告", "\(name) 第二季", "\(name) 剧场版"]
+                titles += rule.id == "同名" ? [name, name, "Ｓｕｍｍｅｒ　Letter"] : ["\(name) 特别篇"]
+                let rows = titles.enumerated().map { i, title in
+                    "<article><a href='/item/\(i + 1)'>\(title)</a></article>"
+                }
+                return Data("<html>\(rows.joined())</html>".utf8)
+            }
             let path = rule.id == "跨站" ? "https://outside.example.org/show" : "/show"
-            return Data("<html><article><a href='\(path)'>\(name)</a></article>\(extra)</html>".utf8)
+            return Data("<html><article><a href='\(path)'>\(name)</a></article></html>".utf8)
         }
         guard url.path == "/show" else { throw MediaError.status(404) }
         if rule.id == "缺集" {
@@ -255,7 +263,9 @@ final class AutomaticPlaybackTests: XCTestCase {
         try await wait { !app.resolving }
         guard case .sources(let request) = app.sheet else { return XCTFail("应回到手动确认") }
         XCTAssertEqual(request.number, 2)
-        XCTAssertEqual(request.suggestions.filter { $0.rule.id == "同名" }.count, 2)
+        let ambiguous = request.suggestions.filter { $0.rule.id == "同名" }
+        XCTAssertEqual(ambiguous.map(\.hit.source), ["/item/4", "/item/5"])
+        XCTAssertTrue(ambiguous.allSatisfy(\.exactTitle))
         let outcome = app.network.playback?.summary.first { $0.step == .playback(.matching) }
         XCTAssertNotNil(outcome?.elapsedMilliseconds)
         guard case .failed = outcome?.result else { return XCTFail("未记录匹配失败") }
@@ -267,6 +277,32 @@ final class AutomaticPlaybackTests: XCTestCase {
         XCTAssertEqual(events, ["断开/show", "同名/search", "跨站/search", "缺集/search", "缺集/show"])
     }
 
+    func testLaterExactTitlesDisplaceSimilarSuggestionsInSourceOrder() async throws {
+        defer { clean() }
+        let app = try makeApp(["同名", "缺集", "近似甲", "近似乙", "近似丙"])
+        let series = Show(id: show.id, title: show.title, original: "Summer Letter", episodeCount: 2)
+        let lookup = PlaybackLookup(
+            request: .init(series, number: 2), binding: nil, store: app.ruleStore, transport: probe,
+            lastSuccessful: "近似乙")
+        // Complete the three approximate sources first, without introducing timing dependencies.
+        for rule in app.ruleStore.enabled.reversed() {
+            let queue = try await lookup.attempt(rule)
+            XCTAssertNil(queue)
+        }
+        let suggestions = lookup.manualRequest.suggestions
+        XCTAssertEqual(suggestions.map(\.rule.id), ["同名", "同名", "同名", "缺集", "近似乙", "近似乙", "近似乙", "近似甲"])
+        XCTAssertEqual(
+            suggestions.map(\.hit.source),
+            [
+                "/item/4", "/item/5", "/item/6", "/show", "/item/1", "/item/2", "/item/3", "/item/1",
+            ])
+        XCTAssertEqual(suggestions.map(\.exactTitle), [true, true, true, true, false, false, false, false])
+        try app.ruleStore.enable("同名", false)
+        XCTAssertFalse(lookup.manualRequest.suggestions.contains { $0.rule.id == "同名" })
+        let events = await probe.requests
+        XCTAssertEqual(events, ["近似丙/search", "近似乙/search", "近似甲/search", "缺集/search", "缺集/show", "同名/search"])
+    }
+
     func testSlowFirstSourceDoesNotBlockFastMatch() async throws {
         defer { clean() }
         let app = try makeApp(["慢", "可用"])
@@ -275,6 +311,39 @@ final class AutomaticPlaybackTests: XCTestCase {
         try await wait { !app.resolving }
         XCTAssertEqual(app.playback?.binding?.ruleID, "可用")
         XCTAssertLessThan(start.duration(to: .now), .seconds(3))
+    }
+
+    func testFourthRuleFillsVacancyWhileFirstLookupIsPending() async throws {
+        defer { clean() }
+        let app = try makeApp(["慢", "同名", "缺集", "可用", "多余"])
+        let first = try XCTUnwrap(app.ruleStore.enabled.first)
+        let lookup = PlaybackLookup(
+            request: .init(show, number: 2, episodes: [.init(id: 99, number: 2)]),
+            binding: nil, store: app.ruleStore, transport: probe, lastSuccessful: nil)
+        defer { lookup.cancelPending() }
+        let seed = try await lookup.next()
+        XCTAssertEqual(seed?.binding?.ruleID, "可用")
+        XCTAssertEqual(seed?.request.number, 2)
+        XCTAssertTrue(seed?.lookup === lookup)
+        XCTAssertTrue(lookup.hasPending(first))
+        XCTAssertEqual(lookup.comparisonRules.map(\.id), ["慢", "多余"])
+        XCTAssertEqual(lookup.status, "可用 · 4/5")
+        XCTAssertEqual(lookup.manualRequest.suggestions.map(\.rule.id), ["同名", "同名", "缺集", "可用"])
+        let events = await probe.requests
+        XCTAssertEqual(events, ["慢/search", "同名/search", "缺集/search", "缺集/show", "可用/search", "可用/show"])
+    }
+
+    func testRateLimitStopsAdmissionOfNextRule() async throws {
+        defer { clean() }
+        let app = try makeApp(["同名", "缺集", "限流", "多余"])
+        let lookup = PlaybackLookup(
+            request: .init(show, number: 2, episodes: [.init(id: 99, number: 2)]),
+            binding: nil, store: app.ruleStore, transport: probe, lastSuccessful: nil)
+        let seed = try await lookup.next()
+        XCTAssertNil(seed)
+        XCTAssertEqual(lookup.lastFailure?.reason.kind, .rateLimit)
+        let events = await probe.requests
+        XCTAssertEqual(events, ["同名/search", "缺集/search", "缺集/show", "限流/search"])
     }
 
     func testUnfinishedChapterRequestSurvivesSeedAndIsNotFetchedTwice() async throws {

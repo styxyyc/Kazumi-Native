@@ -239,6 +239,7 @@ struct VideoSurface: UIViewRepresentable {
     let video: AVPlayerLayer
     let fill: Bool
     let picture: PictureInPicture
+    let resolution: ResolutionControl
     let enhanceOnline: Bool
     let rotation: PlaybackRotation
     let handleKey: (@MainActor (UIKeyCommand) -> Void)?
@@ -332,6 +333,7 @@ struct VideoSurface: UIViewRepresentable {
             picture.bind(to: video)
         }
         video.videoGravity = fill ? .resizeAspectFill : .resizeAspect
+        if enhanceOnline { resolution.observeDisplay(of: view.enhancement) }
         view.enhancement.display(
             in: view, video: video, source: enhanceOnline ? .hls : nil, picture: picture.controller)
         view.hasPrevious = hasPrevious

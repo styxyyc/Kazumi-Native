@@ -96,20 +96,6 @@ struct SeekPreview: View {
         frame = nil
     }
 
-    private func playbackType(_ item: AVPlayerItem) async -> String? {
-        let log: AVPlayerItemAccessLog?
-        #if compiler(>=6.4)
-        if #available(iOS 27, macOS 27, *) {
-            log = await item.accessLog
-        } else {
-            log = item.accessLog()
-        }
-        #else
-        log = item.accessLog()
-        #endif
-        return log?.events.last?.playbackType
-    }
-
     private func previewStream(_ request: Target) async {
         // Only a settled finger starts a seek. Movement cancels the delay.
         do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
@@ -118,7 +104,7 @@ struct SeekPreview: View {
             let item = player.currentItem, let asset = item.asset as? AVURLAsset
         else { return }
         if stream == nil {
-            guard WebAddress.allowed(asset.url), await playbackType(item) == "VOD",
+            guard WebAddress.allowed(asset.url), await AppleEngine.playbackType(item) == "VOD",
                 !Task.isCancelled, (try? await asset.load(.hasProtectedContent)) == false,
                 !Task.isCancelled, target == request, session.accepts(request.token), player.rate == 0
             else { return }
@@ -144,7 +130,15 @@ struct SeekPreview: View {
         if generator?.asset !== item.asset {
             clear()
             let asset = item.asset
-            if request.epoch != nil, await playbackType(item) == "LIVE" { return }
+            if request.epoch != nil {
+                // Before stream detection settles, don't use a file generator
+                // on a playlist. Some progressive files have no access event.
+                let type = await AppleEngine.playbackType(item)
+                if type != "FILE" {
+                    guard type == nil, case .loaded(let tracks) = asset.status(of: .tracks), !tracks.isEmpty
+                    else { return }
+                }
+            }
             guard !Task.isCancelled, (try? await asset.load(.hasProtectedContent)) == false,
                 !Task.isCancelled, target == request
             else { return }

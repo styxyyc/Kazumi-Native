@@ -13,7 +13,12 @@ final class ResolutionControl {
     var notice: String?
     var enabled: Bool { state != .off }
     // Per playback session. HLS never uses the local video composition.
-    var enhanceOnline = false
+    var enhanceOnline = false {
+        didSet { if !enhanceOnline { resetOnlineDisplay() } }
+    }
+    private(set) var onlineDisplay: SDRDisplayState = .original
+    @ObservationIgnored private weak var displayMount: SDRVideoMount?
+    @ObservationIgnored private var displayUpdate: Task<Void, Never>?
 
     @ObservationIgnored private weak var item: AVPlayerItem?
     @ObservationIgnored private weak var player: AVPlayer?
@@ -26,6 +31,33 @@ final class ResolutionControl {
     @ObservationIgnored private var watchdog: Task<Void, Never>?
     @ObservationIgnored private var temperature: NSObjectProtocol?
     @ObservationIgnored private var route: NSKeyValueObservation?
+
+    func observeDisplay(of mount: SDRVideoMount) {
+        guard displayMount !== mount else { return }
+        displayMount?.onDisplayChange = nil
+        displayMount = mount
+        updateDisplay(.original)
+        mount.onDisplayChange = { [weak self] state in self?.updateDisplay(state) }
+    }
+
+    // The mount can fall back synchronously during a SwiftUI view update.
+    // Publish only the last change once that update has finished.
+    private func updateDisplay(_ state: SDRDisplayState) {
+        displayUpdate?.cancel()
+        guard onlineDisplay != state else { return }
+        displayUpdate = Task { @MainActor [weak self] in
+            guard !Task.isCancelled else { return }
+            self?.onlineDisplay = state
+        }
+    }
+
+    private func resetOnlineDisplay() {
+        displayMount?.onDisplayChange = nil
+        displayMount = nil
+        displayUpdate?.cancel()
+        displayUpdate = nil
+        if onlineDisplay != .original { onlineDisplay = .original }
+    }
 
     func inspect(player: AVPlayer) {
         detach()
@@ -143,6 +175,7 @@ final class ResolutionControl {
     }
 
     func detach() {
+        resetOnlineDisplay()
         assetID = UUID()
         inspection?.cancel()
         inspection = nil
