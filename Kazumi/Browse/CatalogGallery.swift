@@ -84,6 +84,7 @@ struct CatalogGrid: View {
                 }
             }
         }
+        .scrollTargetLayout(isEnabled: chart)
         .padding(.horizontal, inset)
         .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
             lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
@@ -182,6 +183,7 @@ struct ChartsView: View {
     }
 
     @State private var period = Period.day
+    @State private var positions: [Period: CatalogEntry.ID] = [:]
     @State private var pages = Dictionary(uniqueKeysWithValues: Period.allCases.map { ($0, CatalogPager($0.feed)) })
     @Environment(\.horizontalSizeClass) private var size
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -208,12 +210,23 @@ struct ChartsView: View {
                     .padding(.horizontal, inset).padding(.vertical, 10)
                     CatalogGrid(pager: pager, chart: true)
                 }
+                .scrollPosition(id: position(for: period, pager: pager), anchor: .top)
                 .columnSwipe($period, in: Period.allCases)
                 .id(period)
                 .refreshable { await pager.refresh() }
             }
         }
         .navigationTitle("排行榜").navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func position(for key: Period, pager: CatalogPager) -> Binding<CatalogEntry.ID?> {
+        Binding {
+            positions[key]
+        } set: { id in
+            guard period == key else { return }
+            // A nil target keeps the period summary visible when returning to the top.
+            positions[key] = id == pager.entries.first?.id ? nil : id
+        }
     }
 
     private var periods: some View {

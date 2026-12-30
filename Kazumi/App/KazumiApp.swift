@@ -145,8 +145,11 @@ struct AppShell: View {
             }
         }
         #endif
-        .task {
-            await app.services.restore(); await app.reminders.refresh()
+        .task(id: phase) {
+            guard phase == .active else { return }
+            await app.services.restore()
+            await app.reminders.refresh()
+            await app.tracking.whileActive()
         }
         .onChange(of: app.reminders.opened, initial: true) { _, _ in app.openReminderIfReady() }
         .onChange(of: app.shortcuts.pending?.id, initial: true) { _, _ in app.handleShortcut() }
@@ -164,11 +167,6 @@ struct AppShell: View {
         }
         .onChange(of: phase) { _, phase in
             if phase == .background { app.persist() }
-            if phase == .active {
-                Task {
-                    await app.services.restore(); await app.reminders.refresh()
-                }
-            }
         }
         .statusMessage($app.notice)
     }

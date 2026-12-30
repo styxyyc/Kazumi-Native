@@ -67,7 +67,7 @@ final class Integrations {
     private let mappingKey: String
     private(set) var profile: BangumiProfile?
     @ObservationIgnored private(set) var account: BangumiAccount?
-    @ObservationIgnored var accountChanged: ((BangumiAccount?, BangumiProfile?) -> Void)?
+    @ObservationIgnored var accountChanged: (((any BangumiTracking)?, BangumiProfile?) -> Void)?
     @ObservationIgnored private var identityRevision = 0
     private(set) var artwork: TMDBArtwork?
     private(set) var comments: DandanPlay?

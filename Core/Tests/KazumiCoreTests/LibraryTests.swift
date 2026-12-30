@@ -51,6 +51,35 @@ import Foundation
     #expect(loaded.collected.first?.favorite == true)
 }
 
+@Test func continuingRespectsShelfAndKeepsHistoryActions() {
+    var library = MediaLibrary()
+    let series = Show(id: 1, title: "补集", episodeCount: 2)
+    let local = Show(id: -1, title: "本地")
+    let date = Date(timeIntervalSince1970: 10)
+    library.edit(series) {
+        $0.shelf = .dropped
+        $0.record(.init(episode: 1, elapsed: 45, updated: date))
+        $0.record(.init(episode: 2, completed: true, updated: date.addingTimeInterval(2)))
+    }
+    library.edit(local) { entry in
+        entry.shelf = .paused
+        for n in [6, 9] {
+            entry.files[n] = SavedFile(name: "\(n).mov", displayName: "\(n)", bytes: 5, downloaded: false)
+        }
+        entry.record(.init(episode: 6, completed: true, updated: date.addingTimeInterval(1)))
+    }
+    #expect(library.continuing.isEmpty)
+    #expect(library.history.allSatisfy { $0.hasContinuation })
+    #expect(library.history.map(\.playbackActionTitle) == ["续看第 1 集", "播放第 9 集"])
+
+    library.edit(series) { $0.shelf = .watching }
+    #expect(library.continuing.map(\.id) == [series.id])
+    library.edit(local) { $0.shelf = .watching }
+    #expect(library.continuing.map(\.id) == [series.id, local.id])
+    library.edit(series) { $0.record(.init(episode: 1, completed: true, updated: date.addingTimeInterval(3))) }
+    #expect(library.entries[series.id]?.playbackActionTitle == "重看第 1 集")
+}
+
 @Test func scheduleUsesLocalShelvesAndPlaybackProgress() throws {
     var library = MediaLibrary()
     let interrupted = Show(id: 7, title: "看到一半", episodeCount: 12)

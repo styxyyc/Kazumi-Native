@@ -253,12 +253,10 @@ final class AppModel {
             storageProblem = true
             notice = "媒体库暂时无法读取，已保留原文件。请确认设备已解锁后重新打开应用。"
         }
-        #if os(macOS)
         services.accountChanged = { [weak self] account, profile in
             guard let self else { return }
             self.tracking.attach(account, profile: profile, to: self)
         }
-        #endif
         if store == LocalFiles.library { downloads.attach(self) }
     }
 
@@ -372,7 +370,7 @@ final class AppModel {
             } else {
                 tab = .library
                 libraryPath = library.history.isEmpty ? [] : [.history]
-                notice = "暂时没有未看完的剧集。"
+                notice = "“继续观看”列表暂时为空。"
             }
         }
     }

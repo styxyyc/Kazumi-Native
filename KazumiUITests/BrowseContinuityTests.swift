@@ -119,6 +119,49 @@ final class BrowseContinuityTests: XCTestCase {
         XCTAssertFalse(app.buttons["poster-700001"].firstMatch.isHittable)
     }
 
+    func testFollowedTitleStaysInSelectedShelf() {
+        let app = start()
+        func tap(_ id: String) {
+            let button = app.buttons[id].firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 6), id)
+            button.tap()
+        }
+        selectTab("时间表", in: app)
+        tap("poster-71301")
+        tap("detailShelf")
+        tap("在看")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        tap("poster-71302")
+        tap("detailFavorite")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        selectTab("媒体库", in: app)
+        tap("在看")
+        tap("findFollowedTitle")
+        let field = app.textFields["followedTitleQuery"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 6))
+        field.typeText("71302\n")
+        let clear = app.buttons["清除片名"].firstMatch
+        XCTAssertTrue(clear.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["poster-71302"].firstMatch.exists)
+        tap("喜爱")
+        tap("poster-71302")
+        XCTAssertTrue(app.buttons["detailShelf"].firstMatch.waitForExistence(timeout: 6))
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 6))
+        XCTAssertEqual(field.value as? String, "71302")
+        XCTAssertTrue(app.buttons["喜爱"].firstMatch.isSelected)
+        XCTAssertTrue(app.staticTexts["followedTitleCount"].firstMatch.label.contains("1 部"))
+
+        tap("在看")
+        tap("清除片名")
+        XCTAssertTrue(app.buttons["poster-71301"].firstMatch.waitForExistence(timeout: 6))
+        tap("cancelFollowedTitle")
+        XCTAssertFalse(field.exists)
+        XCTAssertTrue(app.buttons["在看"].firstMatch.isSelected)
+        XCTAssertFalse(app.buttons["poster-71302"].firstMatch.exists)
+    }
+
     func testQuarterFindsWatchingShowBeyondFirstPage() {
         let app = start()
         func tap(_ id: String) {
