@@ -107,16 +107,25 @@ extension PlaybackLab {
                 && selected.engine.player.currentItem == nil,
             "清空查找记录不等于手选，也不应替换来源或绕过代理")
 
-        // Only road A remains. Resolve the same episode to the owned clip on confirmation.
-        var only = seed
-        only.roads = [seed.roads[0]]
+        // Extend only road A so the owned clip can finish and advance from episode 2 to 3.
+        let track = seed.tracks[seed.initial]
+        guard let rule = track.rule, let binding = seed.binding else {
+            throw PlaybackProbeFailure("缺少测试线路")
+        }
+        let road = seed.roads[0]
+        let third = SourceEpisode(name: "第 3 集", url: try WebAddress.checked("/a/3.mp4", relativeTo: rule.base))
+        var only = try Playlist.provider(
+            seed.request, rule: rule, match: binding,
+            roads: [.init(name: road.name, episodes: road.episodes + [third])])
+        only.lookup = seed.lookup
         app.library.edit(show) { $0.record(.init(episode: 2, elapsed: 11.5, duration: 40)) }
         let original = app.resolveTrack
         defer { app.resolveTrack = original }
         var requests: [PlayTrack] = []
         app.resolveTrack = { [sample] track in
+            let first = !requests.contains(track)
             requests.append(track)
-            return requests.count == 1 ? track.url : sample
+            return first ? track.url : sample
         }
         let match = PlaybackSession(queue: only, openRelay: open)
         defer { match.stop() }
@@ -124,7 +133,6 @@ extension PlaybackLab {
         match.play(false)
         try await Self.wait("唯一 MP4 未等待确认") { match.issue != nil }
         guard let token = match.mp4ToConfirm else { throw PlaybackProbeFailure("未能确认原集") }
-        let track = seed.tracks[seed.initial]
         try Self.check(
             requests == [track] && match.engine.player.currentItem == nil && match.resolvedURL == nil
                 && match.issue?.contains(track.episodeLabel) == true && match.issue?.contains(track.provider) == true
@@ -136,10 +144,33 @@ extension PlaybackLab {
         try await Self.wait("确认后未就绪") { match.engine.ready && !match.engine.isSeeking || match.failure != nil }
         try Self.check(
             current != token && match.playbackToken == current && match.mp4ToConfirm == nil
-                && match.queue.id == seed.id && match.queue.manualRuleSelection && match.queue.lookup == nil
+                && match.queue.id == only.id && match.queue.manualRuleSelection && match.queue.lookup == nil
                 && requests == [track, track] && attempts.withLock({ $0.count }) == 1
                 && match.engine.ready && !match.engine.intendsPlayback && abs(match.engine.position - 11.5) < 0.15,
             "确认后重复请求、切换来源或丢失暂停和进度")
+
+        match.seek(to: 39)
+        match.play(true)
+        try await Self.wait("片尾未自动进入第 3 集") { match.track.number == 3 && !match.resolving }
+        guard let next = match.mp4ToConfirm else { throw PlaybackProbeFailure("第 3 集未等待单独确认") }
+        let nextTrack = match.track
+        match.confirmMP4(token)
+        try Self.check(
+            next.episode == 3 && match.mp4ToConfirm == next && !match.queue.manualRuleSelection
+                && match.issue?.contains("第 3 集") == true && match.issue?.contains(nextTrack.provider) == true
+                && nextTrack.url == third.url && requests == [track, track, nextTrack]
+                && match.engine.player.currentItem == nil && match.resolvedURL == nil,
+            "连播沿用了上集授权、显示错误的线路或提前打开媒体")
+        match.confirmMP4(next)
+        let started = match.playbackToken
+        match.confirmMP4(next)
+        try await Self.wait("第 3 集确认后未播放") { match.engine.playing || match.failure != nil }
+        try Self.check(
+            match.engine.playing && started != next && match.playbackToken == started
+                && match.track == nextTrack && match.queue.id == only.id
+                && match.mp4ToConfirm == nil && match.queue.manualRuleSelection && match.queue.lookup == nil
+                && requests == [track, track, nextTrack, nextTrack] && attempts.withLock({ $0.count }) == 1,
+            "本集确认后重复打开、重查来源或播放了其他集")
     }
 
     func relayPlayback(expiring: Bool = false, read: @escaping @Sendable (String) async throws -> Data) async throws

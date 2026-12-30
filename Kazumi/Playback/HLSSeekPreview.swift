@@ -11,8 +11,8 @@ final class HLSSeekPreview {
     private let context = CIContext(options: [.cacheIntermediates: false])
     private var pending: Task<Frame?, Never>?
 
-    init(asset: AVURLAsset) {
-        let item = AVPlayerItem(asset: asset)
+    /// Takes a fresh, unattached item with any offline selections already applied.
+    init(item: AVPlayerItem) {
         item.preferredForwardBufferDuration = 0.25
         item.preferredMaximumResolution = CGSize(width: 360, height: 220)
         item.canUseNetworkResourcesForLiveStreamingWhilePaused = false

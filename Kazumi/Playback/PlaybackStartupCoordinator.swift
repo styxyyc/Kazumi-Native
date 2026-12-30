@@ -142,7 +142,8 @@ import KazumiCore
                 {
                     if automatic || session?.queue.manualRuleSelection == false {
                         guard let self, let session, self.valid(session, token, epoch: epoch) else { return }
-                        if automatic {
+                        // The original search and its HLS alternatives belong to the opening episode only.
+                        if automatic, session.queue.request.number == track.number {
                             self.skipProgressiveMP4(in: session, rule: rule, epoch: epoch)
                         } else {
                             session.requestMP4Selection(rule: rule, epoch: epoch)
@@ -197,8 +198,7 @@ import KazumiCore
         let unavailable = PlaybackFailure(.preparing, .init(.policy, proxy: true))
         let seed = session.queue
         guard !session.showingSheet, !session.engine.ready, !seed.isTest, !seed.request.download,
-            seed.show.id > 0, seed.request.number == session.track.number,
-            let lookup = seed.lookup, lookup.permits(rule), let budget
+            seed.show.id > 0, let lookup = seed.lookup, lookup.permits(rule), let budget
         else { session.failOpening(unavailable); return }
         if var other = SourceSelection.alternatives(seed).first(where: {
             HLSGrant.hasPlaylistExtension($0.tracks[$0.initial].url)

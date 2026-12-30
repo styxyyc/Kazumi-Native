@@ -502,6 +502,24 @@ final class AppleEngine: VideoEngine {
         subtitleIndex = groups[.legible]?.selectedIndex(in: item)
     }
 
+    func makeOfflinePreviewItem(for item: AVPlayerItem) async -> AVPlayerItem? {
+        guard player.currentItem === item, let asset = item.asset as? AVURLAsset,
+            MediaTrackGroup.isOfflinePackage(asset.url), asset.assetCache?.isPlayableOffline == true,
+            (try? await asset.load(.hasProtectedContent)) == false,
+            !Task.isCancelled, player.currentItem === item, ready, item.status == .readyToPlay,
+            player.rate == 0, !player.isExternalPlaybackActive, !usesControlledTransport
+        else { return nil }
+
+        // Mounting with automatic selection could request a rendition absent from the package.
+        let preview = AVPlayerItem(asset: asset)
+        for group in groups.values {
+            let index = group.selectedIndex(in: item)
+            guard group.isOffline, index != nil || group.allowsOff else { return nil }
+            group.select(index, in: preview)
+        }
+        return preview
+    }
+
     private func suspendEmbeddedText() {
         guard canDisableSubtitles else { return }
         suspendedSubtitle = subtitleIndex
