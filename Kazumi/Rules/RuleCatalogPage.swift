@@ -359,9 +359,13 @@ struct RuleCatalogPage: View {
             }
             Label(
                 result.summary,
-                systemImage: result.failed.isEmpty ? "checkmark.circle.fill" : "exclamationmark.circle"
+                systemImage: result.failed.isEmpty && result.unsupportedPostIDs.isEmpty
+                    ? "checkmark.circle.fill" : "exclamationmark.circle"
             )
             .font(.subheadline).accessibilityIdentifier("catalogResult")
+            if !result.unsupportedPostIDs.isEmpty {
+                UnsupportedSearchPostNotice()
+            }
             if !result.paused.isEmpty {
                 Text("其中 \(result.paused.count) 条保持停用。请在规则详情中核对域名和兼容性后再启用。")
                     .font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("catalogPaused")
@@ -459,6 +463,7 @@ private struct CatalogRow: View {
 
     private var action: CatalogRule.Action { item.action(for: existing?.revision, from: origin) }
     private var pending: Bool { installer.downloading.contains(item.id) }
+    private var unsupportedPost: Bool { installer.result?.unsupportedPostIDs.contains(item.id) == true }
     private var failure: String? { installer.result?.failed[item.id] }
     private var version: String {
         if let existing, action == .update { return "v" + existing.rule.version + " → v" + item.version }
@@ -489,7 +494,11 @@ private struct CatalogRow: View {
                         Text(app.ruleStore.bookmarks.label(existing.origin, endpoint: existing.repositorySource))
                             .font(.caption).foregroundStyle(.secondary)
                     }
-                    if let failure { Text(failure).font(.caption).foregroundStyle(.red) }
+                    if unsupportedPost {
+                        UnsupportedSearchPostNotice()
+                    } else if let failure {
+                        Text(failure).font(.caption).foregroundStyle(.red)
+                    }
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
@@ -527,7 +536,7 @@ private struct CatalogRow: View {
                 Text("已安装").font(.subheadline).foregroundStyle(.secondary)
                     .accessibilityLabel(item.name + " 已安装")
                     .accessibilityIdentifier("installed-\(item.id)")
-            } else {
+            } else if !unsupportedPost {
                 let kind: CatalogPlan.Kind = action == .update ? .update : .install
                 Button {
                     apply(kind)

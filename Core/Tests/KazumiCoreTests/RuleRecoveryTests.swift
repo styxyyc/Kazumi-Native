@@ -167,6 +167,24 @@ private actor RuleFixture {
         await #expect(throws: NetworkFailure(.invalidData)) { try await only.download(item) }
     }
 
+    @Test func incompatibleSearchPostKeepsIntegrityChecksAndDoesNotTryMoreMirrors() async throws {
+        let server = RuleFixture()
+        var fields = try JSONValue(data: file).object
+        fields["searchURL"] = .string("https://other.example.org/s?q=@keyword")
+        fields["usePost"] = .bool(true)
+        let blocked = try JSONValue.object(fields).encoded()
+        await server.set(.raw, index: .success(index), file: .success(blocked))
+        let repo = try server.repo(publication: .reviewed)
+        let item = try #require(try await repo.index().first)
+        await #expect(throws: MediaError.unsupportedSearchPost) { try await repo.verifiedDownload(item) }
+        #expect(await server.calls == ["index.json", "Test.json", "index.json"].map { RuleEndpoint.raw.root + $0 })
+
+        // The same bytes must still fail a pinned digest before their eligibility matters.
+        let pinned = try server.repo(mode: .raw)
+        let original = try #require(try await pinned.index().first)
+        await #expect(throws: NetworkFailure(.ruleMismatch)) { try await pinned.download(original) }
+    }
+
     @Test func diagnosticChecksTheFileWithoutInstallingOrWritingASnapshot() async throws {
         let server = RuleFixture()
         await server.set(.raw, index: .success(index), file: .success(file))

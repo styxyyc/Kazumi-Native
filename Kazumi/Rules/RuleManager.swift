@@ -162,6 +162,14 @@ struct RuleManager: View {
     }
 }
 
+struct UnsupportedSearchPostNotice: View {
+    var body: some View {
+        Label(MediaError.unsupportedSearchPost.localizedDescription, systemImage: "lock.trianglebadge.exclamationmark")
+            .font(.footnote).foregroundStyle(.orange)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 private struct RuleLabel: View {
     let rule: SourceRule
     var body: some View {
@@ -171,6 +179,8 @@ private struct RuleLabel: View {
             Text(rule.targets.joined(separator: "、")).lineLimit(3).font(.caption).foregroundStyle(.secondary)
             if rule.isExample {
                 Label("练习用规则，仅供离线解析测试", systemImage: "testtube.2").font(.footnote).foregroundStyle(.secondary)
+            } else if rule.searchPostRequiresSameOrigin {
+                UnsupportedSearchPostNotice()
             } else if !rule.canExecute {
                 Label("仅可查看，执行需使用公开 HTTPS 地址", systemImage: "lock.trianglebadge.exclamationmark").foregroundStyle(
                     .orange
@@ -432,7 +442,11 @@ struct CatalogInstall: View {
     @State private var rule: SourceRule?
     @State private var fileSource: RuleEndpoint?
     @State private var replacement: InstalledRule.Revision?
-    @State private var failure: String?
+    private enum LoadFailure {
+        case unsupportedPost
+        case retryable(String)
+    }
+    @State private var failure: LoadFailure?
     @State private var error: String?
     @State private var revision = 0
 
@@ -450,7 +464,11 @@ struct CatalogInstall: View {
                         RuleLabel(rule: rule)
                         LabeledContent("仓库来源", value: sourceName)
                     } footer: {
-                        Text("只在确认来源可信且有使用权限时添加。安装后可随时停用或移除。")
+                        if rule.searchPostRequiresSameOrigin {
+                            Text(existing == nil ? "可查看规则和离线测试，暂不支持安装。" : "保留已安装的规则，不替换现有版本。")
+                        } else {
+                            Text("只在确认来源可信且有使用权限时添加。安装后可随时停用或移除。")
+                        }
                     }
                     if let existing, review || existing.rule != rule {
                         Section(review ? "核对来源" : "已安装的规则") {
@@ -460,7 +478,7 @@ struct CatalogInstall: View {
                             if Set(existing.rule.targets) != Set(rule.targets) {
                                 LabeledContent("原域名", value: existing.rule.targets.joined(separator: "、"))
                                 LabeledContent("新域名", value: rule.targets.joined(separator: "、"))
-                                if !keepLocal {
+                                if !keepLocal && !rule.searchPostRequiresSameOrigin {
                                     Text("目标域名有变化，替换后会暂停使用，请核对后重新启用。")
                                         .font(.footnote).foregroundStyle(.orange)
                                 }
@@ -485,7 +503,7 @@ struct CatalogInstall: View {
                     } else if keepLocal {
                         Text("本地版本相同或更新，已保留本地规则。请刷新索引。")
                             .font(.footnote).foregroundStyle(.secondary)
-                    } else {
+                    } else if !rule.searchPostRequiresSameOrigin {
                         Button(existing == nil ? "安装规则" : "替换已有规则", systemImage: "plus.circle.fill") {
                             if review { replacement = existing?.revision }
                             else { install(rule, origin: origin, expected: existing?.revision) }
@@ -508,7 +526,14 @@ struct CatalogInstall: View {
                     Text("用“\(sourceName)”的 v\(rule.version) 替换已装的 v\(expected.rule.version)。之后将跟随该仓库更新，可从规则详情恢复上一版。")
                 }
             } else if let failure {
-                LoadProblem(message: failure) { revision += 1 }
+                switch failure {
+                case .unsupportedPost:
+                    ContentUnavailableView(
+                        "规则不兼容", systemImage: "lock.trianglebadge.exclamationmark",
+                        description: Text(MediaError.unsupportedSearchPost.localizedDescription))
+                case .retryable(let message):
+                    LoadProblem(message: message) { revision += 1 }
+                }
             } else {
                 ProgressView("正在核对规则")
             }
@@ -521,9 +546,12 @@ struct CatalogInstall: View {
                 try Task.checkCancellation()
                 fileSource = source
                 rule = result
+            } catch MediaError.unsupportedSearchPost {
+                if !Task.isCancelled { failure = .unsupportedPost }
             } catch {
                 if !Task.isCancelled {
-                    failure = error is CancellationError ? "网络已更改，请重试。" : "规则文件读取失败。" + readableError(error)
+                    failure = .retryable(
+                        error is CancellationError ? "网络已更改，请重试。" : "规则文件读取失败。" + readableError(error))
                 }
             }
         }

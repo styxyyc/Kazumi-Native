@@ -142,24 +142,35 @@ func upstreamCorpus() throws {
 func publicRuleCatalog() async throws {
     let repo = try RuleRepository()
     let list = try await repo.catalog()
-    try #require(!list.rules.isEmpty)
+    try #require(!list.rules.isEmpty && list.invalidCount == 0)
     var pending = list.rules[...]
     var checked = 0
+    var unsupported = 0
     while !pending.isEmpty {
         let batch = pending.prefix(3)
         pending = pending.dropFirst(batch.count)
         try await withThrowingTaskGroup(of: Bool.self) { group in
             for item in batch {
                 group.addTask {
-                    let rule = try await repo.download(item)
-                    return rule.id == item.id && rule.version == item.version
+                    do {
+                        let rule = try await repo.download(item)
+                        guard rule.id == item.id, rule.version == item.version else {
+                            throw NetworkFailure(.ruleMismatch)
+                        }
+                        guard rule.canExecute else { throw NetworkFailure(.invalidData) }
+                        return true
+                    } catch MediaError.unsupportedSearchPost {
+                        return false
+                    }
                 }
             }
-            for try await matched in group where matched { checked += 1 }
+            for try await supported in group {
+                if supported { checked += 1 } else { unsupported += 1 }
+            }
         }
     }
-    #expect(checked == list.rules.count)
-    print("公开仓库规则文件 \(checked)/\(list.rules.count)，跳过无效索引 \(list.invalidCount)")
+    #expect(checked > 0 && checked + unsupported == list.rules.count)
+    print("公开仓库 \(list.rules.count) 条，规则校验通过 \(checked) 条，跨站搜索 POST 受限 \(unsupported) 条")
 }
 
 @Test func verifiedProviderFormsKeepLegacyBytesAndNeverPostToOtherOrigins() throws {
@@ -170,6 +181,7 @@ func publicRuleCatalog() async throws {
     fields["charset"] = .string("GBK")
     let form = try SourceRule(.object(fields))
     #expect(form.canExecute)
+    #expect(!form.searchPostRequiresSameOrigin)
     let request = try form.searchRequest(for: "中文 +&")
     #expect(request.httpMethod == "POST")
     #expect(request.url?.absoluteString == "https://example.org/section/search")
@@ -183,7 +195,11 @@ func publicRuleCatalog() async throws {
     fields["searchURL"] = .string("https://other.example.org/s?q=@keyword")
     let other = try SourceRule(.object(fields))
     #expect(!other.canExecute)
+    #expect(other.searchPostRequiresSameOrigin)
     #expect(throws: NetworkFailure(.policy)) { try other.searchRequest(for: "中文") }
+    fields["searchURL"] = .string("http://other.example.org/s?q=@keyword")
+    let insecure = try SourceRule(.object(fields))
+    #expect(!insecure.canExecute && !insecure.searchPostRequiresSameOrigin)
     fields["usePost"] = .bool(false)
     fields["charset"] = .string("gb18030")
     fields["searchURL"] = .string("../search/@keyword?q=@keyword")

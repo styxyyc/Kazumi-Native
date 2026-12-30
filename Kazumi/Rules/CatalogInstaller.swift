@@ -99,15 +99,22 @@ struct CatalogResult {
     var installed = 0
     var skipped = 0
     var failed: [String: String] = [:]
+    var unsupportedPostIDs = Set<String>()
     var paused = Set<String>()
     var remaining = 0
     var networkChanged = false
     var single = false
+
+    func retryIDs(in plan: CatalogPlan) -> Set<String> {
+        Set(failed.keys).union(plan.items.suffix(remaining).map(\.id))
+    }
+
     var displaySummary: Bool {
-        !single || !paused.isEmpty || remaining > 0 || skipped > 0 || !failed.isEmpty
+        !single || !paused.isEmpty || remaining > 0 || skipped > 0 || !failed.isEmpty || !unsupportedPostIDs.isEmpty
     }
     var summary: String {
         var parts = ["成功 \(installed)", "跳过 \(skipped)", "失败 \(failed.count)"]
+        if !unsupportedPostIDs.isEmpty { parts.append("不兼容 \(unsupportedPostIDs.count)") }
         if remaining > 0 { parts.append("未处理 \(remaining)") }
         if networkChanged { parts.append("网络已更改，请重试未处理的规则") }
         return parts.joined(separator: " · ")
@@ -173,6 +180,7 @@ final class CatalogInstaller {
         if let expected, !item.canReplace(expected.rule, from: origin) {
             throw MediaError.message("本地版本相同或更新，已保留本地规则。")
         }
+        guard !rule.searchPostRequiresSameOrigin else { throw MediaError.unsupportedSearchPost }
         try store.install([rule], sources: source.map { [rule.id: $0] } ?? [:], origin: origin)
     }
 
@@ -203,9 +211,12 @@ final class CatalogInstaller {
                             guard value.id == item.id && value.version == item.version else {
                                 throw MediaError.message("规则名称或版本与索引不一致，请刷新仓库。")
                             }
+                            // Custom catalogs can still return the rule for offline review.
+                            guard !value.searchPostRequiresSameOrigin else { throw MediaError.unsupportedSearchPost }
                             return Download(id: item.id, value: .success((value, source)))
                         } catch {
-                            return Download(id: item.id, value: .failure(.message(readableError(error))))
+                            let issue = error as? MediaError ?? .message(readableError(error))
+                            return Download(id: item.id, value: .failure(issue))
                         }
                     }
                 }
@@ -216,13 +227,17 @@ final class CatalogInstaller {
                     case .success(let (rule, source)):
                         verified[response.id] = rule
                         sources[response.id] = source
+                    case .failure(.unsupportedSearchPost): report.unsupportedPostIDs.insert(response.id)
                     case .failure(let error): report.failed[response.id] = readableError(error)
                     }
                 }
             }
             // Persist completed groups atomically, preserving catalog order and existing priorities.
             guard !Task.isCancelled, epoch == routing.snapshot.epoch else {
-                for entry in batch { report.failed[entry.id] = nil }
+                for entry in batch {
+                    report.failed[entry.id] = nil
+                    report.unsupportedPostIDs.remove(entry.id)
+                }
                 break
             }
             var accepted: [SourceRule] = []
