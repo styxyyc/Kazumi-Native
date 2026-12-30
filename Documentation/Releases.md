@@ -6,6 +6,12 @@
 
 正式发版先核对候选提交的主线三端结果。若托管机排队满 15 分钟仍未分配，按[同一提交的本机标准验收](CI.md#发版前最多排队-15-分钟)放行并记录未执行项。真实编译或测试失败须先修复。
 
+## 0.4.7 · 构建 31
+
+[Apple 统一发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.4.7) · [打包源码 798535c67f4f](https://github.com/styxyyc/Kazumi-Native/tree/798535c67f4f113d7b11191eeb74ee07bc29ca12) · [附件校验清单](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.4.7/SHA256SUMS.txt)
+
+iPhone 和 iPad 共用未签名 IPA，Mac 使用临时签名的 DMG 或应用 ZIP。拖动进度条或横滑定位时，支持的影片可显示对应画面。普通 HLS 点播预览可能额外读取视频分片。手机和平板可在画面左侧竖滑调亮度、右侧调播放器音量，从顶部下拉收起。搜索可重试失败页，下载可跨页选中当前线路失败的分集，确认后重试。
+
 ## 0.4.6 · 构建 30
 
 [Apple 统一发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.4.6) · [打包源码 4b2d4d987fd3](https://github.com/styxyyc/Kazumi-Native/tree/4b2d4d987fd3090eb9f3e569d1ea918212ca3e63) · [附件校验清单](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.4.6/SHA256SUMS.txt)
