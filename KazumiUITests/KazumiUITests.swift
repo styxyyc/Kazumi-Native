@@ -393,7 +393,7 @@ final class KazumiUITests: XCTestCase {
 
     func testShortcutColdLaunchAndResume() throws {
         let id = UUID().uuidString
-        let app = launch(["-fixtureLibrary", "-TestRunId", id, "-TestIntent", "local"])
+        let app = launch(["-fixtureLibrary", "-TestRunId", id, "-TestIntent", "local", "-catalog.online.v1", "NO"])
         let open = app.buttons["打开文件或网址"].firstMatch
         tap(open, "本地媒体快捷指令", timeout: 18)
         tap(app.buttons["fixtureLibrary"].firstMatch, "导入两集")
@@ -416,7 +416,7 @@ final class KazumiUITests: XCTestCase {
         app.terminate()
         app.launchArguments = [
             "-UITesting", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-TestRunId", id,
-            "-TestIntent", "resume", "-autoNext", "NO",
+            "-TestIntent", "resume", "-autoNext", "NO", "-catalog.online.v1", "NO",
         ]
         app.launch()
         // Pause before querying the fading clock. A slow snapshot can outlast the rest of the clip.
@@ -425,10 +425,16 @@ final class KazumiUITests: XCTestCase {
         XCTAssertTrue(play.wait(for: \.label, toEqual: "播放", timeout: 10), "快捷续播后应能立即暂停")
         let chapter = app.staticTexts["playingChapter"].firstMatch.label
         XCTAssertTrue(chapter.contains("第 1 集"), "快捷续播实际集名为 \(chapter)")
-        let resumed = try app.elapsedPlaybackSeconds()
-        print("快捷续播 \(chapter)，关闭前 \(saved) 秒，冷启动暂停后 \(resumed) 秒")
+        let resumed = try XCTUnwrap(
+            (play.value as? String).flatMap(playbackSeconds), "未取得定位完成并出画后的首次播放位置")
+        let paused = try app.elapsedPlaybackSeconds()
+        print("快捷续播 \(chapter)，关闭前 \(saved) 秒，首次出画 \(resumed) 秒，暂停后 \(paused) 秒")
         XCTAssertGreaterThanOrEqual(resumed, 12)
-        XCTAssertEqual(resumed, saved, accuracy: 8, "续播应保留原进度，不能把自然播到片尾当成恢复成功")
+        XCTAssertEqual(resumed, saved, accuracy: 8, "首次出画位置应接近关闭前进度")
+        XCTAssertGreaterThanOrEqual(paused, resumed, "自动播放至暂停时进度不应倒退")
+        let remaining = try XCTUnwrap(
+            (app.staticTexts["剩余时间"].firstMatch.value as? String).flatMap(playbackSeconds))
+        XCTAssertGreaterThan(remaining, 0, "不能把自然播到片尾当成暂停成功")
         tap(app.buttons["closePlayer"].firstMatch, "关闭播放器")
     }
 

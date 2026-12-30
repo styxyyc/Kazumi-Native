@@ -1,5 +1,8 @@
 import Foundation
 import KazumiCore
+#if DEBUG && targetEnvironment(simulator)
+import AVFoundation
+#endif
 
 /// A single memory-only summary. It owns no media, player, URL, catalogue
 /// object, episode identifier or playback callback. Each opening has its own timeline.
@@ -11,6 +14,9 @@ import KazumiCore
     private let mode: Row.Mode
     private var target: Row.Target
     private var firstPosition: Double?
+    #if DEBUG && targetEnvironment(simulator)
+    private(set) var firstDisplayedTimeForUITest: Double?
+    #endif
     private var finishedObserving = false
 
     init(
@@ -61,6 +67,14 @@ import KazumiCore
             }
         } else {
             firstPosition = engine.position
+            #if DEBUG && targetEnvironment(simulator)
+            // Freeze the clock at the first displayed sample. firstPosition may move back before progress.
+            if ProcessInfo.processInfo.arguments.contains("-UITesting"),
+                UserDefaults.standard.string(forKey: "TestIntent") == "resume"
+            {
+                firstDisplayedTimeForUITest = engine.player.currentTime().seconds
+            }
+            #endif
         }
     }
 
