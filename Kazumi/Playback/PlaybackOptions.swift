@@ -303,7 +303,7 @@ private struct ScriptCaptionOptions: View {
 
 struct OverlayOptions: View {
     static func title(_ engine: AppleEngine) -> String {
-        engine.audio.count > 1 ? "音轨、字幕与弹幕" : "字幕与弹幕"
+        engine.showsAudioTracks ? "音轨、字幕与弹幕" : "字幕与弹幕"
     }
 
     let session: PlaybackSession
@@ -330,7 +330,7 @@ struct OverlayOptions: View {
     var body: some View {
         @Bindable var captions = tracks
         Form {
-            if engine.audio.count > 1 {
+            if engine.showsAudioTracks {
                 Section("音轨") {
                     trackChoices(audio: true)
                 }
@@ -339,6 +339,8 @@ struct OverlayOptions: View {
                 Section("内嵌字幕") {
                     trackChoices(audio: false)
                 }
+            } else if engine.hasNoOfflineSubtitles {
+                LabeledContent("内嵌字幕", value: engine.canDisableSubtitles ? "关闭 · 本机无可用字幕" : "本机无可用字幕")
             }
             Section {
                 if let track = tracks.subtitle {

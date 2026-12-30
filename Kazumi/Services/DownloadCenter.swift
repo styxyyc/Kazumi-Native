@@ -211,13 +211,7 @@ final class DownloadCenter {
                     try PlaybackNetwork.checkDownload(CatalogRouting.shared.route)
                     let url: URL
                     if let resolved { url = resolved } else { url = try await model.resolveTrack(track) }
-                    try Task.checkCancellation()
-                    guard self.job(job.id) != nil else { return }
-                    guard model.library.entries[show.id]?.files[track.number] == nil else {
-                        self.forget(job.id)
-                        return
-                    }
-                    try self.begin(job, url: url, userAgent: track.rule?.userAgent)
+                    try await self.begin(job, url: url, userAgent: track.rule?.userAgent)
                 } catch {
                     if !Task.isCancelled { self.fail(job.id, readableError(error)) }
                 }
@@ -225,14 +219,26 @@ final class DownloadCenter {
         }
     }
 
-    private func begin(_ job: DownloadJob, url: URL, userAgent: String?) throws {
+    private func canStart(_ job: DownloadJob) throws -> Bool {
+        try Task.checkCancellation()
         try PlaybackNetwork.checkDownload(CatalogRouting.shared.route)
+        guard self.job(job.id)?.state == .connecting, let model else { return false }
+        guard model.library.entries[job.show.id]?.files[job.number] == nil else {
+            forget(job.id)
+            return false
+        }
+        return true
+    }
+
+    private func begin(_ job: DownloadJob, url: URL, userAgent: String?) async throws {
+        guard try canStart(job) else { return }
         guard Self.permitted(url) else { throw MediaError.badAddress }
         let task: URLSessionTask
-        if url.pathExtension.lowercased() == "m3u8" {
+        if PlaybackNetwork.isPlaylistDownload(url) {
             let options: [String: Any] = userAgent.map { [AVURLAssetHTTPUserAgentKey: $0] } ?? [:]
             let asset = AVURLAsset(url: url, options: options)
-            let config = AVAssetDownloadConfiguration(asset: asset, title: job.title)
+            let config = await MediaPreferences().downloadConfiguration(for: asset, title: job.title)
+            guard try canStart(job) else { return }
             task = video.makeAssetDownloadTask(downloadConfiguration: config)
         } else {
             var request = URLRequest(url: url)
@@ -326,6 +332,10 @@ final class DownloadCenter {
             let url = response.url, Self.permitted(url)
         else {
             fail(id, "下载地址不可用，请重新选择来源。")
+            return
+        }
+        guard !PlaybackNetwork.isPlaylistDownload(url, mimeType: response.mimeType) else {
+            fail(id, "下载地址返回了播放清单。请改选以 .m3u 或 .m3u8 结尾的点播线路。")
             return
         }
         let ext = url.pathExtension.lowercased()
