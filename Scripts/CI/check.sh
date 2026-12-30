@@ -26,7 +26,7 @@ case "$1" in
         ;;
     mac)
         python3 Scripts/PrepareAssets.py --mac
-        bash Scripts/CheckMac.sh
+        bash Scripts/CheckMac.sh --mac-only
         python3 Scripts/VerifyMacRecovery.py
         if [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted && "${KAZUMI_MAC_XCTEST:-}" == 1 ]]; then
             python3 Scripts/CI/results.py mac "platform=macOS,arch=$(uname -m)" "$PWD/.builds/mac-background"

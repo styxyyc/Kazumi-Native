@@ -25,7 +25,7 @@ struct PlayRequest: Identifiable {
     let id = UUID()
     let show: Show
     let number: Int
-    let episodes: [Episode]
+    var episodes: [Episode]
     var explanation: String?
     var suggestions: [PlaybackLookup.Suggestion] = []
     var action: Action
@@ -102,7 +102,9 @@ struct Playlist: Identifiable {
     static func provider(
         _ request: PlayRequest, rule: SourceRule, match: RuleBinding, roads: [SourceRoad], chooseIndex: Int? = nil
     ) throws -> Playlist {
-        let lineup = try SourceLineup(roads: roads, binding: match, episode: request.number, selecting: chooseIndex)
+        let lineup = try SourceLineup(
+            roads: roads, binding: match, episode: request.number, catalog: request.episodes,
+            selecting: chooseIndex)
         let road = roads[lineup.binding.road]
         let tracks = lineup.episodes.map { item in
             PlayTrack(
@@ -118,7 +120,8 @@ struct Playlist: Identifiable {
         guard let binding, binding.ruleID == rule.id, binding.numbering == .labels, binding.offset == 0,
             let match = AutomaticSourceMatch.binding(
                 ruleID: rule.id, hit: RuleHit(title: binding.title, source: binding.source),
-                roads: roads, episode: track.number),
+                roads: roads, episode: track.number,
+                catalog: binding.requiresExplicitNumbers == true ? request.episodes : []),
             match.road == binding.road, let row = roads[match.road].index(for: track.number),
             roads[match.road].episodes[row].url == track.url
         else { return false }

@@ -75,7 +75,7 @@ struct PlayerView: View {
                             VStack(spacing: 4) {
                                 header(wide: geo.size.width > 580)
                                 if recovery {
-                                    PlaybackRecovery(session: session) { sheet = .sources }
+                                    PlaybackRecovery(session: session, sheet: $sheet)
                                 } else {
                                     Spacer(minLength: 0)
                                     if session.showNext, let number = session.nextNumber {
@@ -206,6 +206,7 @@ struct PlayerView: View {
                 Group {
                     switch page {
                     case .settings: PlaybackOptions(session: session) { detent = .large }
+                    case .proxy: CatalogProxySettings().onAppear { detent = .large }
                     case .together: WatchRoomView(session: session).onAppear { detent = .large }
                     case .comments:
                         OverlayOptions(session: session, expand: { detent = .large }) { sheet = nil }

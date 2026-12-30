@@ -76,7 +76,7 @@ private struct MacPlayer: View {
                             VStack(spacing: 8) {
                                 header
                                 if recovery {
-                                    PlaybackRecovery(session: session) { sheet = .sources }
+                                    PlaybackRecovery(session: session, sheet: $sheet)
                                 } else {
                                     Spacer(minLength: 0)
                                     next
@@ -164,6 +164,7 @@ private struct MacPlayer: View {
                 Group {
                     switch page {
                     case .settings: PlaybackOptions(session: session) {}
+                    case .proxy: CatalogProxySettings()
                     case .comments: OverlayOptions(session: session, close: { sheet = nil })
                     case .episodes: EpisodeSwitcher(session: session) { sheet = nil }
                     case .together: WatchRoomView(session: session)

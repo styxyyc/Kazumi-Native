@@ -4,7 +4,7 @@ import SwiftUI
 /// The header and its close control stay outside the scrolling recovery content.
 struct PlaybackRecovery: View {
     let session: PlaybackSession
-    let chooseSource: () -> Void
+    @Binding var sheet: PlayerSheet?
     @Environment(AppModel.self) private var app
 
     private var message: String {
@@ -94,7 +94,11 @@ struct PlaybackRecovery: View {
                 Button("换线路") { session.changeRecoveryRoad(for: token) }
                     .accessibilityIdentifier("changeFailedRoad")
             }
-            Button("换源", action: chooseSource).accessibilityIdentifier("changeFailedSource")
+            Button("换源") { sheet = .sources }.accessibilityIdentifier("changeFailedSource")
+            if !app.discovery.offline, session.offersProxySettings(for: app.network.route) {
+                CatalogProxyRecoveryLink(open: { sheet = .proxy })
+                    .accessibilityIdentifier("playbackProxySettings")
+            }
         }
         if session.allowsExport, session.issue != nil, let url = session.resolvedURL, WebAddress.allowed(url),
             !session.lastInfuseAttemptFailed
@@ -106,6 +110,18 @@ struct PlaybackRecovery: View {
 }
 
 extension PlaybackSession {
+    func offersProxySettings(for route: CatalogRoute) -> Bool {
+        guard !queue.isTest, !track.url.isFileURL, !resolving, !recoveringSource,
+            mp4ToConfirm == nil, issue != nil, let failure,
+            failure.reason.offersProxySettings(for: route)
+        else { return false }
+        switch failure.stage {
+        case .page, .manifest, .segment: return true
+        case .preparing: return !requiresMP4Proxy
+        default: return false
+        }
+    }
+
     var recoveryRoad: Playlist? {
         guard let failure, !failure.blocksAutomaticRetry, !failure.reason.proxy,
             failure.stage != .matching, !recoveringSource, !resolving, !queue.isTest,

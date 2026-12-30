@@ -7,16 +7,24 @@ struct EpisodeNumbering {
     let hasLabels: Bool
     let uniqueLabels: [Int: Int]
 
-    init(_ episodes: [SourceEpisode]) {
+    init(_ episodes: [SourceEpisode], automaticCatalog: [Episode] = []) {
         numbers = episodes.map(\.number)
         var seen: [Int: Int] = [:]
-        var repeated = Set<Int>()
+        var ambiguous = Set<Int>()
         for (index, number) in numbers.enumerated() {
             guard let number else { continue }
-            if seen.updateValue(index, forKey: number) != nil { repeated.insert(number) }
+            if seen.updateValue(index, forKey: number) != nil { ambiguous.insert(number) }
         }
         hasLabels = !seen.isEmpty
-        for number in repeated { seen[number] = nil }
+        // Check the original labels on this road before dropping duplicates.
+        // Both season and catalog numbers present require a manual choice.
+        for entry in automaticCatalog where seen[entry.number] != nil {
+            guard let ordinal = Int(entry.ordinal), (1...100_000).contains(ordinal),
+                ordinal != entry.number, seen[ordinal] != nil
+            else { continue }
+            ambiguous.insert(entry.number)
+        }
+        for number in ambiguous { seen[number] = nil }
         uniqueLabels = seen
     }
 
@@ -78,7 +86,8 @@ public struct SourceLineup: Sendable {
     public let initial: Int
 
     public init(
-        roads: [SourceRoad], binding previous: RuleBinding, episode: Int, selecting explicit: Int? = nil
+        roads: [SourceRoad], binding previous: RuleBinding, episode: Int, catalog: [Episode] = [],
+        selecting explicit: Int? = nil
     ) throws {
         let mismatch = MediaError.message("没有找到可确认的第 \(episode) 集，请重新核对视频源的分集编号。")
         guard (1...100_000).contains(episode), (-100_000...100_000).contains(previous.offset) else {
@@ -100,7 +109,8 @@ public struct SourceLineup: Sendable {
         let road = roads[updated.road]
         guard !road.episodes.isEmpty, road.episodes.count <= 100_000 else { throw mismatch }
         updated.roadName = road.name
-        let info = EpisodeNumbering(road.episodes)
+        let automatic = previous.requiresExplicitNumbers == true && explicit == nil
+        let info = EpisodeNumbering(road.episodes, automaticCatalog: automatic ? catalog : [])
         var mapping: [Int: Int] = [:]
         if let explicit {
             guard road.episodes.indices.contains(explicit) else { throw mismatch }

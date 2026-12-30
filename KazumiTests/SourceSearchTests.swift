@@ -5,6 +5,7 @@ import XCTest
 @testable import Kazumi
 
 private actor CatalogQueryProbe: RuleTransport {
+    let routing = CatalogRouting()
     private var count = 0
     private var peak = 0
     private var calls = [String: [String]]()
@@ -20,7 +21,7 @@ private actor CatalogQueryProbe: RuleTransport {
         calls[rule.id, default: []].append(word)
         let number = calls[rule.id]?.count
         try await Task.sleep(for: .milliseconds(word == "旧词" ? 800 : 105))
-        if rule.name == "失败源" && number == 1 { throw MediaError.status(503) }
+        if rule.name == "失败源" && routing.route == .system { throw URLError(.cannotConnectToHost) }
         if rule.name == "无匹配" || (rule.name == "乙" && word == "译名") {
             return Data("<html><body></body></html>".utf8)
         }
@@ -45,6 +46,14 @@ final class SourceSearchTests: XCTestCase {
         guard check() else { throw MediaError.message("查询未完成") }
     }
 
+    func testProxySettingsDistinguishConfigurationFromPolicyRejections() {
+        let blocked = NetworkFailure(.policy, proxy: true)
+        XCTAssertTrue(blocked.offersProxySettings(for: .invalid))
+        XCTAssertFalse(blocked.offersProxySettings(for: .system))
+        XCTAssertTrue(NetworkFailure.http(407).offersProxySettings(for: .system))
+        XCTAssertFalse(NetworkFailure.http(403).offersProxySettings(for: .system))
+    }
+
     func testReturningKeepsMatchesAndRetriesOnlyFailures() async throws {
         let probe = CatalogQueryProbe()
         let providers = try ["甲", "乙", "失败源", "丙", "无匹配", "甲", "丁"].map(PlaybackFixture.makeRule)
@@ -57,18 +66,23 @@ final class SourceSearchTests: XCTestCase {
         XCTAssertEqual(search.results.count, 6)
         XCTAssertEqual(search.matches.map(\.id), ["甲", "乙", "丙", "丁"])
         XCTAssertEqual(search.failed.map(\.id), ["失败源"])
+        XCTAssertTrue(search.offersProxySettings(for: .system))
         XCTAssertEqual(search.missing.count, 2)
         XCTAssertTrue(search.matches.allSatisfy { $0.hits.count == 1 })
         search.cancel()
+        let proxy = try CatalogProxy(kind: .http, host: "proxy.example.org", port: 8080)
+        probe.routing.select(.proxy(proxy))
         search.open("不应发送的编辑内容", providers: providers, transport: probe)
         XCTAssertFalse(search.running)
         XCTAssertEqual(search.query, "原片名")
         search.retry(only: "失败源", transport: probe)
         try await waitFor { !search.running }
         let second = await probe.stats()
-        XCTAssertEqual(second.1["失败源"], ["原片名", "原片名"])
-        XCTAssertEqual(second.1["甲"], ["原片名"])
+        var expected = first.1
+        expected["失败源"] = ["原片名", "原片名"]
+        XCTAssertEqual(second.1, expected)
         XCTAssertTrue(search.failed.isEmpty)
+        XCTAssertFalse(search.offersProxySettings(for: .proxy(proxy)))
         XCTAssertEqual(search.matches.map(\.id), ["甲", "乙", "失败源", "丙", "丁"])
     }
 
@@ -108,6 +122,7 @@ final class SourceSearchTests: XCTestCase {
         search.search("备用名", only: "乙", transport: probe)
         try await waitFor { !search.running }
         XCTAssertEqual(search.failed.map(\.id), ["乙"])
+        XCTAssertFalse(search.offersProxySettings(for: .system)) // HTTP 503
         search.retry(only: "乙", transport: probe)
         search.cancel()
         XCTAssertEqual(search.pending.map(\.keyword), ["备用名"])

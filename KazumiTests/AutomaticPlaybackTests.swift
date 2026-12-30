@@ -33,6 +33,13 @@ private actor PlaybackProbe: RuleTransport {
         if rule.id == "缺集" {
             return Data("<html><ul><li><a href='/a/1.mp4'>EP01</a></li></ul></html>".utf8)
         }
+        if rule.id == "双编号" {
+            return Data(
+                """
+                <html><ul><li><a href="/a/1.mp4">EP01</a></li>
+                <li><a href="/a/13.mp4">EP13</a></li></ul></html>
+                """.utf8)
+        }
         return Data(RuleExample.episodes.utf8)
     }
 }
@@ -152,6 +159,28 @@ final class AutomaticPlaybackTests: XCTestCase {
         XCTAssertEqual(app.playback?.binding?.road, saved.road)
         let events = await probe.requests
         XCTAssertEqual(events, ["缺集/search", "缺集/show", "手选/show"])
+    }
+
+    func testResumeUsesCachedCatalogToConfirmConflictingEpisode() async throws {
+        defer { clean() }
+        guard LocalFiles.hostsUnitTests else { return XCTFail("需要隔离的测试资料库") }
+        let app = try makeApp(["双编号"])
+        let season = Show(id: 100_113, title: "第二季", episodeCount: 2)
+        let first = Episode(id: 31, number: 1, title: "新一季", ordinal: "13")
+        await CatalogCache.shared.store(CachedDetail(show: season, episodes: [first], date: .now))
+        app.library.edit(season) { $0.record(.init(episode: 1, elapsed: 14, duration: 40)) }
+
+        app.play(season)
+        let id = try XCTUnwrap(app.sourceLookup?.manualRequest.id)
+        try await wait { !app.resolving }
+        guard case .sources(let request) = app.sheet else { return XCTFail("集号冲突应回到手动确认") }
+        XCTAssertNil(app.playback)
+        XCTAssertEqual(request.id, id)
+        XCTAssertEqual(request.number, 1)
+        XCTAssertEqual(request.episodes, [first])
+        XCTAssertEqual(request.suggestions.first?.rule.id, "双编号")
+        let events = await probe.requests
+        XCTAssertEqual(events, ["双编号/search", "双编号/show"])
     }
 
     func testExistingHistorySeedsFirstLookupAfterUpgrade() async throws {

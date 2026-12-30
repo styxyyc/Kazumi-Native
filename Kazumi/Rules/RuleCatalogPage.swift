@@ -15,7 +15,7 @@ struct RuleCatalogPage: View {
     @State private var repository: (any RuleCatalogProviding)?
     @State private var index: [CatalogRule] = []
     @State private var loading = true
-    @State private var loadError: String?
+    @State private var loadError: (message: String, reason: NetworkFailure)?
     @State private var query = ""
     @State private var config = false
     @State private var error: String?
@@ -118,8 +118,12 @@ struct RuleCatalogPage: View {
             if loading {
                 ProgressView("正在获取索引")
             } else if let loadError {
-                Text(loadError).foregroundStyle(.secondary)
+                Text(loadError.message).foregroundStyle(.secondary)
                 Button("重试") { reloadIndex() }
+                if !app.discovery.offline, loadError.reason.offersProxySettings(for: app.network.route) {
+                    CatalogProxyRecoveryLink()
+                        .disabled(installer.busy || confirmation != nil)
+                }
                 #if os(iOS)
                 Button { showingPicks = true } label: { BundledRulesLabel() }
                     .accessibilityIdentifier("browseBundledRules")
@@ -176,7 +180,10 @@ struct RuleCatalogPage: View {
             indexStatus = nil
             reloadIndex()
         }
-        .task(id: revision) { if repository == nil || loading { await load() } }
+        .task(id: revision) {
+            // Returning from proxy settings must not retry a failed request.
+            if loading || (repository == nil && loadError == nil) { await load() }
+        }
         .refreshable {
             forceRefresh = true; await load()
         }
@@ -335,7 +342,8 @@ struct RuleCatalogPage: View {
             indexStatus = nil
             repository = nil
             index = []
-            loadError = error is CancellationError ? "网络已更改，请重新获取索引。" : "规则索引读取失败。" + readableError(error)
+            let message = error is CancellationError ? "网络已更改，请重新获取索引。" : "规则索引读取失败。" + readableError(error)
+            loadError = (message, NetworkFailure.classify(error))
         }
     }
 }

@@ -20,7 +20,7 @@ bash Scripts/CI/check.sh pad
 bash Scripts/CI/check.sh mac
 ```
 
-手机和平板检查在本机创建临时设备并在结束时移除。Mac 命令编译应用和 XCTest，再在独立进程中用随包静音短片校验播放和回环 HLS。[CI](Documentation/CI.md) 只在 GitHub 托管隔离运行器并明确启用 KAZUMI_MAC_XCTEST 时，复用 .builds/mac-background 下唯一的测试计划运行宿主。自托管或缺少授权的 Actions 作业会报缺项并失败，个人桌面不启动宿主。KazumiMacUI-Foreground 会接管前台输入，只适合专用环境。额外的公开服务抽检可单独运行 bash Scripts/CI/check.sh network。
+组合验收中，`core` 运行 Core 离线测试并核对 Debug 和 Release 导出符号，`mac` 只执行 Mac 专项检查。手机和平板检查在本机创建临时设备并在结束时移除。Mac 命令编译应用和 XCTest，再在独立进程中用随包静音短片校验播放和回环 HLS。[CI](Documentation/CI.md) 只在 GitHub 托管隔离运行器并明确启用 KAZUMI_MAC_XCTEST 时，复用 .builds/mac-background 下唯一的测试计划运行宿主。自托管或缺少授权的 Actions 作业会报缺项并失败，个人桌面不启动宿主。KazumiMacUI-Foreground 会接管前台输入，只适合专用环境。额外的公开服务抽检可单独运行 bash Scripts/CI/check.sh network。
 
 播放器改动请按[播放安全回归](Documentation/PlaybackSafety.md)复测可控事件、30 次切集释放和两组回环断流。每端保留首次结果及内存趋势。
 

@@ -3,7 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum PlayerSheet: String, Identifiable {
-    case settings, episodes, sources, comments, together
+    case settings, episodes, sources, comments, together, proxy
     var id: String { rawValue }
 }
 
