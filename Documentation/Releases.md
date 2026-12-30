@@ -6,6 +6,12 @@
 
 正式发版先核对候选提交的主线三端结果。若托管机排队满 15 分钟仍未分配，按[同一提交的本机标准验收](CI.md#发版前最多排队-15-分钟)放行并记录未执行项。真实编译或测试失败须先修复。
 
+## 0.3.9 · 构建 23
+
+[Apple 统一发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.3.9) · [打包源码 9c3e9e60182d](https://github.com/styxyyc/Kazumi-Native/tree/9c3e9e60182daf91fbe0a2179104e762f5fcac59) · [附件校验清单](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.3.9/SHA256SUMS.txt)
+
+iPhone 和 iPad 共用未签名 IPA，Mac 使用临时签名的 DMG 或应用 ZIP。连接 WebDAV 后，可从观看历史主动读取并对照最近三条可见的分集进度差异。确认后才写入。
+
 ## 0.3.8 · 构建 22
 
 [Apple 统一发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.3.8) · [打包源码 7e1d12d44712](https://github.com/styxyyc/Kazumi-Native/tree/7e1d12d44712cb1901e0899af62bcc0ad24e298e) · [附件校验清单](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.3.8/SHA256SUMS.txt)
