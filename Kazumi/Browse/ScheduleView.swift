@@ -10,13 +10,15 @@ struct ScheduleView: View {
     @State private var day = BroadcastDay.today()
     @State private var season: Season?
     @State private var quarterly: [Show] = []
+    @State private var next: Int?
+    @State private var offset = 0
     @State private var limited = false
     @State private var failure: String?
     @State private var filter: ScheduleFilter
     @State private var fetching = false
     @State private var revision = 0
     @State private var request = UUID()
-    @State private var loaded: Season?
+    @State private var loaded: (season: Season, revision: Int)?
     private let labels = ["一", "二", "三", "四", "五", "六", "日"]
 
     init(watchingOnly: Bool = false) {
@@ -25,8 +27,12 @@ struct ScheduleView: View {
 
     var body: some View {
         let inset: CGFloat = wideLayout ? 28 : 20
-        let base = season == nil ? app.discovery.items.today(day) : (loaded == season ? quarterly : [])
+        let current = season != nil && loaded?.season == season
+        let base = season == nil ? app.discovery.items.today(day) : (current ? quarterly : [])
         let shows = filter.apply(to: base, in: app.library)
+        let partial = current && (next != nil || limited)
+        let issue = season == nil ? app.discovery.issue([.calendar]) : (current && offset == 0 ? failure : nil)
+        let loading = season == nil ? app.discovery.loading([.calendar]) : (!current || fetching)
         ScrollView {
             VStack(alignment: .leading, spacing: 23) {
                 if season == nil { weekdays.padding(.horizontal, inset) }
@@ -37,7 +43,8 @@ struct ScheduleView: View {
                     HStack(alignment: .firstTextBaseline) {
                         Text(season?.title ?? (day == BroadcastDay.today() ? "今日放送" : "周" + labels[day - 1] + "放送"))
                             .font(.title3.bold()).accessibilityAddTraits(.isHeader)
-                        Text("\(shows.count) 部").font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                        Text(partial ? "已加载 \(base.count) 部" : "\(shows.count) 部")
+                            .font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
                     }
                     if !stacked { Spacer() }
                     Menu {
@@ -61,28 +68,32 @@ struct ScheduleView: View {
                     )
                     .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, inset)
                 }
-                if season != nil && limited && !base.isEmpty {
+                if current && limited && !base.isEmpty {
                     Label("季度查询超时，暂按月份或放送日历列出部分作品。", systemImage: "info.circle")
                         .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, inset)
                 }
-                if !base.isEmpty, !fetching,
-                    (season == nil ? app.discovery.issue([.calendar]) : failure) != nil
-                {
+                if !base.isEmpty, !fetching, issue != nil {
                     Button("未能更新，点按重试", systemImage: "arrow.clockwise") { revision += 1 }
                         .font(.subheadline)
                 }
-                if (fetching || (season == nil && app.discovery.loading([.calendar]))) && base.isEmpty {
+                if loading && base.isEmpty {
                     ProgressView().frame(maxWidth: .infinity).padding(.top, 60)
-                } else if let error = season == nil ? app.discovery.issue([.calendar]) : failure, base.isEmpty {
+                } else if let error = issue, base.isEmpty {
                     LoadProblem(message: error) { revision += 1 }
                 } else if base.isEmpty {
                     ContentUnavailableView(
                         "暂无放送信息", systemImage: "calendar", description: Text("尝试其他日期或季度。"))
                 } else if shows.isEmpty {
                     ContentUnavailableView {
-                        Label(filter == .watching ? "没有在看的作品" : "没有已收藏的作品", systemImage: "calendar")
+                        Label(
+                            partial ? "已加载的作品中暂无匹配" : (filter == .watching ? "没有在看的作品" : "没有已收藏的作品"),
+                            systemImage: "calendar")
                     } description: {
-                        Text(filter == .watching ? "可在作品详情里将追番状态设为“在看”。" : "可在作品详情里追番、标为喜爱或加入片单。")
+                        if partial {
+                            Text(limited ? "可稍后刷新季度时间表。" : "继续加载可查找本季度的其他作品。")
+                        } else {
+                            Text(filter == .watching ? "可在作品详情里将追番状态设为“在看”。" : "可在作品详情里追番、标为喜爱或加入片单。")
+                        }
                     } actions: {
                         Button("查看全部") { filter = .all }
                     }
@@ -94,8 +105,15 @@ struct ScheduleView: View {
                     PosterWall(shows: shows) { $0.date.nonEmpty }
                         .transaction(value: day) { $0.animation = nil }
                 }
+                if current, let next {
+                    pageFooter(next).padding(.horizontal, inset).frame(maxWidth: .infinity)
+                }
             }.padding(.vertical, 12)
         }
+        .id(season)
+        #if os(iOS)
+        .columnSwipe($day, in: season == nil ? Array(1...7) : [])
+        #endif
         .onChange(of: app.discovery.epoch) { _, _ in
             if season != nil && (fetching || failure != nil) { revision += 1 }
         }
@@ -127,10 +145,29 @@ struct ScheduleView: View {
                     Label(season?.title ?? "本周", systemImage: "calendar")
                         .labelStyle(.titleAndIcon).font(.subheadline.weight(.semibold))
                 }
+                .accessibilityIdentifier("scheduleSeason")
             }
         }
         .task(id: (season?.id ?? "now") + String(revision)) { await update() }
         .refreshable { await update(refresh: true) }
+    }
+
+    @ViewBuilder private func pageFooter(_ position: Int) -> some View {
+        if fetching {
+            ProgressView("正在加载")
+        } else if let failure, offset > 0 {
+            VStack(spacing: 8) {
+                Text("下一页未加载。\(failure)").font(.footnote).foregroundStyle(.secondary)
+                Button("重试", systemImage: "arrow.clockwise") { revision += 1 }.frame(minHeight: 44)
+            }
+        } else {
+            Button("加载更多") {
+                offset = position
+                revision += 1
+            }
+            .frame(minHeight: 44)
+            .accessibilityIdentifier("scheduleMore")
+        }
     }
 
     private func watching(_ shows: [Show]) -> some View {
@@ -251,35 +288,67 @@ struct ScheduleView: View {
         .padding(5)
         .background(Color.tileBackground, in: .rect(cornerRadius: 23))
     }
+
+    private func page(for target: Season, at position: Int) async throws -> (items: [Show], next: Int?, limited: Bool) {
+        #if DEBUG && targetEnvironment(simulator)
+        if PlaybackFixture.usesCatalogPages {
+            let sample = app.discovery.items.today(day)
+            guard sample.count >= 3 else { throw MediaError.unexpectedData }
+            switch position {
+            case 0: return ([sample[1], sample[2], sample[1]], 3, false)
+            case 3: return ([sample[2], sample[0]], nil, false)
+            default: throw MediaError.unexpectedData
+            }
+        }
+        #endif
+        let page = try await Bangumi.shared.search(.init(season: target, sort: .heat), offset: position, limit: 100)
+        return (page.items, page.next, page.limited)
+    }
+
     private func update(refresh: Bool = false) async {
-        let id = UUID()
-        request = id
+        guard !Task.isCancelled else { return }
+        if loaded?.season != season {
+            loaded = nil
+            quarterly = []
+            limited = false
+            next = nil
+            offset = 0
+            failure = nil
+        }
         guard let target = season else {
+            request = UUID()
             fetching = false
             let retry = app.discovery.issue([.calendar]) != nil
             await app.discovery.load([.calendar], refresh: refresh || retry)
             return
         }
-        if !refresh && loaded == target && failure == nil && !quarterly.isEmpty { return }
-        if loaded != target {
-            quarterly = []
-            limited = false
-        }
+        // A navigation pop should not replace the pages or replay a failed request.
+        if !refresh && loaded?.revision == revision { return }
+        if refresh { offset = 0 }
+        let id = UUID()
+        let position = offset
+        let version = revision
+        request = id
         fetching = true
         failure = nil
         defer {
             if id == request { fetching = false }
         }
         do {
-            let result = try await Bangumi.shared.search(.init(season: target, sort: .heat), limit: 100)
+            let result = try await page(for: target, at: position)
             try Task.checkCancellation()
-            guard id == request, season == target else { return }
-            loaded = target
-            quarterly = result.items.unique()
+            guard id == request, season == target, revision == version else { return }
+            quarterly = (position == 0 ? result.items : quarterly + result.items).unique()
+            next = result.limited ? nil : result.next
             limited = result.limited
         } catch {
-            guard !Task.isCancelled, id == request, season == target else { return }
-            failure = readableError(error)
+            guard id == request, season == target, revision == version else { return }
+            if Task.isCancelled {
+                guard !quarterly.isEmpty else { return }
+            } else {
+                failure = readableError(error)
+            }
         }
+        loaded = (target, version)
     }
 }

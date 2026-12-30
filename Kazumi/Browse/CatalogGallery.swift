@@ -208,6 +208,7 @@ struct ChartsView: View {
                     .padding(.horizontal, inset).padding(.vertical, 10)
                     CatalogGrid(pager: pager, chart: true)
                 }
+                .columnSwipe($period, in: Period.allCases)
                 .id(period)
                 .refreshable { await pager.refresh() }
             }
@@ -260,7 +261,11 @@ private struct ChartRow: View {
             }
             .padding(.vertical, 12)
             .contentShape(Rectangle())
-            .overlay(alignment: .bottom) { Divider().padding(.leading, 48) }
+            .overlay(alignment: .bottom) {
+                VStack(spacing: 0) {
+                    Divider().padding(.leading, 48)
+                }
+            }
         }
         .buttonStyle(.plain)
         .accessibilityLabel("第 \(rank) 名，\(show.title)，\(status)")

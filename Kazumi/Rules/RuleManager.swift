@@ -316,11 +316,22 @@ private struct RuleEditor: View {
                         Text("表单").tag(true)
                         Text("JSON").tag(false)
                     }.pickerStyle(.segmented).padding(.horizontal)
-                    if structured { RuleForm(document: $document) } else { rawEditor }
+                    if structured {
+                        RuleForm(document: $document, editorMode: mode)
+                    } else {
+                        rawEditor
+                            #if os(iOS)
+                            .contentShape(Rectangle())
+                            .columnSwipe(mode, in: [true, false], feedback: false)
+                            #endif
+                    }
                 } else {
                     validation
                 }
             }
+            #if os(iOS)
+            .sensoryFeedback(.selection, trigger: structured)
+            #endif
             .navigationTitle(draft.original != nil ? "编辑规则" : draft.text == DraftRule.template ? "新建规则" : "导入规则")
             .inlineTitle()
             .toolbar {

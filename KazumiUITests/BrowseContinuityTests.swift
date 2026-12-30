@@ -119,6 +119,47 @@ final class BrowseContinuityTests: XCTestCase {
         XCTAssertFalse(app.buttons["poster-700001"].firstMatch.isHittable)
     }
 
+    func testQuarterFindsWatchingShowBeyondFirstPage() {
+        let app = start()
+        func tap(_ id: String) {
+            let button = app.buttons[id].firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 6), id)
+            button.tap()
+        }
+        selectTab("时间表", in: app)
+        tap("poster-71301")
+        tap("detailShelf")
+        tap("在看")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        tap("scheduleFilter")
+        tap("在看")
+        tap("scheduleSeason")
+        let quarter = app.buttons.matching(NSPredicate(format: "label ENDSWITH '季'")).firstMatch
+        XCTAssertTrue(quarter.waitForExistence(timeout: 6))
+        quarter.tap()
+
+        let more = app.buttons["scheduleMore"].firstMatch
+        let watching = app.buttons["poster-71301"].firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 6))
+        XCTAssertFalse(watching.exists)
+        XCTAssertFalse(app.buttons["poster-71302"].firstMatch.exists)
+        more.tap()
+        XCTAssertTrue(watching.waitForExistence(timeout: 6))
+        XCTAssertEqual(app.buttons["scheduleFilter"].firstMatch.value as? String, "在看")
+        XCTAssertFalse(more.exists)
+        watching.tap()
+        XCTAssertTrue(app.buttons["detailShelf"].firstMatch.waitForExistence(timeout: 6))
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(watching.waitForExistence(timeout: 6))
+        XCTAssertFalse(more.exists)
+
+        tap("scheduleFilter")
+        tap("全部")
+        XCTAssertTrue(app.buttons["poster-71302"].firstMatch.waitForExistence(timeout: 6))
+        let cards = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'poster-'"))
+        XCTAssertEqual(cards.allElementsBoundByIndex.map(\.identifier), ["poster-71302", "poster-71303", "poster-71301"])
+    }
+
     func testScheduleDateDoesNotMoveWhileChangingDays() {
         let app = start()
         selectTab("时间表", in: app)

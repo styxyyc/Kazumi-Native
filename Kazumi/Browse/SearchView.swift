@@ -90,6 +90,9 @@ struct SearchView: View {
             }
             .padding(.top, 8).padding(.bottom, 30)
         }
+        #if os(iOS)
+        .columnSwipe($scope, in: [.catalog, .library])
+        #endif
         .navigationTitle("搜索")
         .toolbar {
             ToolbarItem(placement: .appAction) {
