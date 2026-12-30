@@ -7,6 +7,9 @@ import subprocess
 def require_common_core(project):
     objects = project["objects"]
     refs = objects[project["rootObject"]]["packageReferences"]
+    for index, ref in enumerate(refs):
+        if objects[ref]["isa"] == "XCRemoteSwiftPackageReference":
+            raise ValueError(f"工程 packageReferences[{index}]（{ref}）不能引用远程 Swift 包")
     local = [ref for ref in refs if objects[ref]["isa"] == "XCLocalSwiftPackageReference"
              and objects[ref]["relativePath"] == "Core"]
     if len(local) != 1:

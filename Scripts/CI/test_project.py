@@ -33,3 +33,22 @@ class ProjectTests(unittest.TestCase):
             project["objects"][obj][key] = value
             with self.subTest(obj=obj, key=key), self.assertRaises(ValueError):
                 require_common_core(project)
+
+    def test_rejects_remote_package_reference(self):
+        project = fixture()
+        project["objects"]["root"]["packageReferences"].append("remote")
+        project["objects"]["remote"] = {
+            "isa": "XCRemoteSwiftPackageReference",
+            "repositoryURL": "https://example.invalid/Package.git",
+        }
+        with self.assertRaisesRegex(ValueError, r"packageReferences\[2\].*remote"):
+            require_common_core(project)
+
+    def test_allows_other_local_package_reference(self):
+        project = fixture()
+        project["objects"]["root"]["packageReferences"].append("extra")
+        project["objects"]["extra"] = {
+            "isa": "XCLocalSwiftPackageReference",
+            "relativePath": "AnotherLocalPackage",
+        }
+        require_common_core(project)
