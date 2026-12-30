@@ -2,21 +2,19 @@ import KazumiCore
 import SwiftUI
 
 struct WebDAVSettings: View {
-    private struct Preview: Identifiable {
-        let plan: LibraryComparison
-        let snapshot: WebDAVSnapshot
-        var id: UUID { plan.id }
-    }
     @Environment(AppModel.self) private var app
     @State private var directory = ""
     @State private var username = ""
     @State private var password = ""
     @State private var problem: String?
-    @State private var pending: Task<Void, Never>?
-    @State private var preview: Preview?
     @State private var disconnect = false
 
     var body: some View {
+        WebDAVComparison(connect: connect, content: settings)
+            .onDisappear { password = "" }
+    }
+
+    private func settings(compare: @escaping @MainActor () -> Void) -> some View {
         Form {
             if let folder = app.services.davFolder {
                 Section {
@@ -53,16 +51,6 @@ struct WebDAVSettings: View {
             }.font(.subheadline)
         }
         .navigationTitle("WebDAV 同步")
-        .disabled(pending != nil)
-        .overlay {
-            if pending != nil {
-                ProgressView("正在读取").padding(26).glassEffect(.regular, in: .rect(cornerRadius: 24))
-            }
-        }
-        .onDisappear {
-            pending?.cancel(); password = ""
-        }
-        .sheet(item: $preview) { info in LibraryReview(plan: info.plan, snapshot: info.snapshot) }
         .confirmationDialog("移除连接和本机凭据？", isPresented: $disconnect, titleVisibility: .visible) {
             Button("断开连接", role: .destructive) {
                 Task {
@@ -73,20 +61,93 @@ struct WebDAVSettings: View {
         .statusMessage($problem)
     }
 
+    private func connect() async throws -> WebDAVSnapshot {
+        let login = try WebDAVLogin(directory: directory, username: username, password: password)
+        let snapshot = try await app.services.connectDAV(login)
+        password = ""
+        username = ""
+        directory = ""
+        return snapshot
+    }
+}
+
+struct HistoryComparison: ViewModifier {
+    var enabled = true
+    @Environment(AppModel.self) private var app
+    @Environment(\.redactionReasons) private var redaction
+
+    func body(content: Content) -> some View {
+        if enabled, app.canSyncLibrary, !app.services.restoring, !redaction.contains(.privacy),
+            app.services.davFolder != nil, app.services.webDAV != nil
+        {
+            WebDAVComparison { compare in
+                content.toolbar {
+                    ToolbarItem(placement: .appAction) {
+                        Button("读取并对照", action: compare)
+                            .help("读取并对照 WebDAV 媒体库")
+                            .accessibilityLabel("读取并对照 WebDAV 媒体库")
+                            .accessibilityIdentifier("historyWebDAV")
+                    }
+                }
+            }
+        } else {
+            content
+        }
+    }
+}
+
+/// Only Settings can establish a connection. Both entry points present the same review.
+private struct WebDAVComparison<Content: View>: View {
+    private struct Preview: Identifiable {
+        let plan: LibraryComparison
+        let snapshot: WebDAVSnapshot
+        var id: UUID { plan.id }
+    }
+
+    var connect: (@MainActor () async throws -> WebDAVSnapshot)? = nil
+    let content: @MainActor (@escaping @MainActor () -> Void) -> Content
+    @Environment(AppModel.self) private var app
+    @Environment(\.redactionReasons) private var redaction
+    @State private var pending: Task<Void, Never>?
+    @State private var preview: Preview?
+    @State private var problem: String?
+
+    var body: some View {
+        content(compare)
+            .disabled(pending != nil)
+            .overlay {
+                if let pending {
+                    VStack(spacing: 12) {
+                        ProgressView("正在读取 WebDAV")
+                        Button("取消读取", role: .cancel) { pending.cancel() }
+                    }.padding(24).glassEffect(.regular, in: .rect(cornerRadius: 24))
+                }
+            }
+            .onDisappear { pending?.cancel() }
+            .onChange(of: app.services.davFolder) { old, _ in
+                if old != nil {
+                    pending?.cancel()
+                    preview = nil
+                }
+            }
+            .sheet(item: $preview) { info in
+                LibraryReview(plan: info.plan, snapshot: info.snapshot).privacySensitive()
+            }
+            .statusMessage($problem)
+    }
+
     private func compare() {
-        guard pending == nil else { return }
+        guard pending == nil, !redaction.contains(.privacy) else { return }
         pending = Task {
             defer { pending = nil }
             do {
                 let snapshot: WebDAVSnapshot
                 if let service = app.services.webDAV {
                     snapshot = try await service.read()
+                } else if let connect {
+                    snapshot = try await connect()
                 } else {
-                    let login = try WebDAVLogin(directory: directory, username: username, password: password)
-                    snapshot = try await app.services.connectDAV(login)
-                    password = ""
-                    username = ""
-                    directory = ""
+                    return
                 }
                 try Task.checkCancellation()
                 let plan = try LibraryComparison(local: app.library, incoming: snapshot.library, catalogOnly: true)
@@ -107,7 +168,7 @@ struct LibraryReview: View {
     @State private var issue: String?
     @State private var result: String?
 
-    private var other: String { snapshot == nil ? "备份" : "远端" }
+    private var other: String { snapshot == nil ? "备份" : "服务器" }
 
     var body: some View {
         NavigationStack {
@@ -118,6 +179,7 @@ struct LibraryReview: View {
                 } else {
                     Form {
                         counts
+                        recentProgress
                         conflicts
                         Section {
                             if let snapshot, snapshot.canWrite {
@@ -155,6 +217,9 @@ struct LibraryReview: View {
             }
             .statusMessage($issue)
         }
+        #if os(macOS)
+        .macSheet()
+        #endif
     }
 
     private var counts: some View {
@@ -169,6 +234,39 @@ struct LibraryReview: View {
         } footer: {
             Text("按集保留记录时间较新的观看位置，包括主动回看和标为看过。合并不改变本机已保存的播放来源。")
         }
+    }
+
+    @ViewBuilder private var recentProgress: some View {
+        if !plan.recentProgress.isEmpty {
+            Section {
+                ForEach(plan.recentProgress) { change in
+                    let source = change.keepsRemote ? other : "本机"
+                    let opposite = change.keepsRemote ? "本机" : other
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(verbatim: change.title).font(.headline).lineLimit(2)
+                        Text("第 \(change.kept.episode) 集 · 将保留\(source)进度（\(position(change.kept))）")
+                        if let previous = change.previous {
+                            Text("\(opposite)原进度（\(position(previous))）").foregroundStyle(.secondary)
+                        } else {
+                            Text("\(opposite)暂无记录").foregroundStyle(.secondary)
+                        }
+                    }
+                    .font(.subheadline.monospacedDigit())
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityElement(children: .combine)
+                }
+            } header: {
+                Text("最近进度变化")
+            } footer: {
+                if snapshot?.exists ?? true {
+                    Text("选择“仅合并到本机”不会修改\(other)中的记录。")
+                }
+            }
+        }
+    }
+
+    private func position(_ mark: PlaybackMark) -> String {
+        mark.completed ? "已看完" : MediaTime.string(mark.elapsed)
     }
 
     @ViewBuilder private var conflicts: some View {
@@ -218,7 +316,7 @@ struct LibraryReview: View {
                 sent = true
             }
             try await app.applyComparison(plan, selected: selected)
-            result = sent ? "媒体库已同步" : "已合并到本机"
+            result = sent ? "已更新 WebDAV 记录" : "已合并到本机"
         } catch {
             issue = (sent ? "远端已保存，本机未能完成合并。" : "") + readableError(error)
         }

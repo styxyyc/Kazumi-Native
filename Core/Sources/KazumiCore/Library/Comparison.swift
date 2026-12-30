@@ -38,11 +38,21 @@ public struct LibraryComparison: Sendable, Identifiable {
         public let remote: Preferences
     }
 
+    public struct ProgressChange: Identifiable, Sendable {
+        public var id: String { "\(showID):\(kept.episode)" }
+        public let showID: Int
+        public let title: String
+        public let keepsRemote: Bool
+        public let previous: PlaybackMark?
+        public let kept: PlaybackMark
+    }
+
     public let id = UUID()
     public let localOnly: Int
     public let incomingOnly: Int
     public let remoteProgress: Int
     public let localProgress: Int
+    public let recentProgress: [ProgressChange]
     public let conflicts: [Conflict]
     public let incoming: MediaLibrary
     private let before: Data
@@ -58,6 +68,8 @@ public struct LibraryComparison: Sendable, Identifiable {
         localOnly = ours.subtracting(theirs).count
         incomingOnly = theirs.subtracting(ours).count
         var conflicts: [Conflict] = []
+        let previewLimit = 3
+        var recent: [ProgressChange] = []
         var countA = 0, countB = 0
         for id in ours.union(theirs) {
             let local = clean.entries[id]
@@ -66,12 +78,36 @@ public struct LibraryComparison: Sendable, Identifiable {
                 let a = Preferences(local), b = Preferences(other)
                 if a != b { conflicts.append(Conflict(id: id, title: local.show.title, local: a, remote: b)) }
             }
-            for (n, mark) in local?.progress ?? [:]
-            where mark.updated > (other?.progress[n]?.updated ?? .distantPast) { countA += 1 }
-            for (n, mark) in other?.progress ?? [:]
-            where mark.updated > (local?.progress[n]?.updated ?? .distantPast) { countB += 1 }
+            func countNewer(_ entry: LibraryEntry?, than opposite: LibraryEntry?, keepsRemote: Bool) -> Int {
+                guard let entry else { return 0 }
+                var count = 0
+                for (n, mark) in entry.progress {
+                    let previous = opposite?.progress[n]
+                    guard mark.updated > (previous?.updated ?? .distantPast) else { continue }
+                    count += 1
+                    // Compare only what the preview displays. Keep the full mark for playback.
+                    if let previous, previous.completed == mark.completed, Int(previous.resume) == Int(mark.resume) {
+                        continue
+                    }
+                    let index = recent.firstIndex {
+                        if $0.kept.updated != mark.updated { return $0.kept.updated < mark.updated }
+                        return (id, n) < ($0.showID, $0.kept.episode)
+                    } ?? recent.count
+                    guard index < previewLimit else { continue }
+                    if recent.count == previewLimit { recent.removeLast() }
+                    recent.insert(
+                        ProgressChange(
+                            showID: id, title: local?.show.title ?? entry.show.title, keepsRemote: keepsRemote,
+                            previous: previous, kept: mark),
+                        at: index)
+                }
+                return count
+            }
+            countA += countNewer(local, than: other, keepsRemote: false)
+            countB += countNewer(other, than: local, keepsRemote: true)
         }
         self.conflicts = conflicts.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        recentProgress = recent
         remoteProgress = countB
         localProgress = countA
     }
