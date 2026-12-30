@@ -554,8 +554,10 @@ final class AppModel {
 
     func importFiles(
         _ urls: [URL], to show: Show, from start: Int, replacing: [Int: SavedFile] = [:],
-        folder: FolderSelection? = nil, storage: OverlayFiles = .shared, confirmTracks: LocalFiles.ConfirmTracks? = nil,
-        progress: ((Int) -> Void)? = nil, preparing: (@MainActor @Sendable (Double) -> Void)? = nil
+        folder: FolderSelection? = nil, storage: OverlayFiles = .shared,
+        confirmTracks: LocalFiles.ConfirmTracks? = nil,
+        progress: ((Int) -> Void)? = nil, copying: ((_ copy: Progress, _ matroska: Bool) -> Void)? = nil,
+        preparing: (@MainActor @Sendable (Double) -> Void)? = nil
     ) async throws {
         guard !urls.isEmpty else { throw MediaError.message("请选择要导入的视频。") }
         let order: FolderSelection.Order?
@@ -581,11 +583,19 @@ final class AppModel {
             for (index, url) in urls.sorted(by: MovieFolder.before).enumerated() {
                 try Task.checkCancellation()
                 let number = order?.numbers[url] ?? (start + index)
-                added[number] = try await LocalFiles.importMovie(
-                    url, confirmTracks: confirmTracks, progress: { value in await preparing?(value) })
+                var subtitle: OverlayFiles.PreparedSubtitle?
                 if let caption = folder?.subtitles[url] {
                     let key = OverlayKey(show: show.id, episode: number, kind: .subtitle)
-                    tracks[key] = try await storage.importSubtitle(caption, at: key)
+                    subtitle = try await storage.prepareSubtitle(caption, at: key)
+                    try Task.checkCancellation()
+                }
+                let copy = Progress(totalUnitCount: -1)
+                copying?(copy, url.pathExtension.lowercased() == "mkv")
+                added[number] = try await LocalFiles.importMovie(
+                    url, confirmTracks: confirmTracks, copyProgress: copy,
+                    progress: { value in await preparing?(value) })
+                if let subtitle {
+                    tracks[subtitle.key] = try await storage.importSubtitle(subtitle)
                 }
                 progress?(index + 1)
             }

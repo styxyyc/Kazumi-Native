@@ -1,6 +1,7 @@
 import SwiftUI
 import AVFoundation
 import CryptoKit
+import Darwin
 import Foundation
 import KazumiCore
 
@@ -139,9 +140,50 @@ enum LocalFiles {
         return try result.get()
     }
 
-    static func copyMovie(_ source: URL, to target: URL) throws {
+    static func copyMovie(_ source: URL, to target: URL, progress: Progress? = nil) throws {
         guard target.isFileURL else { throw MediaError.badAddress }
-        try readMovie(source) { try FileManager.default.copyItem(at: $0, to: target) }
+        try readMovie(source) { location in
+            if let progress, let size = try? location.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > 0 {
+                progress.totalUnitCount = Int64(size)
+            }
+            guard let state = copyfile_state_alloc() else { throw POSIXError(.ENOMEM) }
+            // copyfile invokes the callback synchronously and borrows the progress object.
+            defer {
+                copyfile_state_free(state)
+                withExtendedLifetime(progress) {}
+            }
+            let callback: copyfile_callback_t = { what, stage, state, _, _, context in
+                // Continuing a failed write asks copyfile to repeat it.
+                if stage == COPYFILE_ERR { return COPYFILE_QUIT }
+                if what == COPYFILE_COPY_DATA, stage == COPYFILE_PROGRESS, let context {
+                    var copied: off_t = 0
+                    if copyfile_state_get(state, UInt32(COPYFILE_STATE_COPIED), &copied) == 0 {
+                        Unmanaged<Progress>.fromOpaque(context).takeUnretainedValue().completedUnitCount = copied
+                    }
+                }
+                return Task.isCancelled ? COPYFILE_QUIT : COPYFILE_CONTINUE
+            }
+            let pointer = unsafeBitCast(callback, to: UnsafeRawPointer.self)
+            let context = progress.map { Unmanaged.passUnretained($0).toOpaque() }
+            guard copyfile_state_set(state, UInt32(COPYFILE_STATE_STATUS_CB), pointer) == 0,
+                context == nil || copyfile_state_set(state, UInt32(COPYFILE_STATE_STATUS_CTX), context) == 0
+            else { throw POSIXError(.EINVAL) }
+            let flags = copyfile_flags_t(COPYFILE_ALL | COPYFILE_CLONE | COPYFILE_EXCL | COPYFILE_NOFOLLOW)
+            let failure: Int32? = location.withUnsafeFileSystemRepresentation { from in
+                target.withUnsafeFileSystemRepresentation { to in
+                    copyfile(from, to, state, flags) == 0 ? nil : errno
+                }
+            }
+            if let failure {
+                if failure == ECANCELED || Task.isCancelled { throw CancellationError() }
+                if failure == ENOSPC { throw CocoaError(.fileWriteOutOfSpace) }
+                throw POSIXError(POSIXErrorCode(rawValue: failure) ?? .EIO)
+            }
+            // An APFS clone can finish without a single data callback.
+            if let progress, progress.totalUnitCount > 0, !progress.isFinished {
+                progress.completedUnitCount = progress.totalUnitCount
+            }
+        }
     }
 
     struct ConfirmTracks: Sendable {
@@ -158,7 +200,8 @@ enum LocalFiles {
     }
 
     static func importMovie(
-        _ source: URL, confirmTracks: ConfirmTracks? = nil, progress: (@Sendable (Double) async -> Void)? = nil
+        _ source: URL, confirmTracks: ConfirmTracks? = nil, copyProgress: Progress? = nil,
+        progress: (@Sendable (Double) async -> Void)? = nil
     ) async throws -> SavedFile {
         let worker = Task.detached(priority: .userInitiated) {
             try Task.checkCancellation()
@@ -185,11 +228,11 @@ enum LocalFiles {
                     let staging = FileManager.default.temporaryDirectory
                         .appendingPathComponent(UUID().uuidString).appendingPathExtension("mkv")
                     defer { try? FileManager.default.removeItem(at: staging) }
-                    try copyMovie(source, to: staging)
+                    try copyMovie(source, to: staging, progress: copyProgress)
                     try await MatroskaRemux.convert(
                         staging, to: target, skippingTracks: skipping, expected: report, progress: progress)
                 } else {
-                    try copyMovie(source, to: target)
+                    try copyMovie(source, to: target, progress: copyProgress)
                 }
                 try Task.checkCancellation()
                 guard try await AVURLAsset(url: target).load(.isPlayable) else {

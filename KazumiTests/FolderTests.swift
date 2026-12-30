@@ -154,10 +154,14 @@ import XCTest
         try caption(in: root, name: "E1.srt")
         try Data("损坏".utf8).write(to: root.appendingPathComponent("E2.srt"))
         let plan = FolderSelection(try await MovieFolder.open(root))
+        var copiesStarted = 0
         do {
-            try await app.importFiles(plan.movies, to: show, from: 1, folder: plan, storage: storage)
+            try await app.importFiles(
+                plan.movies, to: show, from: 1, folder: plan, storage: storage,
+                copying: { _, _ in copiesStarted += 1 })
             XCTFail("无效字幕不应成为已保存副本")
         } catch { XCTAssertTrue(readableError(error).contains("E2.srt")) }
+        XCTAssertEqual(copiesStarted, 1, "第 2 集字幕损坏时应只开始复制第 1 集")
         let afterFailure = try await storage.usage()
         XCTAssertEqual(afterFailure, 0)
         XCTAssertEqual(Set(try fm.contentsOfDirectory(atPath: media.path)), before)
@@ -183,10 +187,12 @@ import XCTest
         let key = OverlayKey(show: -986, episode: 1, kind: .subtitle)
         let storage = OverlayFiles(root: root.appending(path: "tracks", directoryHint: .isDirectory))
         try caption(in: root, name: "E1.srt", text: "原字幕")
-        let original = try await storage.importSubtitle(file, at: key)
+        let first = try await storage.prepareSubtitle(file, at: key)
         try caption(in: root, name: "E1.srt", text: "替换")
+        let second = try await storage.prepareSubtitle(file, at: key)
+        let original = try await storage.importSubtitle(first)
         do {
-            _ = try await storage.importSubtitle(file, at: key)
+            _ = try await storage.importSubtitle(second)
             XCTFail("不应覆盖之前的字幕")
         } catch { XCTAssertTrue(readableError(error).contains("已有字幕")) }
         let saved = try await storage.load(key)
