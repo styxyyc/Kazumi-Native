@@ -93,6 +93,57 @@ final class HomePlaybackFlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["playingChapter"].firstMatch.label.contains("第 1 集"))
     }
 
+    func testFirstInstallationPicksOneRuleAndReturnsToEpisode() {
+        let app = launchFirstInstallation()
+        defer { app.terminate() }
+        func button(_ id: String) -> XCUIElement { app.buttons[id].firstMatch }
+        XCTAssertTrue(button("heroPlay").waitForExistence(timeout: 15))
+        button("heroPlay").tap()
+        let title = app.staticTexts["sourceShowTitle"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        let original = title.label
+        button("browseSourceCatalog").tap()
+        let pick = button("catalogPickInstall")
+        XCTAssertTrue(pick.waitForExistence(timeout: 8))
+        pick.tap()
+        let apply = button("catalogApplyPicked")
+        let sample = button("catalogPick-回归 · 本机样片")
+        let other = button("catalogPick-回归 · 暂不可用")
+        XCTAssertTrue(apply.exists && !apply.isEnabled)
+        sample.tap()
+        XCTAssertTrue(sample.isSelected && !other.isSelected)
+        XCTAssertTrue(apply.isEnabled && apply.label.contains("（1）"))
+        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        image.name = "M17-Phone-Selection"
+        image.lifetime = .keepAlways
+        add(image)
+
+        button("catalogReviewPicked").tap()
+        XCTAssertTrue(sample.exists && !other.exists)
+        apply.tap()
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        let preview = alert.staticTexts.allElementsBoundByIndex.map(\.label).joined()
+        XCTAssertTrue(preview.contains("已选 1 条"))
+        XCTAssertTrue(preview.contains("本机样片 v1.0") && !preview.contains("暂不可用"))
+        alert.buttons["取消"].tap()
+        XCTAssertTrue(sample.isSelected && apply.isEnabled)
+        apply.tap()
+        alert.buttons["确认安装"].tap()
+        let back = button("catalogReturnToSource")
+        XCTAssertTrue(back.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["installed-回归 · 本机样片"].firstMatch.exists)
+        XCTAssertTrue(button("catalogApply-回归 · 暂不可用").isEnabled)
+        XCTAssertFalse(pick.exists)
+        XCTAssertFalse(button("playPause").exists)
+        back.tap()
+        let play = button("playAfterSourceSetup")
+        XCTAssertTrue(play.waitForExistence(timeout: 5))
+        XCTAssertEqual(title.label, original)
+        XCTAssertTrue(play.label.contains("第 1 集"))
+        XCTAssertFalse(button("searchAllSources").exists)
+    }
+
     func testRotatePauseChangeBatchAndPlayFromTheHero() throws {
         continueAfterFailure = false
         let app = XCUIApplication()

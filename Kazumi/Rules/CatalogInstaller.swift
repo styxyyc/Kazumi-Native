@@ -64,6 +64,10 @@ struct CatalogPlan: Identifiable, Sendable {
         return "索引来自 \(source)。将\(kind.rawValue)\(names)\(more)。\(alternate)\(review)\n\n新规则可用时会启用，更新若改变目标域名会暂停使用。请确认你信任来源。"
     }
 
+    init(_ kind: Kind, from index: [CatalogRule], base: URL, installed: [InstalledRule], selectedIDs: Set<String>) {
+        self.init(kind, from: index.filter { selectedIDs.contains($0.id) }, base: base, installed: installed)
+    }
+
     init(_ kind: Kind, from index: [CatalogRule], base: URL, installed: [InstalledRule], single: Bool = false) {
         self.kind = kind
         self.base = base

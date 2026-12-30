@@ -94,6 +94,33 @@ final class CatalogInstallerTests: XCTestCase {
         XCTAssertTrue(unnecessary.items.isEmpty)
     }
 
+    func testSelectedRulesKeepCatalogOrderAndRecheckEligibility() async throws {
+        defer { clean() }
+        let store = RuleStore(file: file)
+        let source = try SampleCatalog(count: 4)
+        let installer = CatalogInstaller()
+        let empty = CatalogPlan(
+            .install, from: source.index.rules, base: source.base, installed: store.rules, selectedIDs: [])
+        XCTAssertNil(installer.run(empty, repository: source, store: store))
+
+        let plan = CatalogPlan(
+            .install, from: source.index.rules, base: source.base, installed: store.rules, selectedIDs: ["r3", "r1"])
+        XCTAssertEqual(plan.items.map(\.id), ["r1", "r3"])
+        XCTAssertEqual(plan.skipped, 0)
+        let task = try XCTUnwrap(installer.run(plan, repository: source, store: store))
+        await task.value
+        let visited = await source.visited
+        XCTAssertEqual(visited.sorted(), [1, 3])
+        XCTAssertEqual(store.rules.map(\.id), ["r1", "r3"])
+
+        try store.install(SourceRule.importing(RuleExample.json.replacingOccurrences(of: "本地练习", with: "r0")))
+        let next = try SampleCatalog(count: 4, version: "2.0")
+        let update = CatalogPlan(
+            .update, from: next.index.rules, base: next.base, installed: store.rules, selectedIDs: ["r3", "r2", "r0"])
+        XCTAssertEqual(update.reviewCount, 1)
+        XCTAssertEqual(update.items.map(\.id), ["r3"])
+    }
+
     func testOnlyNewerVersionsAndChangedHostsStayOff() async throws {
         defer { clean() }
         let store = RuleStore(file: file)
