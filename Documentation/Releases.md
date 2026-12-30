@@ -6,6 +6,12 @@
 
 正式发版先核对候选提交的主线三端结果。若托管机排队满 15 分钟仍未分配，按[同一提交的本机标准验收](CI.md#发版前最多排队-15-分钟)放行并记录未执行项。真实编译或测试失败须先修复。
 
+## 0.5.4 · 构建 38
+
+[Apple 统一发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.5.4) · [打包源码 6e977bdca981](https://github.com/styxyyc/Kazumi-Native/tree/6e977bdca98142b18258022990d6bf36d96355fd) · [附件校验清单](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.5.4/SHA256SUMS.txt)
+
+iPhone 和 iPad 共用未签名 IPA，Mac 使用临时签名的 DMG 或应用 ZIP。连接 WebDAV 后可在作品详情对照各集进度，按更新时间合并本作记录。待看集查询只核对列表，列出后可点按播放或继续观看。Apple 芯片 Mac 可为符合条件的低清 SDR HLS 选择实验性 Anime4K，默认关闭画面增强。离线包大小统计不全时会提示。已有 TMDB 季度关联无法读取时，阻止手选或清除操作覆盖原记录。
+
 ## 0.5.3 · 构建 37
 
 [Apple 统一发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.5.3) · [打包源码 d5dc2f470e79](https://github.com/styxyyc/Kazumi-Native/tree/d5dc2f470e7907b8fc71faf8c6d289326fd64c3a) · [附件校验清单](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.5.3/SHA256SUMS.txt)
