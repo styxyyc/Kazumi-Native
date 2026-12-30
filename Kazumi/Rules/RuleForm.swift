@@ -4,6 +4,7 @@ import SwiftUI
 /// Each edit replaces just one leaf. Switching to raw JSON preserves all other fields, including future additions.
 struct RuleForm: View {
     @Binding var document: JSONValue
+    let editorMode: Binding<Bool>
     @State private var advanced: Advanced?
     private struct Advanced: Identifiable {
         let id: String
@@ -13,7 +14,7 @@ struct RuleForm: View {
 
     var body: some View {
         Form {
-            Section("基本信息") {
+            Section {
                 field("name", "名称", "我的视频源")
                 field("version", "版本", "1.0")
                 Picker("规则 API", selection: string("api", default: "1")) {
@@ -22,6 +23,8 @@ struct RuleForm: View {
                     }
                 }
                 field("baseURL", "站点地址", "https://", url: true)
+            } header: {
+                swipeArea(Text("基本信息"))
             }
             Section {
                 mode("searchMode")
@@ -39,9 +42,9 @@ struct RuleForm: View {
                     field("searchResult", "行内链接", "//a")
                 }
             } header: {
-                Text("搜索")
+                swipeArea(Text("搜索"), key: "searchMode")
             } footer: {
-                Text("用 @keyword 作为搜索词。XPath 行内选择器从每个结果行开始查找。")
+                swipeArea(Text("用 @keyword 作为搜索词。XPath 行内选择器从每个结果行开始查找。"), key: "searchMode")
             }
             Section {
                 mode("chapterMode")
@@ -72,23 +75,38 @@ struct RuleForm: View {
                     field("chapterResult", "集链接", "//li/a")
                 }
             } header: {
-                Text("分集")
+                swipeArea(Text("分集"), key: "chapterMode")
             } footer: {
-                Text("使用 @source 引用上一步的条目，@roadNumber 与 @episodeNumber 从 1 开始。")
+                swipeArea(Text("使用 @source 引用上一步的条目，@roadNumber 与 @episodeNumber 从 1 开始。"), key: "chapterMode")
             }
             Section {
                 Toggle("从网页取播放地址", isOn: flag("useWebview", default: true))
                 field("userAgent", "User-Agent", "可选")
                 field("referer", "Referer", "可选", url: true)
             } header: {
-                Text("请求与播放")
+                swipeArea(Text("请求与播放"))
             } footer: {
-                Text("部分播放服务器需要指定来源。Referer 仅应用于规则请求和初始网页，不保证传至 AVPlayer 的每个分片。请勿在规则中保存令牌、Cookie 或密码。")
+                swipeArea(Text("部分播放服务器需要指定来源。Referer 仅应用于规则请求和初始网页，不保证传至 AVPlayer 的每个分片。请勿在规则中保存令牌、Cookie 或密码。"))
             }
         }
+        #if os(iOS)
+        .sensoryFeedback(.selection, trigger: [value("searchMode").text, value("chapterMode").text])
+        #endif
         .scrollDismissesKeyboard(.immediately)
         .sheet(item: $advanced) { item in
             RuleJSONField(name: item.name, initial: item.initial) { node in set(item.id, node) }
+        }
+    }
+
+    // Each non-editing surface belongs to one picker. No parent pan competes with the form rows.
+    @ViewBuilder private func swipeArea<Content: View>(_ content: Content, key: String = "") -> some View {
+        let area = content.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+        if key.hasPrefix("search") {
+            area.columnSwipe(string("searchMode", default: "xpath"), in: ["xpath", "api"], feedback: false)
+        } else if key.hasPrefix("chapter") {
+            area.columnSwipe(string("chapterMode", default: "xpath"), in: ["xpath", "api"], feedback: false)
+        } else {
+            area.columnSwipe(editorMode, in: [true, false], feedback: false)
         }
     }
 
@@ -99,6 +117,9 @@ struct RuleForm: View {
         }
         .pickerStyle(.segmented)
         .accessibilityIdentifier(key)
+        #if os(macOS)
+        .columnSwipe(string(key, default: "xpath"), in: ["xpath", "api"], feedback: false)
+        #endif
     }
 
     @ViewBuilder private func endpoint(_ section: String) -> some View {
@@ -131,7 +152,7 @@ struct RuleForm: View {
 
     private func field(_ key: String, _ title: String, _ hint: String, url: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
+            swipeArea(Text(title).font(.caption).foregroundStyle(.secondary), key: key)
             TextField(hint, text: string(key), axis: .vertical)
                 .font(.system(.body, design: key == "name" ? .default : .monospaced))
                 .inputKeyboard(url ? .url : .standard)

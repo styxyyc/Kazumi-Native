@@ -462,6 +462,10 @@ struct RuleSearchPage: View {
                 }
             }
         }
+        .columnSwipe($sourceID, in: matches.count > 1 ? [nil] + matches.map { Optional($0.id) } : [])
+        .onChange(of: matches.map(\.id)) { _, ids in
+            if let sourceID, !ids.contains(sourceID) || ids.count < 2 { self.sourceID = nil }
+        }
         .navigationTitle(request == nil ? "测试规则" : "匹配作品")
         .inlineTitle()
         .scrollDismissesKeyboard(.interactively)

@@ -49,6 +49,7 @@ struct MacCollectionView: View {
     @AppStorage("macCollectionTable") private var collectionTable = false
     @AppStorage("macHistoryTable") private var historyTable = false
     @State private var shelf: Shelf?
+    @State private var tableFitsWidth = false
     @State private var selection: Int?
     @State private var order = [KeyPathComparator(\LibraryEntry.activityDate, order: .reverse)]
     @State private var query = ""
@@ -57,11 +58,15 @@ struct MacCollectionView: View {
     @State private var newGroup = ""
 
     private var style: Binding<Bool> { collection == .history ? $historyTable : $collectionTable }
+    private var shelves: [Shelf?] { collection == .library ? [nil] + Shelf.allCases.map { Optional($0) } : [] }
     private var selected: LibraryEntry? { selection.flatMap { app.library.entries[$0] } }
 
     var body: some View {
         let all = collection.entries(in: app.library)
         let items = filtered(all)
+        // In the library, the content belongs to the shelf filter. Only the
+        // toolbar switches layouts there. A wider table always scrolls first.
+        let swipeLayout = collection != .library && (!style.wrappedValue || items.isEmpty || tableFitsWidth)
         Group {
             if style.wrappedValue {
                 VStack(spacing: 0) {
@@ -73,8 +78,18 @@ struct MacCollectionView: View {
                     if items.isEmpty {
                         empty(filtered: !all.isEmpty)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .columnSwipe($shelf, in: all.isEmpty ? [] : shelves)
                     } else {
                         table(items)
+                            .onScrollGeometryChange(for: Bool.self) { geometry in
+                                let width = geometry.contentSize.width
+                                let insets = geometry.contentInsets
+                                let available = geometry.containerSize.width - insets.leading - insets.trailing
+                                return width > 0 && width <= available
+                            } action: { _, fits in
+                                tableFitsWidth = fits
+                            }
+                            .columnSwipe($shelf, in: tableFitsWidth ? shelves : [])
                     }
                 }
             } else {
@@ -92,6 +107,7 @@ struct MacCollectionView: View {
                 }
             }
         }
+        .columnSwipe(style, in: swipeLayout ? [false, true] : [])
         .navigationTitle(collection.title)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -102,6 +118,7 @@ struct MacCollectionView: View {
                 }
                 .pickerStyle(.segmented).labelsHidden().help("切换浏览与表格").fixedSize()
                 .accessibilityIdentifier("macCollectionLayout")
+                .columnSwipe(style, in: [false, true])
             }
             if style.wrappedValue && collection == .history {
                 ToolbarItem(placement: .primaryAction) {
@@ -167,6 +184,7 @@ struct MacCollectionView: View {
                 }
                 .pickerStyle(.segmented).labelsHidden().fixedSize()
                 .accessibilityIdentifier("macCollectionFilter")
+                .columnSwipe($shelf, in: shelves)
             }
             if wide || collection != .library {
                 Text("\(count) 部").foregroundStyle(.secondary).font(.callout.monospacedDigit())

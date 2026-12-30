@@ -24,6 +24,7 @@ struct MacRuleBrowser: View {
                 MacRulePickList(returnToSource: returnToSource)
             }
         }
+        .columnSwipe($online, in: app.ruleSetup.catalog.busy ? [] : [false, true])
         .navigationTitle("逐条安装")
     }
 }

@@ -8,6 +8,8 @@ struct LibraryView: View {
     #endif
     @Environment(\.wideLayout) private var wideLayout
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private let filters = ["全部", "喜爱"] + Shelf.allCases.map(\.title)
     @State private var filter = "全部"
     @State private var newGroup = ""
     @State private var creating = false
@@ -118,27 +120,37 @@ struct LibraryView: View {
                         #endif
                         .accessibilityLabel("片单与排序").accessibilityIdentifier("libraryOptions")
                     }.padding(.horizontal, inset)
-                    ScrollView(.horizontal) {
-                        HStack(spacing: 8) {
-                            ForEach(["全部", "喜爱"] + Shelf.allCases.map(\.title), id: \.self) { value in
-                                Button {
-                                    filter = value
-                                } label: {
-                                    Text(value).font(.subheadline.weight(.semibold))
-                                        .padding(.horizontal, 16).padding(.vertical, 7).frame(minHeight: 36)
-                                        .foregroundStyle(
-                                            value == filter ? Color.pageBackground : .primary
-                                        )
-                                        .background(
-                                            value == filter
-                                                ? Color.primary : Color.tileBackground,
-                                            in: Capsule()
-                                        )
-                                        .frame(minHeight: 44).contentShape(Rectangle())
-                                }.buttonStyle(.plain).accessibilityAddTraits(value == filter ? .isSelected : [])
+                    ScrollViewReader { proxy in
+                        ScrollView(.horizontal) {
+                            HStack(spacing: 8) {
+                                ForEach(filters, id: \.self) { value in
+                                    Button {
+                                        filter = value
+                                    } label: {
+                                        Text(value).font(.subheadline.weight(.semibold))
+                                            .padding(.horizontal, 16).padding(.vertical, 7).frame(minHeight: 36)
+                                            .foregroundStyle(
+                                                value == filter ? Color.pageBackground : .primary
+                                            )
+                                            .background(
+                                                value == filter
+                                                    ? Color.primary : Color.tileBackground,
+                                                in: Capsule()
+                                            )
+                                            .frame(minHeight: 44).contentShape(Rectangle())
+                                    }.buttonStyle(.plain)
+                                        .accessibilityAddTraits(value == filter ? .isSelected : [])
+                                        .id(value)
+                                }
+                            }
+                        }.scrollIndicators(.hidden).contentMargins(.horizontal, inset, for: .scrollContent)
+                        .onAppear { proxy.scrollTo(filter, anchor: .center) }
+                        .onChange(of: filter) { _, value in
+                            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                                proxy.scrollTo(value, anchor: .center)
                             }
                         }
-                    }.scrollIndicators(.hidden).contentMargins(.horizontal, inset, for: .scrollContent)
+                    }
                 }
                 if visible.isEmpty {
                     ContentUnavailableView {
@@ -163,6 +175,7 @@ struct LibraryView: View {
                     }
                     #if os(macOS)
                     .frame(maxWidth: .infinity)
+                    .columnSwipe($filter, in: filters)
                     #endif
                     .padding(.top, 30)
                 } else {
@@ -171,9 +184,15 @@ struct LibraryView: View {
                         return e?.latest.map { $0.completed ? "已看第 \($0.episode) 集" : "看到第 \($0.episode) 集" } ?? e?
                             .shelf?.title ?? "已收藏"
                     }
+                    #if os(macOS)
+                    .columnSwipe($filter, in: filters)
+                    #endif
                 }
             }.padding(.top, 8).padding(.bottom, 30)
         }
+        #if os(iOS)
+        .columnSwipe($filter, in: filters)
+        #endif
         .navigationTitle("媒体库")
         #if os(iOS)
         .toolbar { AppToolbar() }

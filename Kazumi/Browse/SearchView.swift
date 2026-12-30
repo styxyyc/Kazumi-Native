@@ -32,7 +32,7 @@ struct SearchView: View {
     @FocusState private var searchFocused: Bool
     #endif
 
-    private enum Scope: Hashable { case catalog, library }
+    private enum Scope: Hashable, CaseIterable { case catalog, library }
     private var criteria: Binding<SearchOptions> { scope == .catalog ? $catalogOptions : $libraryOptions }
     /// Capture the owner when installing the search field. iPadOS can send a final text change
     /// while it dismisses the search controller from the previous scope.
@@ -84,12 +84,23 @@ struct SearchView: View {
                     .frame(maxWidth: 480)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, inset)
+                    #if os(macOS)
+                    .columnSwipe($scope, in: Scope.allCases)
+                    #endif
                     filters
                 }
-                if scope == .library { localResults } else if active { searchResults } else { browse }
+                Group {
+                    if scope == .library { localResults } else if active { searchResults } else { browse }
+                }
+                #if os(macOS)
+                .columnSwipe($scope, in: Scope.allCases)
+                #endif
             }
             .padding(.top, 8).padding(.bottom, 30)
         }
+        #if os(iOS)
+        .columnSwipe($scope, in: Scope.allCases)
+        #endif
         .navigationTitle("搜索")
         .toolbar {
             ToolbarItem(placement: .appAction) {
