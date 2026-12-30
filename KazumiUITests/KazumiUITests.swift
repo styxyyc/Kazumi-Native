@@ -698,8 +698,8 @@ final class KazumiUITests: XCTestCase {
         XCTAssertEqual(try app.elapsedPlaybackSeconds(), 11)
     }
 
-    func testPlayerGesturesAndTimedText() {
-        let app = launch(["-fixtureOverlays", "-TestRunId", UUID().uuidString])
+    func testPlayerGesturesAndTimedText() throws {
+        let app = launch(["-fixtureOverlays", "-showBulletDistribution", "YES", "-TestRunId", UUID().uuidString])
         tap(app.buttons["openMedia"].firstMatch, "打开视频", timeout: 20)
         tap(app.buttons["sampleMovie"].firstMatch, "测试片")
         let play = app.buttons["playPause"].firstMatch
@@ -708,10 +708,15 @@ final class KazumiUITests: XCTestCase {
         XCTAssertTrue(first.waitForExistence(timeout: 8))
         if play.label == "暂停" { play.tap() }
         XCTAssertTrue(first.label.contains("湖面"))
+        XCTAssertEqual(play.label, "播放")
         capture("TimedText")
+        let timeline = app.sliders["timeline"].firstMatch
+        timeline.adjust(toNormalizedSliderPosition: 0.5)
+        XCTAssertEqual(try app.elapsedPlaybackSeconds(), 20, accuracy: 2)
+        XCTAssertEqual(play.label, "播放")
         // Normalize the starting point so a slower device cannot cross the 11 second cue
         // boundary again after the ten-second rewind.
-        app.sliders["timeline"].firstMatch.adjust(toNormalizedSliderPosition: 0)
+        timeline.adjust(toNormalizedSliderPosition: 0)
         let left = app.coordinate(withNormalizedOffset: CGVector(dx: 0.18, dy: 0.5))
         let right = app.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5))
         left.press(forDuration: 0.05, thenDragTo: right, withVelocity: .slow, thenHoldForDuration: 0.55)
@@ -1276,8 +1281,11 @@ final class KazumiUITests: XCTestCase {
     }
 
     func testSearchAndRestartAnEpisode() throws {
-        let app = launch(["-fixtureSources", "-fixtureEpisodeList", "-TestRunId", UUID().uuidString])
-        let pause = app.buttons["playPause"].firstMatch
+        // XCTest can return from the menu tap after the entire clip. Keep the selected item open.
+        let app = launch([
+            "-fixtureSources", "-fixtureEpisodeList", "-TestRunId", UUID().uuidString,
+            "-autoNext", "NO", "-observeEpisodeRestart",
+        ])
         app.pauseAutoplayingVideo(timeout: 30)
         tap(app.buttons["playerEpisodes"].firstMatch, "选集")
         let current = app.buttons["switchEpisode-3"].firstMatch
@@ -1304,9 +1312,31 @@ final class KazumiUITests: XCTestCase {
                 format: "identifier == %@ AND label CONTAINS %@",
                 "playingChapter", "第 10 集")
         ).firstMatch
+        // Opening an item publishes its chapter before the new observation has a displayed sample.
+        let deadline = ProcessInfo.processInfo.systemUptime + 12
         XCTAssertTrue(changed.waitForExistence(timeout: 12))
-        if pause.label == "暂停" { pause.tap() }
-        XCTAssertLessThan(try app.elapsedPlaybackSeconds(), 6)
+        let pause = app.buttons.matching(
+            NSPredicate(format: "identifier == %@ AND value CONTAINS %@", "playPause", ":")
+        ).firstMatch
+        if !pause.exists {
+            XCTAssertTrue(pause.waitForExistence(timeout: max(0, deadline - ProcessInfo.processInfo.systemUptime)))
+        }
+        let first = try XCTUnwrap(
+            (pause.value as? String).flatMap(playbackSeconds), "未取得第 10 集出画后的首次播放位置")
+        XCTAssertGreaterThanOrEqual(first, 0)
+        XCTAssertLessThan(first, 6, "从头播放应包含片头，不能跳到第 6 秒或续播到第 19 秒")
+
+        let ended = app.buttons["playFollowing"].firstMatch.exists
+        if !ended {
+            XCTAssertEqual(pause.label, "暂停")
+            pause.tap()
+        }
+        XCTAssertEqual(pause.label, "播放")
+        let position = try app.elapsedPlaybackSeconds()
+        XCTAssertGreaterThanOrEqual(position, first)
+        let chapter = changed.label
+        XCTAssertTrue(chapter.contains("末班车"))
+        print("从头播放 \(chapter)，首次出画 \(first) 秒，\(ended ? "片尾" : "暂停") \(position) 秒")
         tap(app.buttons["closePlayer"].firstMatch, "关闭播放器")
     }
 

@@ -591,6 +591,7 @@ struct BulletPreferences: View {
     @AppStorage("bulletLife") private var lifetime = 7.0
     @AppStorage("bulletRows") private var maxRows = 7
     @AppStorage("hideFixed") private var hideFixed = false
+    @AppStorage("showBulletDistribution") private var showDistribution = false
     @AppStorage("blockedWords") private var blocked = ""
     var body: some View {
         Section("弹幕样式") {
@@ -602,6 +603,8 @@ struct BulletPreferences: View {
                 Text(opacity, format: .percent.precision(.fractionLength(0))).font(.caption.monospacedDigit())
             }
             Toggle("隐藏固定弹幕", isOn: $hideFixed)
+            Toggle("进度条显示弹幕分布", isOn: $showDistribution)
+                .accessibilityIdentifier("showBulletDistribution")
         }
         Section {
             TextField("用逗号分隔多个关键词", text: $blocked, axis: .vertical)

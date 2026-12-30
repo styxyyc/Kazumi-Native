@@ -94,6 +94,41 @@ import Foundation
     #expect(try BulletTrack(data: json).comments.first?.rgb == 255)
     #expect(throws: MediaError.self) { try BulletTrack(data: Data("<!DOCTYPE i><i/>".utf8)) }
 }
+
+@Test func bulletDistributionCountsFilteredStartsBeforeLayout() async throws {
+    let track = try BulletTrack(data: Data("""
+        <i>
+            <d p="0,1,25,1">开场</d>
+            <d p="2,1,25,1">同刻甲</d><d p="2,1,25,1">同刻乙</d>
+            <d p="2,1,25,1">AdS</d><d p="2,5,25,1">顶部</d><d p="2,4,25,1">底部</d>
+            <d p="127.5,1,25,1">片尾</d><d p="128,1,25,1">片外</d>
+        </i>
+        """.utf8))
+    let blocked = "剧透， ads\n广告"
+    @Sendable func counts(_ offset: Double, duration: Double = 128, hideFixed: Bool = true) async throws -> [Int] {
+        try await track.distribution(duration: duration, offset: offset, filtering: blocked, hideFixed: hideFixed)
+    }
+    let all = try await counts(0, hideFixed: false)
+    try #require(all.count == 64)
+    #expect(all.first == 1 && all[1] == 4 && all.last == 1)
+    #expect(all.reduce(0, +) == 6)
+    let rows = track.layout(rows: 1, lifetime: 7, filtering: blocked, hideFixed: false)
+    #expect(rows.filter { $0.bullet.time == 2 }.count == 1)
+
+    let later = try await counts(2)
+    #expect(Array(later.prefix(3)) == [0, 1, 2] && later.reduce(0, +) == 3)
+    let earlier = try await counts(-2)
+    #expect(earlier.first == 2 && Array(earlier.suffix(2)) == [1, 1] && earlier.reduce(0, +) == 4)
+    #expect(try await counts(128).isEmpty)
+    #expect(try await counts(0, duration: .infinity).isEmpty)
+
+    let cancelled = Task {
+        withUnsafeCurrentTask { $0?.cancel() }
+        return try await counts(0)
+    }
+    await #expect(throws: CancellationError.self) { try await cancelled.value }
+}
+
 @Test func scriptDialogueAndMixedEncodings() throws {
     let text = #"""
         [Script Info]

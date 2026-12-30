@@ -1,4 +1,5 @@
 import AVKit
+import Combine
 import KazumiCore
 import SwiftUI
 
@@ -126,6 +127,60 @@ private struct ScriptCaptionCanvas: View, Equatable {
     }
 }
 
+/// Draw inside the existing slider's background. Only the native slider handles input.
+struct BulletDistribution: View {
+    let session: PlaybackSession
+    @AppStorage("showBulletDistribution") private var enabled = false
+    @AppStorage("showBullets") private var showBullets = true
+    @AppStorage("hideFixed") private var hideFixed = false
+    @AppStorage("blockedWords") private var blocked = ""
+    @State private var external = false
+
+    var body: some View {
+        let engine = session.engine
+        let tracks = session.overlays
+        if enabled, showBullets, let id = tracks.bullets?.id, !session.renderer.active, !session.picture.active,
+            engine.hasTimeline, engine.duration.isFinite, engine.duration > 0, tracks.bulletOffset.isFinite
+        {
+            let player = engine.player
+            ZStack {
+                if !external && !player.isExternalPlaybackActive {
+                    let key = EpisodeText.DistributionKey(
+                        trackID: id, duration: engine.duration, offset: tracks.bulletOffset,
+                        blocked: blocked, hideFixed: hideFixed)
+                    if let result = tracks.distribution, result.key == key {
+                        if !result.counts.isEmpty { bars(result.counts) }
+                    } else {
+                        Color.clear.task(id: key, priority: .utility) { await tracks.prepareDistribution(key) }
+                    }
+                }
+            }
+            .onReceive(player.publisher(for: \.isExternalPlaybackActive).receive(on: DispatchQueue.main)) {
+                if external != $0 { external = $0 }
+            }
+            .frame(height: 10)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+
+    private func bars(_ counts: [Int]) -> some View {
+        Canvas { context, size in
+            guard let peak = counts.max(), peak > 0 else { return }
+            let step = size.width / CGFloat(counts.count)
+            let width = min(4, step * 0.7)
+            var path = Path()
+            for (index, count) in counts.enumerated() where count > 0 {
+                let height = max(2, size.height * CGFloat(count) / CGFloat(peak))
+                let x = (CGFloat(index) + 0.5) * step - width / 2
+                let rect = CGRect(x: x, y: size.height - height, width: width, height: height)
+                path.addRoundedRect(in: rect, cornerSize: CGSize(width: 1, height: 1))
+            }
+            context.fill(path, with: .color(.white.opacity(0.75)))
+        }
+    }
+}
+
 private struct BulletCanvas: View {
     let track: BulletTrack
     let session: PlaybackSession
@@ -135,16 +190,24 @@ private struct BulletCanvas: View {
     @AppStorage("bulletRows") private var maxRows = 7
     @AppStorage("hideFixed") private var hideFixed = false
     @AppStorage("blockedWords") private var blocked = ""
-    @State private var layout: [FlyingText] = []
+    @State private var prepared: (key: String, items: [FlyingText]) = ("", [])
 
     var body: some View {
         GeometryReader { proxy in
             let rows = max(1, min(maxRows, Int(proxy.size.height * 0.8 / (size + 7))))
             let width = max(1, proxy.size.width.rounded())
             let key = "\(rows)-\(lifetime)-\(width)-\(size)-\(hideFixed)-\(blocked)-\(track.id)"
-            TimelineView(.animation(minimumInterval: 1.0 / 60, paused: !session.engine.playing)) { _ in
-                let raw = session.engine.player.currentTime().seconds
-                let t = (raw.isFinite ? raw : session.engine.position) - session.overlays.bulletOffset
+            let layout = prepared.key == key && !session.picture.active ? prepared.items : []
+            let engine = session.engine
+            let offset = session.overlays.bulletOffset
+            let now = engine.position - offset
+            // Wake ahead of two 0.25 s position updates. Fixed comments can expire before scrolling ones.
+            let lead = 0.5 * max(1, Double(engine.speed))
+            let animate = engine.playing && layout.visible(at: now + lead, lifetime: lifetime + lead)
+                .contains { $0.bullet.time + $0.lifetime > now }
+            TimelineView(.animation(minimumInterval: 1.0 / 60, paused: !animate)) { _ in
+                let raw = engine.player.currentTime().seconds
+                let t = raw.isFinite && !engine.isSeeking && !engine.waitingForConnection ? raw - offset : now
                 Canvas { context, bounds in
                     context.opacity = opacity
                     for row in layout.visible(at: t, lifetime: lifetime) {
@@ -182,7 +245,7 @@ private struct BulletCanvas: View {
                     job.cancel()
                 }
                 guard !Task.isCancelled else { return }
-                layout = result
+                prepared = (key, result)
             }
         }.accessibilityHidden(true)
     }
