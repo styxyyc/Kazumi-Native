@@ -74,10 +74,14 @@ struct MediaTrackGroup {
     let isOffline: Bool
     let allowsOff: Bool
 
+    static func isOfflinePackage(_ url: URL) -> Bool {
+        url.isFileURL && url.pathExtension.lowercased() == "movpkg"
+    }
+
     init(_ group: AVMediaSelectionGroup, kind: AVMediaCharacteristic, asset: AVAsset) {
         self.group = group
         allowsOff = kind == .legible && group.allowsEmptySelection
-        if let asset = asset as? AVURLAsset, asset.url.isFileURL, asset.url.pathExtension.lowercased() == "movpkg" {
+        if let asset = asset as? AVURLAsset, Self.isOfflinePackage(asset.url) {
             isOffline = true
             let cached = asset.assetCache?.mediaSelectionOptions(in: group) ?? []
             options = group.options.filter { $0.isPlayable && cached.contains($0) }
@@ -100,9 +104,12 @@ struct MediaTrackGroup {
         } else if let index = preference.match(in: options, current: current) {
             select(index, in: item)
         } else if isOffline {
-            if let current, options.contains(current) { return }
-            if current == nil && allowsOff { return }
-            if let standard = group.defaultOption, let index = options.firstIndex(of: standard) {
+            // Make the cached choice explicit even when the system already reports it as selected.
+            if let current, let index = options.firstIndex(of: current) {
+                select(index, in: item)
+            } else if current == nil && allowsOff {
+                select(nil, in: item)
+            } else if let standard = group.defaultOption, let index = options.firstIndex(of: standard) {
                 select(index, in: item)
             } else if allowsOff {
                 select(nil, in: item)

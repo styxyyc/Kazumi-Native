@@ -25,6 +25,37 @@ import Foundation
     #expect(AssetPath.managed(URL(filePath: "/foreign/Library/other/file.movpkg"), home: home) == nil)
 }
 
+@Test func catalogAliasesSurviveBriefUpdatesWithoutExpandingAutomaticMatching() throws {
+    let brief = Show(id: 42, title: "星桥", original: "Star Bridge")
+    var old = MediaLibrary()
+    old.edit(brief) { $0.shelf = .watching }
+    let data = try MediaLibrary.encoder().encode(old)
+    #expect(!String(decoding: data, as: UTF8.self).contains("catalogAliases"))
+    var library = try MediaLibrary.decode(data)
+    #expect(library.entries[42]?.show.catalogAliases == nil)
+
+    let json = try JSONValue(data: Data("""
+        {"id":42,"type":2,"name_cn":"星桥","name":"Star Bridge","meta_tags":["奇幻"],"infobox":[
+          {"key":"动画制作","value":[{"v":"青空工作室"}]},
+          {"key":"别名","value":[{"v":" 银河之桥 "},{"v":"星桥"},{"v":"STAR BRIDGE"},{"v":" "},
+             {"v":"银河之桥"},{"v":"Night Crossing"},{"v":"night crossing"},{"v":3},{"v":"https://example.invalid"}]},
+          {"key":"别名","value":"星空之桥"}
+        ]}
+        """.utf8))
+    let detail = try #require(Show(json: json))
+    library.edit(detail) { $0.favorite = true }
+    library.edit(brief) { $0.record(.init(episode: 2, elapsed: 20)) }
+    let reopened = try MediaLibrary.decode(MediaLibrary.encoder().encode(library))
+    let entry = try #require(reopened.entries[42])
+    #expect(entry.show.catalogAliases == ["银河之桥", "Night Crossing", "星空之桥"])
+    #expect(entry.show.matchesLibraryTitle("星桥") && entry.show.matchesLibraryTitle("star bridge"))
+    #expect(entry.show.matchesLibraryTitle("银河") && entry.show.matchesLibraryTitle("crossing"))
+    #expect(!entry.show.matchesLibraryTitle("青空工作室") && !entry.show.matchesLibraryTitle("奇幻"))
+    #expect(entry.shelf == .watching && entry.favorite && entry.progress[2]?.elapsed == 20)
+    let hit = RuleHit(title: "银河之桥", source: "1")
+    #expect(AutomaticSourceMatch.uniqueHit(for: entry.show, in: [hit]) == nil)
+}
+
 @Test func persistenceAndProgress() async throws {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }

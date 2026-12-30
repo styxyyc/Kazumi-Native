@@ -7,6 +7,7 @@ import SwiftUI
     private let clock: PlaybackClock
     private var hide: Task<Void, Never>?
     private var note: Task<Void, Never>?
+    private var scrub: Task<Void, Never>?
     private var sleep: Task<Void, Never>?
     private var deadline: PlaybackClock.Instant?
 
@@ -15,6 +16,7 @@ import SwiftUI
     isolated deinit {
         hide?.cancel()
         note?.cancel()
+        scrub?.cancel()
         sleep?.cancel()
     }
 
@@ -28,11 +30,27 @@ import SwiftUI
     func bind(_ session: PlaybackSession) {
         hide?.cancel()
         note?.cancel()
+        session.clearScrubReturn()
         session.banner = nil
         scheduleSleep(session)
     }
 
     func keepVisible() { hide?.cancel() }
+
+    func cancelScrubReturn() {
+        scrub?.cancel()
+        scrub = nil
+    }
+
+    func expireScrubReturn(in session: PlaybackSession) {
+        let token = session.playbackToken
+        let deadline = clock.now + .seconds(5)
+        scrub = Task { [weak session, clock] in
+            do { try await clock.sleep(until: deadline) } catch { return }
+            guard let session, session.accepts(token) else { return }
+            session.clearScrubReturn()
+        }
+    }
 
     func armDismissal(_ session: PlaybackSession) {
         hide?.cancel()

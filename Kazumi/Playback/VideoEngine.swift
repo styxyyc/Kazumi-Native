@@ -216,6 +216,19 @@ final class AppleEngine: VideoEngine {
         player.actionAtItemEnd = .pause
         buffering = true
         wasPlaying = true
+        if MediaTrackGroup.isOfflinePackage(url) {
+            // Commit cached choices before AVPlayer can start loading the package.
+            selectionTask = Task { [weak self] in
+                await self?.loadTracks(for: item, key: key)
+                guard let self, self.generation == key, !Task.isCancelled else { return }
+                self.mount(item, url: url, key: key, resumeAt: seconds)
+            }
+        } else {
+            mount(item, url: url, key: key, resumeAt: seconds)
+        }
+    }
+
+    private func mount(_ item: AVPlayerItem, url: URL, key: UUID, resumeAt seconds: Double) {
         observers.append(
             item.observe(\.status, options: [.new, .initial]) { [weak self] _, _ in
                 Task { @MainActor in self?.changedStatus(key: key, resumeAt: seconds) }
@@ -315,8 +328,13 @@ final class AppleEngine: VideoEngine {
             } else if resumeAt == 0, item.currentTime().seconds > 0 {
                 seek(0)
             }
+            if selectionTask == nil {
+                selectionTask = Task { [weak self] in await self?.loadTracks(for: item, key: key) }
+            } else {
+                refreshSelection()
+                if externalCaptions { suspendEmbeddedText() }
+            }
             if wasPlaying { startIfReady() } else { buffering = false }
-            selectionTask = Task { [weak self] in await self?.loadTracks(key: key) }
             resolution.inspect(player: player)
             onReady?()
         case .failed:
@@ -434,15 +452,16 @@ final class AppleEngine: VideoEngine {
             heightLimit > 0 ? CGSize(width: heightLimit * 2, height: heightLimit) : .zero
     }
 
-    private func loadTracks(key: UUID) async {
-        guard let item = player.currentItem else { return }
+    private func loadTracks(for item: AVPlayerItem, key: UUID) async {
         for kind in [AVMediaCharacteristic.audible, .legible] {
+            guard !Task.isCancelled else { return }
             guard let group = try? await item.asset.loadMediaSelectionGroup(for: kind) else { continue }
             guard generation == key, !Task.isCancelled else { return }
             let tracks = MediaTrackGroup(group, kind: kind, asset: item.asset)
             groups[kind] = tracks
             let isText = kind == .legible
             tracks.apply(isText ? preferences.subtitles : preferences.audio, to: item)
+            guard player.currentItem === item else { continue }
             refreshSelection()
             if isText && externalCaptions { suspendEmbeddedText() }
         }

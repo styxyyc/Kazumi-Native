@@ -219,8 +219,13 @@ public struct LibraryEntry: Codable, Sendable, Identifiable {
 
     mutating func mergeMetadata(_ incoming: Show) {
         guard incoming.id == id, !show.isPersonal else { return }
-        if incoming.summary.isEmpty && !show.summary.isEmpty { return }
+        let aliases = incoming.catalogAliases ?? show.catalogAliases
+        if incoming.summary.isEmpty && !show.summary.isEmpty {
+            show.catalogAliases = aliases
+            return
+        }
         var new = incoming
+        new.catalogAliases = aliases
         new.episodeCount = incoming.episodeCount ?? show.episodeCount
         new.image = incoming.image ?? show.image
         new.thumbnail = incoming.thumbnail ?? show.thumbnail
