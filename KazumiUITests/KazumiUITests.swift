@@ -409,19 +409,26 @@ final class KazumiUITests: XCTestCase {
         let timeline = app.sliders["timeline"].firstMatch
         XCTAssertTrue(timeline.wait(for: \.isEnabled, toEqual: true, timeout: 8))
         timeline.adjust(toNormalizedSliderPosition: 0.5)
-        XCTAssertEqual(try app.elapsedPlaybackSeconds(), 20, accuracy: 3, "旧进度应位于样片中点")
+        let saved = try app.elapsedPlaybackSeconds()
+        XCTAssertEqual(saved, 20, accuracy: 3, "旧进度应位于样片中点")
         tap(app.buttons["closePlayer"].firstMatch, "关闭播放器")
         XCTAssertTrue(open.waitForExistence(timeout: 8))
         app.terminate()
         app.launchArguments = [
-            "-UITesting", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-TestRunId", id, "-TestIntent",
-            "resume",
+            "-UITesting", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-TestRunId", id,
+            "-TestIntent", "resume", "-autoNext", "NO",
         ]
         app.launch()
-        app.pauseAutoplayingVideo(timeout: 18)
+        // Pause before querying the fading clock. A slow snapshot can outlast the rest of the clip.
+        XCTAssertTrue(surface.waitForExistence(timeout: 18))
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).doubleTap()
+        XCTAssertTrue(play.wait(for: \.label, toEqual: "播放", timeout: 10), "快捷续播后应能立即暂停")
         let chapter = app.staticTexts["playingChapter"].firstMatch.label
         XCTAssertTrue(chapter.contains("第 1 集"), "快捷续播实际集名为 \(chapter)")
-        XCTAssertGreaterThanOrEqual(try app.elapsedPlaybackSeconds(), 12)
+        let resumed = try app.elapsedPlaybackSeconds()
+        print("快捷续播 \(chapter)，关闭前 \(saved) 秒，冷启动暂停后 \(resumed) 秒")
+        XCTAssertGreaterThanOrEqual(resumed, 12)
+        XCTAssertEqual(resumed, saved, accuracy: 8, "续播应保留原进度，不能把自然播到片尾当成恢复成功")
         tap(app.buttons["closePlayer"].firstMatch, "关闭播放器")
     }
 
