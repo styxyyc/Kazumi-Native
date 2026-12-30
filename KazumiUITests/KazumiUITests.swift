@@ -393,7 +393,10 @@ final class KazumiUITests: XCTestCase {
 
     func testShortcutColdLaunchAndResume() throws {
         let id = UUID().uuidString
-        let app = launch(["-fixtureLibrary", "-TestRunId", id, "-TestIntent", "local", "-catalog.online.v1", "NO"])
+        let app = launch([
+            "-fixtureLibrary", "-TestRunId", id, "-TestIntent", "local", "-catalog.online.v1", "NO",
+            "-skipSeconds", "10",
+        ])
         let open = app.buttons["打开文件或网址"].firstMatch
         tap(open, "本地媒体快捷指令", timeout: 18)
         tap(app.buttons["fixtureLibrary"].firstMatch, "导入两集")
@@ -408,7 +411,15 @@ final class KazumiUITests: XCTestCase {
         app.pauseAutoplayingVideo(timeout: 8)
         let timeline = app.sliders["timeline"].firstMatch
         XCTAssertTrue(timeline.wait(for: \.isEnabled, toEqual: true, timeout: 8))
-        timeline.adjust(toNormalizedSliderPosition: 0.5)
+        // The clock truncates fractional seconds. Step back past zero to clamp
+        // at the start, then use two ten-second jumps for this 40-second clip.
+        let rewindCount = try app.elapsedPlaybackSeconds() / 10 + 1
+        let backward = app.buttons["backward"].firstMatch
+        for _ in 0..<rewindCount { backward.tap() }
+        XCTAssertEqual(try app.elapsedPlaybackSeconds(), 0, "定位中点前应回到片头")
+        let forward = app.buttons["forward"].firstMatch
+        forward.tap()
+        forward.tap()
         let saved = try app.elapsedPlaybackSeconds()
         XCTAssertEqual(saved, 20, accuracy: 3, "旧进度应位于样片中点")
         tap(app.buttons["closePlayer"].firstMatch, "关闭播放器")
