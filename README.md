@@ -16,11 +16,11 @@
   <a href="Documentation/Brand/AppleDevices.svg"><img src="Documentation/Brand/AppleDevices.svg" width="100%" alt="Kazumi Native 在 iPhone、iPad 和 Mac 上的界面"></a>
 </p>
 
-<!-- release ios button 0.3.2.16 -->
-<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.3.2"><img src="Documentation/Brand/DownloadMobile.svg" width="210" alt="iPhone / iPad 0.3.2 · 构建 16 · IPA 发布页"></a>
+<!-- release ios button 0.3.3.17 -->
+<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.3.3"><img src="Documentation/Brand/DownloadMobile.svg" width="210" alt="iPhone / iPad 0.3.3 · 构建 17 · IPA 发布页"></a>
 <!-- /release -->
-<!-- release macos button 0.3.2.16 -->
-<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.3.2"><img src="Documentation/Brand/DownloadMac.svg" width="210" alt="Mac 0.3.2 · 构建 16 · DMG 发布页"></a>
+<!-- release macos button 0.3.3.17 -->
+<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.3.3"><img src="Documentation/Brand/DownloadMac.svg" width="210" alt="Mac 0.3.3 · 构建 17 · DMG 发布页"></a>
 <!-- /release -->
 
 <p align="center">
@@ -32,7 +32,7 @@
 
 **第一次看**　从时间表选番，点「追番」加入媒体库。在线播放要先[安装并启用可信规则](使用说明.md#获取视频源规则)。开启自动匹配并保留原片名时，核对集号再点「自动匹配并播放第 … 集」，此时才向参与匹配的站点发送片名。也可返回手动选源。规则安装成功不保证每集都能播放。
 
-**接着看**　用「查看今日在看」快捷指令找到今天的番剧，点「续看」。已有自己的视频时，可直接[按集导入文件](使用说明.md#从文件导入)。当前源码在本地媒体里显示分集进度，下载 HLS 时尽量匹配首选语言，离线只列出实际保存的音轨和内嵌字幕。
+**接着看**　用「查看今日在看」快捷指令找到今天的番剧，点「续看」。已有自己的视频时，可直接[按集导入文件](使用说明.md#从文件导入)。本地媒体里会显示分集进度，下载 HLS 时尽量匹配首选语言，离线只列出实际保存的音轨和内嵌字幕。
 
 - **[iPhone](Documentation/Screenshots/Phone-Detail.jpg)**　双击画面两侧默认快退或快进 10 秒。横滑时手指上移再左右微调，也可在外挂字幕中[查找台词](使用说明.md#字幕与弹幕)，点一句回看。
 - **[iPad](Documentation/Screenshots/Pad-Detail.jpg)**　横屏收起侧栏，两列并排选集。外接键盘按 ⌘← 或 ⌘→ 切集。从[顶部导航](Documentation/Screenshots/Pad-HomeLandscape.jpg)打开时间表。
@@ -46,12 +46,12 @@
 
 ## 安装到设备
 
-<!-- release ios links 0.3.2.16 -->
-[iPhone / iPad 0.3.2 · 构建 16](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.3.2) · [IPA](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.3.2/Kazumi-iOS-iPadOS-0.3.2-build16-5c1038a1374a-Unsigned.ipa) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.3.2/SHA256SUMS.txt)
+<!-- release ios links 0.3.3.17 -->
+[iPhone / iPad 0.3.3 · 构建 17](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.3.3) · [IPA](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.3.3/Kazumi-iOS-iPadOS-0.3.3-build17-8c52ad73a5be-Unsigned.ipa) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.3.3/SHA256SUMS.txt)
 <!-- /release -->
 
-<!-- release macos links 0.3.2.16 -->
-[Mac 0.3.2 · 构建 16](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.3.2) · [DMG](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.3.2/Kazumi-macOS-arm64-0.3.2-build16-5c1038a1374a-AdHoc.dmg) · [ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.3.2/Kazumi-macOS-arm64-0.3.2-build16-5c1038a1374a-AdHoc.zip) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.3.2/SHA256SUMS.txt)
+<!-- release macos links 0.3.3.17 -->
+[Mac 0.3.3 · 构建 17](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.3.3) · [DMG](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.3.3/Kazumi-macOS-arm64-0.3.3-build17-8c52ad73a5be-AdHoc.dmg) · [ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.3.3/Kazumi-macOS-arm64-0.3.3-build17-8c52ad73a5be-AdHoc.zip) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.3.3/SHA256SUMS.txt)
 <!-- /release -->
 
 [其他平台与预览版](Documentation/OtherPlatforms.md) · [全部发布](https://github.com/styxyyc/Kazumi-Native/releases)
