@@ -1385,7 +1385,7 @@ final class KazumiUITests: XCTestCase {
     }
 
     func testLocalSeries() throws {
-        let app = launch(["-fixtureLibrary", "-TestRunId", UUID().uuidString])
+        let app = launch(["-fixtureLibrary", "-TestRunId", UUID().uuidString, "-catalog.online.v1", "NO"])
         tap(app.buttons["openMedia"].firstMatch, "打开视频", timeout: 20)
         tap(app.buttons["fixtureLibrary"].firstMatch, "导入两集")
         let pause = app.buttons["playPause"].firstMatch
@@ -1406,11 +1406,17 @@ final class KazumiUITests: XCTestCase {
         XCTAssertTrue(watch.waitForExistence(timeout: 10))
         let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "continue-")).firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 5))
+        card.press(forDuration: 1.2)
+        tap(app.buttons["清除本作进度"].firstMatch, "核对清除范围")
+        let scope = NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "暮色湖畔", "全部分集")
+        XCTAssertTrue(app.alerts.staticTexts.matching(scope).firstMatch.waitForExistence(timeout: 5))
+        tap(app.alerts.buttons["取消"].firstMatch, "保留两集进度")
         card.tap()
         XCTAssertTrue(app.buttons["playPrimary"].firstMatch.waitForExistence(timeout: 8))
         app.terminate()
         app.launch()
         XCTAssertTrue(watch.waitForExistence(timeout: 15))
+        XCTAssertTrue(watch.label.contains("暮色湖畔") && watch.label.contains("续看第 2 集"))
         capture("Continuing", after: 2)
         watch.tap()
         XCTAssertTrue(pause.waitForExistence(timeout: 12))
@@ -1421,6 +1427,9 @@ final class KazumiUITests: XCTestCase {
         tap(app.buttons["closePlayer"].firstMatch, "关闭播放器")
         tab(app, "媒体库")
         tap(app.buttons["history"].firstMatch, "历史")
+        let play = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'historyPlay-'")).firstMatch
+        XCTAssertTrue(play.waitForExistence(timeout: 8))
+        XCTAssertTrue(play.label.contains("暮色湖畔") && play.label.contains("续看第 2 集"))
         let detail = NSPredicate(format: "identifier BEGINSWITH %@", "historyDetails-")
         tap(app.buttons.matching(detail).firstMatch, "本地详情")
         capture("LocalSeries", after: 2)

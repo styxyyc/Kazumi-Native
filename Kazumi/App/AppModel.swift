@@ -372,7 +372,7 @@ final class AppModel {
             } else {
                 tab = .library
                 libraryPath = library.history.isEmpty ? [] : [.history]
-                notice = "暂时没有未看完的剧集。"
+                notice = "“继续观看”列表暂时为空。"
             }
         }
     }

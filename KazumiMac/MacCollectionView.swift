@@ -54,6 +54,7 @@ struct MacCollectionView: View {
     @State private var order = [KeyPathComparator(\LibraryEntry.activityDate, order: .reverse)]
     @State private var query = ""
     @State private var clearHistory = false
+    @State private var showToClear: Show?
     @State private var creating = false
     @State private var newGroup = ""
 
@@ -133,6 +134,7 @@ struct MacCollectionView: View {
             }
         }
         .modifier(HistoryComparison(enabled: style.wrappedValue && collection == .history))
+        .modifier(ClearShowProgress(show: $showToClear))
         .onChange(of: items.map(\.id)) { _, ids in
             if let selection, !ids.contains(selection) { self.selection = nil }
         }
@@ -225,8 +227,12 @@ struct MacCollectionView: View {
             TableColumn("观看进度", value: \.lastEpisode) { item in
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.activity).monospacedDigit().lineLimit(1)
-                    if let mark = item.latest, !mark.completed, mark.fraction > 0 {
-                        ProgressView(value: mark.fraction).controlSize(.small).frame(maxWidth: 108)
+                    if let mark = item.latest {
+                        if mark.completed || mark.episode != item.nextEpisode {
+                            Text(item.playbackActionTitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        } else if mark.fraction > 0 {
+                            ProgressView(value: mark.fraction).controlSize(.small).frame(maxWidth: 108)
+                        }
                     }
                 }
             }.width(min: 100, ideal: 133, max: 200)
@@ -237,16 +243,18 @@ struct MacCollectionView: View {
             }
             TableColumn("最近观看", value: \.activityDate) { item in
                 if let mark = item.latest {
-                    Text(mark.updated, style: .relative).foregroundStyle(.secondary).lineLimit(1)
+                    Text(.currentDate, format: Date.AnchoredRelativeFormatStyle(anchor: mark.updated))
+                        .foregroundStyle(.secondary).lineLimit(1)
                 } else {
                     Text("—").foregroundStyle(.tertiary)
                 }
             }.width(min: 74, ideal: 103, max: 155)
             TableColumn("") { item in
-                Button("播放", systemImage: "play.circle.fill") { app.play(item.show) }
+                let action = item.playbackActionTitle
+                Button(action, systemImage: "play.circle.fill") { app.play(item.show) }
                     .font(.title2).labelStyle(.iconOnly).buttonStyle(.borderless)
-                    .help(item.hasContinuation ? "继续观看" : "播放")
-                    .accessibilityLabel((item.hasContinuation ? "继续观看" : "播放") + item.show.title)
+                    .help(action)
+                    .accessibilityLabel("\(item.show.title)，\(action)")
                     .accessibilityIdentifier("macPlay-\(item.id)")
             }.width(34)
         }
@@ -254,11 +262,12 @@ struct MacCollectionView: View {
         .contextMenu(forSelectionType: Int.self) { ids in
             if let id = ids.first, let item = app.library.entries[id] {
                 Button("查看详情", systemImage: "info.circle") { details(item) }
-                ShowMenu(show: item.show)
+                Button(item.playbackActionTitle, systemImage: "play.fill") { app.play(item.show) }
+                ShowMenu(show: item.show, includePlay: false)
                 if collection == .history {
                     Divider()
-                    Button("从历史移除", systemImage: "trash", role: .destructive) {
-                        app.edit(item.show) { $0.progress = [:] }
+                    Button("清除本作进度", systemImage: "trash", role: .destructive) {
+                        showToClear = item.show
                     }
                 }
             }

@@ -167,6 +167,13 @@ public struct LibraryEntry: Codable, Sendable, Identifiable {
         }
         return last.episode
     }
+    public var playbackActionTitle: String {
+        let number = nextEpisode
+        let mark = progress[number]
+        if mark?.completed == true { return "重看第 \(number) 集" }
+        if (mark?.resume ?? 0) > 0 { return "续看第 \(number) 集" }
+        return "播放第 \(number) 集"
+    }
     public var hasContinuation: Bool {
         guard let latest else { return false }
         if show.isPersonal, binding == nil, !files.isEmpty || !links.isEmpty {
@@ -243,7 +250,9 @@ public struct MediaLibrary: Codable, Sendable {
         }
         return latest?.id
     }
-    public var continuing: [LibraryEntry] { history.filter(\.hasContinuation) }
+    public var continuing: [LibraryEntry] {
+        history.filter { $0.shelf != .paused && $0.shelf != .dropped && $0.hasContinuation }
+    }
     public var collected: [LibraryEntry] { entries.values.filter(\.isCollected).sorted { $0.updated > $1.updated } }
 
     public mutating func edit(_ show: Show, operation: (inout LibraryEntry) -> Void) {

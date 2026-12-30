@@ -377,6 +377,7 @@ struct ContinueShelf: View {
     let wide: Bool
     @Environment(AppModel.self) private var app
     @Environment(\.dynamicTypeSize) private var textSize
+    @State private var showToClear: Show?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -387,10 +388,13 @@ struct ContinueShelf: View {
                 ScrollView(.horizontal) {
                     LazyHStack(alignment: .top, spacing: 14) {
                         ForEach(items.prefix(20)) { entry in
+                            let action = entry.playbackActionTitle
+                            let episode = entry.nextEpisode
+                            let mark = entry.progress[episode]
                             NavigationLink(value: Destination.show(entry.show)) {
                                 VStack(alignment: .leading, spacing: 8) {
                                     ZStack(alignment: .bottomLeading) {
-                                        if let file = entry.files[entry.nextEpisode] {
+                                        if let file = entry.files[episode] {
                                             EpisodeStill(
                                                 file: file, remote: entry.show.image ?? entry.show.thumbnail)
                                         } else {
@@ -403,15 +407,20 @@ struct ContinueShelf: View {
                                             HStack {
                                                 Color.clear.frame(width: 32, height: 32)
                                                 Spacer()
-                                                Text("第 \(entry.nextEpisode) 集").font(.caption.bold()).lineLimit(1)
+                                                if !textSize.isAccessibilitySize {
+                                                    Text(action).font(.caption.bold()).lineLimit(1)
+                                                }
                                             }.foregroundStyle(.white)
-                                            ProgressView(value: entry.progress[entry.nextEpisode]?.fraction ?? 0)
+                                            ProgressView(value: mark?.fraction ?? 0)
                                         }.padding(13)
                                     }
                                     .frame(height: wide ? 155 : 126)
                                     .clipShape(.rect(cornerRadius: 16))
                                     Text(entry.show.title).lineLimit(1).font(.subheadline.weight(.semibold))
-                                    if let remaining = entry.progress[entry.nextEpisode], remaining.duration > 0 {
+                                    if textSize.isAccessibilitySize {
+                                        Text(action).font(.caption.bold()).fixedSize(horizontal: false, vertical: true)
+                                    }
+                                    if let remaining = mark, remaining.duration > 0 {
                                         Text("还剩 " + MediaTime.string(remaining.duration - remaining.elapsed)).font(
                                             .caption
                                         ).foregroundStyle(.secondary)
@@ -420,10 +429,11 @@ struct ContinueShelf: View {
                                 .frame(width: wide ? 276 : 222, alignment: .leading)
                             }
                             .buttonStyle(.plain)
+                            .accessibilityHint("打开作品详情")
                             .accessibilityIdentifier("continue-\(entry.id)")
                             .contextMenu { controls(entry) }
                             .overlay(alignment: .topLeading) {
-                                resume(entry).offset(x: 5, y: (wide ? 155 : 126) - 65)
+                                resume(entry, action: action).offset(x: 5, y: (wide ? 155 : 126) - 65)
                             }
                         }
                     }
@@ -436,9 +446,10 @@ struct ContinueShelf: View {
                 #endif
             }
         }
+        .modifier(ClearShowProgress(show: $showToClear))
     }
 
-    private func resume(_ entry: LibraryEntry, single: Bool = false) -> some View {
+    private func resume(_ entry: LibraryEntry, action: String, single: Bool = false) -> some View {
         Button {
             app.play(entry.show)
         } label: {
@@ -455,12 +466,14 @@ struct ContinueShelf: View {
             }.frame(width: 48, height: 48).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("继续播放" + entry.show.title)
+        .accessibilityLabel("\(entry.show.title)，\(action)")
+        .help(action)
         .accessibilityIdentifier("resume-\(entry.id)")
     }
 
     private func only(_ entry: LibraryEntry) -> some View {
         let episode = entry.nextEpisode
+        let action = entry.playbackActionTitle
         let mark = entry.progress[episode]
         return HStack(spacing: 0) {
             NavigationLink(value: Destination.show(entry.show)) {
@@ -477,12 +490,10 @@ struct ContinueShelf: View {
                     .clipShape(.rect(cornerRadius: 15))
                     VStack(alignment: .leading, spacing: 8) {
                         Text(entry.show.title).font(.headline).lineLimit(2)
-                        let epLabel = entry.show.episodeCount == 1 ? "" : "第 \(episode) 集"
                         let time = mark.flatMap {
                             $0.duration > 0 ? "还剩 " + MediaTime.string($0.duration - $0.elapsed) : nil
                         }
-                        let parts = [epLabel.nonEmpty, time].compactMap { $0 }
-                        Text(parts.isEmpty ? "继续播放" : parts.joined(separator: " · "))
+                        Text(time.map { "\(action) · \($0)" } ?? action)
                             .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                             .lineLimit(2).minimumScaleFactor(0.85)
                         if let mark, mark.fraction > 0 { ProgressView(value: mark.fraction) }
@@ -490,10 +501,11 @@ struct ContinueShelf: View {
                 }.contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityHint("打开作品详情")
             .accessibilityIdentifier("continue-\(entry.id)")
             .contextMenu { controls(entry) }
             .overlay(alignment: .leading) {
-                resume(entry, single: true).frame(width: wide ? 204 : 128)
+                resume(entry, action: action, single: true).frame(width: wide ? 204 : 128)
             }
             NavigationLink(value: Destination.show(entry.show)) {
                 Image(systemName: "chevron.right").font(.subheadline.bold())
@@ -508,8 +520,8 @@ struct ContinueShelf: View {
     @ViewBuilder private func controls(_ entry: LibraryEntry) -> some View {
         NavigationLink("番剧详情", value: Destination.show(entry.show))
         ShowMenu(show: entry.show, includePlay: false)
-        Button("从历史移除", systemImage: "trash", role: .destructive) {
-            app.edit(entry.show) { $0.progress = [:] }
+        Button("清除本作进度", systemImage: "trash", role: .destructive) {
+            showToClear = entry.show
         }
     }
 }

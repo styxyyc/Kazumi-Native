@@ -15,6 +15,9 @@ struct LibraryView: View {
     @State private var creating = false
     @State private var removing: String?
     @State private var nameSort = false
+    @State private var findingTitle = false
+    @State private var titleQuery = ""
+    @FocusState private var titleFocused: Bool
 
     var body: some View {
         let inset: CGFloat = wideLayout ? 28 : 20
@@ -23,8 +26,13 @@ struct LibraryView: View {
             $0.show.isPersonal && (!$0.files.isEmpty || !$0.links.isEmpty)
         }
         .sorted { $0.updated > $1.updated }.map(\.show)
+        let needle = titleQuery.trimmed
         let filtered = items.filter { item in
-            filter == "全部" || filter == item.shelf?.title || (filter == "喜爱" && item.favorite)
+            guard filter == "全部" || filter == item.shelf?.title || (filter == "喜爱" && item.favorite) else {
+                return false
+            }
+            return needle.isEmpty || item.show.title.localizedStandardContains(needle)
+                || item.show.differentTitle?.localizedStandardContains(needle) == true
         }
         let visible =
             nameSort
@@ -101,8 +109,23 @@ struct LibraryView: View {
                 }
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
-                        Text("我的追番").font(.title3.bold())
-                        Spacer()
+                        Text("我的追番").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                        Spacer(minLength: 0)
+                        if findingTitle {
+                            Text("\(visible.count) 部").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                                .accessibilityLabel("\(filter)，共 \(visible.count) 部")
+                                .accessibilityIdentifier("followedTitleCount")
+                        } else if !items.isEmpty {
+                            Button {
+                                findingTitle = true
+                            } label: {
+                                Image(systemName: "magnifyingglass").font(.title3)
+                                    .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                                    .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain).help("查找追番")
+                            .accessibilityLabel("查找追番").accessibilityIdentifier("findFollowedTitle")
+                        }
                         Menu {
                             Picker("排序", selection: $nameSort) {
                                 Text("最近更新").tag(false)
@@ -151,8 +174,21 @@ struct LibraryView: View {
                             }
                         }
                     }
+                    if findingTitle {
+                        titleSearch.padding(.horizontal, inset)
+                    }
                 }
-                if visible.isEmpty {
+                if visible.isEmpty && !needle.isEmpty {
+                    ContentUnavailableView {
+                        Label("「\(filter)」中没有匹配的片名", systemImage: "magnifyingglass")
+                    } actions: {
+                        Button("清除片名") { titleQuery = "" }
+                    }
+                    .frame(maxWidth: .infinity)
+                    #if os(macOS)
+                    .columnSwipe($filter, in: filters)
+                    #endif
+                } else if visible.isEmpty {
                     ContentUnavailableView {
                         Label(items.isEmpty ? "还没有收藏的番剧" : "没有符合条件的番剧", systemImage: "bookmark")
                     } description: {
@@ -194,6 +230,7 @@ struct LibraryView: View {
         .columnSwipe($filter, in: filters)
         #endif
         .navigationTitle("媒体库")
+        .onChange(of: findingTitle) { _, active in titleFocused = active }
         #if os(iOS)
         .toolbar { AppToolbar() }
         #endif
@@ -223,6 +260,38 @@ struct LibraryView: View {
             Button("删除", role: .destructive) {
                 if let removing { app.library.removeGroup(removing); app.persist() }
             }
+        }
+    }
+
+    private var titleSearch: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 4) {
+                TextField("片名或原名", text: $titleQuery)
+                    .textFieldStyle(.plain).autocorrectionDisabled().preserveCase()
+                    .focused($titleFocused).submitLabel(.done)
+                    .onSubmit { titleFocused = false }
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("followedTitleQuery")
+                if !titleQuery.isEmpty {
+                    Button {
+                        titleQuery = ""
+                        titleFocused = true
+                    } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                            .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).accessibilityLabel("清空输入").help("清空输入")
+                }
+            }
+            .padding(.leading, 12)
+            .background(Color.tileBackground, in: .rect(cornerRadius: 12))
+            Button {
+                titleQuery = ""
+                findingTitle = false
+            } label: {
+                Text("取消").fixedSize().frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless).accessibilityIdentifier("cancelFollowedTitle")
         }
     }
 
@@ -256,14 +325,37 @@ struct LibraryView: View {
     }
 }
 
+struct ClearShowProgress: ViewModifier {
+    @Binding var show: Show?
+    @Environment(AppModel.self) private var app
+
+    func body(content: Content) -> some View {
+        content.alert("清除这部作品的观看进度？", item: $show) { selected in
+            Button("取消", role: .cancel) {}
+            Button("清除进度", role: .destructive) {
+                guard let entry = app.library.entries[selected.id], !entry.progress.isEmpty else { return }
+                app.edit(entry.show) { $0.progress.removeAll() }
+            }
+        } message: { selected in
+            Text("将清除《\(selected.title)》全部分集的观看进度。收藏和视频文件将保留。")
+        }
+    }
+}
+
 struct HistoryView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var clearing = false
+    @State private var showToClear: Show?
+
     var body: some View {
+        let row = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
         List {
             ForEach(app.library.history) { entry in
                 if let recent = entry.latest {
-                    HStack(spacing: 14) {
+                    let action = entry.playbackActionTitle
+                    row {
                         NavigationLink(value: Destination.show(entry.show)) {
                             Poster(show: entry.show, badge: false).frame(width: 65)
                             VStack(alignment: .leading, spacing: 6) {
@@ -273,17 +365,25 @@ struct HistoryView: View {
                                         + (recent.completed ? "已看完" : MediaTime.string(recent.elapsed))
                                 )
                                 .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
-                                Text(recent.updated, style: .relative).font(.caption).foregroundStyle(.tertiary)
+                                Text(.currentDate, format: Date.AnchoredRelativeFormatStyle(anchor: recent.updated))
+                                    .font(.caption).foregroundStyle(.secondary)
                             }
                         }.accessibilityIdentifier("historyDetails-\(entry.id)")
                         Button {
                             app.play(entry.show)
                         } label: {
-                            Image(systemName: "play.circle.fill").font(.title).frame(width: 44, height: 44)
-                        }.buttonStyle(.borderless).accessibilityLabel("继续观看\(entry.show.title)")
+                            VStack(spacing: 3) {
+                                if !typeSize.isAccessibilitySize { Image(systemName: "play.circle.fill").font(.title) }
+                                Text(action).font(.caption.weight(.semibold))
+                            }
+                            .frame(minWidth: 44, minHeight: 44).contentShape(.rect)
+                        }
+                        .buttonStyle(.borderless).layoutPriority(1)
+                        .accessibilityLabel("\(entry.show.title)，\(action)")
+                        .accessibilityIdentifier("historyPlay-\(entry.id)")
                     }
                     .rowActions {
-                        Button("移除", role: .destructive) { app.edit(entry.show) { $0.progress = [:] } }
+                        Button("清除进度") { showToClear = entry.show }.tint(.red)
                     }
                 }
             }
@@ -297,6 +397,7 @@ struct HistoryView: View {
             }
         }
         .modifier(HistoryComparison())
+        .modifier(ClearShowProgress(show: $showToClear))
         .confirmationDialog("清除所有观看进度？收藏和视频文件将保留。", isPresented: $clearing, titleVisibility: .visible) {
             Button("清空观看历史", role: .destructive) {
                 app.library.clearHistory(); app.persist()
