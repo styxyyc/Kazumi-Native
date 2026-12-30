@@ -73,6 +73,8 @@ struct Playlist: Identifiable {
     var binding: RuleBinding?
     var roads: [SourceRoad] = []
     var lookup: PlaybackLookup?
+    // A restored binding or a completed lookup is not a new user selection.
+    var manualRuleSelection = false
     var isTest = false
     var show: Show { request.show }
 
@@ -104,7 +106,19 @@ struct Playlist: Identifiable {
                 url: item.source.url, rule: rule, provider: rule.name + " · " + road.name)
         }
         return Playlist(
-            request: request, tracks: tracks, initial: lineup.initial, binding: lineup.binding, roads: roads)
+            request: request, tracks: tracks, initial: lineup.initial, binding: lineup.binding, roads: roads,
+            manualRuleSelection: chooseIndex != nil && !request.download)
+    }
+
+    func hasSingleMatch(for track: PlayTrack, rule: SourceRule) -> Bool {
+        guard let binding, binding.ruleID == rule.id, binding.numbering == .labels, binding.offset == 0,
+            let match = AutomaticSourceMatch.binding(
+                ruleID: rule.id, hit: RuleHit(title: binding.title, source: binding.source),
+                roads: roads, episode: track.number),
+            match.road == binding.road, let row = roads[match.road].index(for: track.number),
+            roads[match.road].episodes[row].url == track.url
+        else { return false }
+        return !roads.indices.contains { $0 != match.road && roads[$0].index(for: track.number) != nil }
     }
 
     static func diagnostic() -> Playlist? {

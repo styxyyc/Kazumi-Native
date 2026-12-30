@@ -91,19 +91,55 @@ extension PlaybackLab {
         try await Self.wait("未处理首条 MP4") { session.failure != nil }
         try Self.check(
             session.currentRoad == 1 && session.track.number == 2 && session.failure == denied
-                && attempts.withLock({ $0 }) == [session.playbackToken] && session.engine.player.currentItem == nil,
+                && session.mp4ToConfirm == nil && attempts.withLock({ $0 }) == [session.playbackToken]
+                && session.engine.player.currentItem == nil,
             "未按集号选中 HLS，或代理拒绝后仍在播放")
 
-        var manual = seed
-        manual.lookup = nil
-        let selected = PlaybackSession(queue: manual, openRelay: open)
+        var unconfirmed = seed
+        unconfirmed.lookup = nil
+        let selected = PlaybackSession(queue: unconfirmed, openRelay: open)
         defer { selected.stop() }
         selected.start(app)
-        try await Self.wait("手选 MP4 未提示代理限制") { selected.failure != nil }
+        try await Self.wait("未手选且有多条线路时未提示代理限制") { selected.failure != nil }
         try Self.check(
             selected.currentRoad == 0 && selected.failure == PlaybackFailure(.preparing, .init(.policy, proxy: true))
-                && attempts.withLock({ $0.count }) == 1 && selected.engine.player.currentItem == nil,
-            "手选来源被替换或绕过了指定代理")
+                && selected.mp4ToConfirm == nil && attempts.withLock({ $0.count }) == 1
+                && selected.engine.player.currentItem == nil,
+            "清空查找记录不等于手选，也不应替换来源或绕过代理")
+
+        // Only road A remains. Resolve the same episode to the owned clip on confirmation.
+        var only = seed
+        only.roads = [seed.roads[0]]
+        app.library.edit(show) { $0.record(.init(episode: 2, elapsed: 11.5, duration: 40)) }
+        let original = app.resolveTrack
+        defer { app.resolveTrack = original }
+        var requests: [PlayTrack] = []
+        app.resolveTrack = { [sample] track in
+            requests.append(track)
+            return requests.count == 1 ? track.url : sample
+        }
+        let match = PlaybackSession(queue: only, openRelay: open)
+        defer { match.stop() }
+        match.start(app)
+        match.play(false)
+        try await Self.wait("唯一 MP4 未等待确认") { match.issue != nil }
+        guard let token = match.mp4ToConfirm else { throw PlaybackProbeFailure("未能确认原集") }
+        let track = seed.tracks[seed.initial]
+        try Self.check(
+            requests == [track] && match.engine.player.currentItem == nil && match.resolvedURL == nil
+                && match.issue?.contains(track.episodeLabel) == true && match.issue?.contains(track.provider) == true
+                && !match.queue.manualRuleSelection && match.recoveryPosition == 11.5,
+            "确认前已请求播放、未注明本集来源或丢失进度")
+        match.confirmMP4(token)
+        let current = match.playbackToken
+        match.confirmMP4(token)
+        try await Self.wait("确认后未就绪") { match.engine.ready && !match.engine.isSeeking || match.failure != nil }
+        try Self.check(
+            current != token && match.playbackToken == current && match.mp4ToConfirm == nil
+                && match.queue.id == seed.id && match.queue.manualRuleSelection && match.queue.lookup == nil
+                && requests == [track, track] && attempts.withLock({ $0.count }) == 1
+                && match.engine.ready && !match.engine.intendsPlayback && abs(match.engine.position - 11.5) < 0.15,
+            "确认后重复请求、切换来源或丢失暂停和进度")
     }
 
     func relayPlayback(expiring: Bool = false, read: @escaping @Sendable (String) async throws -> Data) async throws

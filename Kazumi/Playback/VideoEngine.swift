@@ -40,11 +40,17 @@ final class AppleEngine: VideoEngine {
     var intendsPlayback: Bool { playing || (buffering && wasPlaying && problem == nil) }
     private var requiresReferrer = false
     private var relay: PlaybackRelay?
+    private var mp4: MP4ResourceLoader?
     var usesRelay: Bool { relay != nil }
+    var usesControlledTransport: Bool { usesRelay || mp4 != nil }
+    var hasReadyMP4: Bool { ready && mp4?.isActive == true }
     var relayFailure: PlaybackFailure? { relay?.failure }
     var relayResumeResult: Result<Void, PlaybackFailure>? { relay?.resumeResult }
 
-    func closeRelay() { relay?.stop() }
+    func closeTransport() {
+        relay?.stop()
+        mp4?.stop()
+    }
     var speed: Float = 1 {
         didSet {
             player.defaultRate = speed
@@ -127,6 +133,28 @@ final class AppleEngine: VideoEngine {
         attach(item, url: url, referer: nil, resumeAt: seconds)
     }
 
+    func load(_ reader: MP4RangeReader, resumeAt seconds: Double, permits: @escaping (PlaybackToken) -> Bool) {
+        stop()
+        guard reader.isActive, reader.epoch == CatalogRouting.shared.snapshot.transportEpoch,
+            permits(reader.token)
+        else {
+            reader.stop()
+            fail(.init(.preparing, .init(.policy, proxy: true)))
+            return
+        }
+        let loader = MP4ResourceLoader(reader: reader, permits: permits)
+        loader.hasEnoughBuffer = { [weak self] in self?.hasMP4Buffer == true }
+        loader.onFailure = { [weak self, weak loader] failure in
+            guard let self, let loader, self.mp4 === loader else { return }
+            self.fail(failure)
+        }
+        mp4 = loader
+        let asset = loader.asset()
+        let item = AVPlayerItem(asset: asset)
+        item.audioTimePitchAlgorithm = .timeDomain
+        attach(item, url: asset.url, referer: nil, resumeAt: seconds)
+    }
+
     /// Keep the winning player's loaded segments and decoder. A player item must
     /// never be attached to a second AVPlayer, even briefly.
     func adopt(_ preview: MediaPreview, referer: String?) -> Bool {
@@ -178,10 +206,10 @@ final class AppleEngine: VideoEngine {
         }
         hasNetworkStream = !url.isFileURL && url.pathExtension.lowercased() == "m3u8"
         #if DEBUG && os(macOS)
-        player.allowsExternalPlayback = relay == nil && !LocalFiles.verifyingPlayback
+        player.allowsExternalPlayback = !usesControlledTransport && !LocalFiles.verifyingPlayback
         if LocalFiles.verifyingPlayback { player.isMuted = true }
         #else
-        player.allowsExternalPlayback = relay == nil
+        player.allowsExternalPlayback = !usesControlledTransport
         #endif
         player.actionAtItemEnd = .pause
         buffering = true
@@ -245,6 +273,20 @@ final class AppleEngine: VideoEngine {
             return
         }
         Self.configureBuffer(item, path: path)
+        mp4?.resumeIfNeeded()
+    }
+
+    private var hasMP4Buffer: Bool {
+        guard ready, pendingSeek == nil, let item = player.currentItem, !item.isPlaybackBufferEmpty,
+            player.timeControlStatus != .waitingToPlayAtSpecifiedRate else { return false }
+        let target = item.preferredForwardBufferDuration
+        guard target > 0 else { return false }
+        let now = item.currentTime()
+        // A disjoint range beyond a seek says nothing about data at the playhead.
+        return item.loadedTimeRanges.contains {
+            let range = $0.timeRangeValue
+            return range.containsTime(now) && range.end.seconds - now.seconds >= target
+        }
     }
 
     private func changedStatus(key: UUID, resumeAt: Double) {
@@ -260,7 +302,7 @@ final class AppleEngine: VideoEngine {
             if loaded.isFinite, abs(loaded - resumeAt) < 0.2 {
                 position = max(0, loaded)
             } else if resumeAt > 0 && (duration == 0 || resumeAt < duration - 0.5) {
-                seek(resumeAt, beforeStart: usesRelay)
+                seek(resumeAt, beforeStart: usesControlledTransport)
             } else if resumeAt == 0, item.currentTime().seconds > 0 {
                 seek(0)
             }
@@ -276,6 +318,7 @@ final class AppleEngine: VideoEngine {
 
     private func changedTimeControl(key: UUID) {
         guard key == generation, problem == nil else { return }
+        mp4?.resumeIfNeeded()
         let previous = playing
         playing = player.timeControlStatus == .playing
         buffering =
@@ -285,6 +328,7 @@ final class AppleEngine: VideoEngine {
     }
     private func tick(key: UUID) {
         guard key == generation, ready, pendingSeek == nil, let item = player.currentItem else { return }
+        mp4?.resumeIfNeeded()
         let current = item.currentTime().seconds
         if current.isFinite { position = max(0, current) }
         if item.duration.seconds.isFinite { duration = max(0, item.duration.seconds) }
@@ -301,12 +345,13 @@ final class AppleEngine: VideoEngine {
                 self.failure == nil
             else { return }
             if let relay = self.relay, relay.epoch != CatalogRouting.shared.snapshot.transportEpoch { return }
+            if self.mp4?.isActive == false { return }
             self.fail(self.relay?.failure ?? cause)
         }
     }
 
     private func fail(_ cause: PlaybackFailure) {
-        closeRelay()
+        closeTransport()
         failure = cause
         problem = cause.localizedDescription + (requiresReferrer ? " 该规则指定了 Referer，系统播放器无法保证传递该请求头。" : "");
         buffering = false;
@@ -345,7 +390,7 @@ final class AppleEngine: VideoEngine {
         position = time
         // A suspended item has no AVPlayer seek to finish. Reopen at this point on resume.
         guard !waitingForConnection else { return }
-        // A fresh HLS item must settle at the checkpoint before its clock
+        // A fresh controlled item must settle at the checkpoint before its clock
         // runs. A newer seek takes ownership of the pending start.
         let deferred = beforeStart || pendingSeek?.beforeStart == true
         let tolerance = deferred ? CMTime.zero : CMTime(seconds: 0.1, preferredTimescale: 600)
@@ -359,6 +404,7 @@ final class AppleEngine: VideoEngine {
             Task { @MainActor in
                 guard let self, self.pendingSeek?.id == token else { return }
                 self.pendingSeek = nil
+                guard self.mp4?.isActive != false else { return }
                 if deferred {
                     guard completed else {
                         self.fail(self.relayFailure ?? PlaybackFailure(.preparing, .init(.stall)))
@@ -369,6 +415,7 @@ final class AppleEngine: VideoEngine {
                 self.tick(key: self.generation)
             }
         }
+        mp4?.resumeIfNeeded()
     }
     private func applyHeightLimit() {
         guard let item = player.currentItem else { return }
@@ -441,8 +488,9 @@ final class AppleEngine: VideoEngine {
 
     private func detach(waitingForConnection: Bool) {
         generation = UUID()
-        closeRelay()
+        closeTransport()
         relay = nil
+        mp4 = nil
         pendingSeek = nil
         observers.removeAll()
         for token in notifications { NotificationCenter.default.removeObserver(token) }
