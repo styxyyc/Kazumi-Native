@@ -7,14 +7,20 @@ struct EpisodeRows: View {
     let show: Show
     let episodes: [Episode]
     let preferred: Int
+    let scroll: ScrollViewProxy
     var stills: [Int: URL] = [:]
     var wide = false
     @Environment(AppModel.self) private var app
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.scenePhase) private var phase
     @AppStorage("episodeGrid") private var grid = false
     @AppStorage("showEpisodeDescriptions") private var descriptions = true
     @State private var page = 0
     @State private var reversed = false
+    @State private var schedule: EpisodeSchedule?
+    @State private var target: Int?
+    @State private var highlighted: Set<Int> = []
+    @State private var positioned = false
     @State private var synopsis: Episode?
     @State private var translating = false
     private var pageSize: Int { grid ? 72 : 24 }
@@ -32,16 +38,87 @@ struct EpisodeRows: View {
         guard let first = list.first, let last = list.last else { return "集数" }
         return first.id == last.id ? first.label : first.ordinal + " – " + last.ordinal
     }
+    static func pageIndex(for number: Int, in episodes: [Episode], reversed: Bool, size: Int) -> Int? {
+        guard let index = episodes.firstIndex(where: { $0.number == number }) else { return nil }
+        return (reversed ? episodes.count - 1 - index : index) / size
+    }
+
     private func revealPreferred() {
-        if let index = episodes.firstIndex(where: { $0.number == preferred }) {
-            page = (reversed ? episodes.count - 1 - index : index) / pageSize
+        if let index = Self.pageIndex(for: preferred, in: episodes, reversed: reversed, size: pageSize) {
+            page = index
         } else if page >= ranges {
             page = 0
         }
     }
 
+    private func updateSchedule() {
+        schedule = show.isPersonal ? nil : EpisodeSchedule(episodes)
+    }
+
+    static func scheduleLabel(_ group: EpisodeSchedule.Group, in episodes: [Episode]) -> String {
+        let first = group.numbers.prefix(2).compactMap { number in episodes.first { $0.number == number } }
+        if group.numbers.count == 1 { return first.first?.labelWithSeason ?? "" }
+        let names = first.map(\.ordinal).joined(separator: "、")
+        return "第 \(names) 集" + (group.numbers.count > 2 ? "等，共 \(group.numbers.count) 集" : "")
+    }
+
+    private func locate(_ number: Int, group: [Int]? = nil) {
+        guard let index = Self.pageIndex(for: number, in: episodes, reversed: reversed, size: pageSize) else { return }
+        page = index
+        highlighted = Set(group ?? [number])
+        target = number
+    }
+
+    private func scheduleButton(_ group: EpisodeSchedule.Group, next: Bool) -> some View {
+        let title = group.isToday ? "今日排期" : (next ? "下次排期" : "最近排期") + " · " + group.date
+        let label = title + " · " + Self.scheduleLabel(group, in: episodes)
+        return Button {
+            if let number = reversed ? group.numbers.last : group.numbers.first {
+                locate(number, group: group.numbers)
+            }
+        } label: {
+            Label(label, systemImage: "scope")
+                .multilineTextAlignment(.leading).frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("定位到分集，不开始播放")
+        .accessibilityIdentifier(next ? "episodeNextSchedule" : "episodeLatestSchedule")
+    }
+
+    private var hasOtherDates: Bool { schedule?.latest?.isToday == false || schedule?.next != nil }
+
+    private var otherDates: some View {
+        Menu {
+            if let latest = schedule?.latest, !latest.isToday { scheduleButton(latest, next: false) }
+            if let next = schedule?.next { scheduleButton(next, next: true) }
+        } label: {
+            let title = schedule?.next.map { "下次 " + $0.date.suffix(5).replacingOccurrences(of: "-", with: "/") }
+            Label(title ?? "排期", systemImage: "calendar").font(.footnote).frame(minHeight: 44)
+        }
+        #if os(macOS)
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+        #endif
+        .accessibilityLabel("查看放送排期")
+        .accessibilityIdentifier("episodeScheduleMenu")
+    }
+
+    @ViewBuilder private var today: some View {
+        if let latest = schedule?.latest, latest.isToday {
+            scheduleButton(latest, next: false).font(.footnote.weight(.medium)).foregroundStyle(theme)
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if let source = SavedEpisodeSource(showID: show.id, app: app) {
+                SavedSourceListing(source: source, episodes: episodes, current: preferred, locate: { locate($0) }) {
+                    today
+                }
+                // Public episodes are in season order. Only automatic checks depend on their catalog numbers.
+                .id(source.binding.requiresExplicitNumbers == true ? episodes.map(\.ordinal) : [])
+            } else {
+                today
+            }
             if episodes.count > 1 {
                 let selectors =
                     typeSize.isAccessibilitySize
@@ -63,6 +140,7 @@ struct EpisodeRows: View {
                         #endif
                         .accessibilityIdentifier("episodeRanges")
                     }
+                    if hasOtherDates { otherDates }
                     if (ranges == 1 || wide) && !grid && episodes.contains(where: { $0.synopsis.nonEmpty != nil }) {
                         Button(descriptions ? "隐藏简介" : "显示简介") { descriptions.toggle() }
                             .font(.footnote).frame(minHeight: 44)
@@ -97,6 +175,8 @@ struct EpisodeRows: View {
                 #if os(macOS)
                 .buttonStyle(.plain).foregroundStyle(theme)
                 #endif
+            } else if hasOtherDates {
+                otherDates
             }
             if grid && episodes.count > 1 {
                 LazyVGrid(
@@ -145,7 +225,17 @@ struct EpisodeRows: View {
                 }
             }
         }
-        .onAppear(perform: revealPreferred)
+        .onAppear {
+            updateSchedule()
+            if !positioned { revealPreferred(); positioned = true }
+        }
+        .onChange(of: episodes) { _, _ in updateSchedule() }
+        .onChange(of: phase) { _, value in if value == .active { updateSchedule() } }
+        .onChange(of: target) { _, number in
+            guard let number else { return }
+            scroll.scrollTo("episode-\(number)", anchor: .center)
+            target = nil
+        }
         .onChange(of: grid) { _, _ in revealPreferred() }
         .onChange(of: preferred) { _, number in
             if !visible.contains(where: { $0.number == number }) { revealPreferred() }
@@ -197,16 +287,24 @@ struct EpisodeRows: View {
     }
 
     private func play(_ episode: Episode, @ViewBuilder content: () -> some View) -> some View {
-        Button {
+        let located = highlighted.contains(episode.number)
+        let status: String? = entry?.progress[episode.number]?.completed == true
+            ? "已看" : episode.number == preferred ? "当前集" : nil
+        return Button {
             app.play(show, episode: episode.number, episodes: episodes)
         } label: {
             content()
         }
         .buttonStyle(.plain)
+        .id("episode-\(episode.number)")
+        .overlay(alignment: .leading) {
+            if located {
+                Capsule().fill(theme).frame(width: 3, height: 22).offset(x: -6)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }
         .accessibilityLabel(episode.captionWithSeason)
-        .accessibilityValue(
-            entry?.progress[episode.number]?.completed == true ? "已看" : episode.number == preferred ? "当前集" : ""
-        )
+        .accessibilityValue([status, located ? "已定位" : nil].compactMap { $0 }.joined(separator: "，"))
         .accessibilityIdentifier("episode-\(episode.number)")
     }
 

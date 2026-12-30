@@ -42,6 +42,44 @@ private func item(_ id: Int, _ date: String, watching: Int = 0, rank: Int = 1) -
     #expect(febPage.entries.map(\.id) == [11])
 }
 
+@Test func episodeScheduleGroupsSeasonPositionsAcrossLocalMidnight() throws {
+    let episodes = [
+        Episode(id: 8, number: 8, date: "2024-03-21", ordinal: "20"),
+        Episode(id: 5, number: 5, date: "2024-03-09", ordinal: "17"),
+        Episode(id: 3, number: 3, date: "2024-02-29", ordinal: "14.5"),
+        Episode(id: 2, number: 2, date: "2024-02-28", ordinal: "14"),
+        Episode(id: 1, number: 1, date: "2024-02-29", ordinal: "13"),
+    ]
+    let now = try sampleDate("2024-02-28")
+    let utc = EpisodeSchedule(episodes, now: now, timeZone: .gmt)
+    #expect(utc.latest?.numbers == [2])
+    #expect(utc.next?.numbers == [1, 3])
+    let east = try #require(TimeZone(secondsFromGMT: 12 * 3600))
+    let local = EpisodeSchedule(episodes, now: now, timeZone: east)
+    let today = try #require(local.latest)
+    #expect(today.isToday && today.date == "2024-02-29")
+    #expect(today.numbers == [1, 3])
+    let labels = today.numbers.compactMap { n in episodes.first { $0.number == n }?.ordinal }
+    #expect(labels == ["13", "14.5"])
+    #expect(local.next?.date == "2024-03-09")
+    #expect(local.next?.numbers == [5])
+}
+
+@Test func episodeScheduleSkipsMissingAndImpossibleDates() throws {
+    let now = try sampleDate("2026-03-01")
+    let missing = [
+        Episode(id: -1, number: 1), Episode(id: 2, number: 2, date: "2026-02-29"),
+        Episode(id: 3, number: 3, date: "2026-03-2"),
+    ]
+    let empty = EpisodeSchedule(missing, now: now, timeZone: .gmt)
+    #expect(empty.latest == nil && empty.next == nil)
+    let known = Episode(id: 4, number: 4, date: "2026-02-27")
+    let schedule = EpisodeSchedule(missing + [known], now: now, timeZone: .gmt)
+    #expect(schedule.latest?.numbers == [4])
+    #expect(schedule.latest?.isToday == false)
+    #expect(schedule.next == nil)
+}
+
 @Test func broadcastsUseTheRequestedDayAndActualWatchingCount() throws {
     let days: JSONValue = .array([
         .object([

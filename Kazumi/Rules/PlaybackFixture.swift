@@ -22,6 +22,21 @@ struct PlaybackFixture: RuleTransport {
 
     static var usesCatalogPages: Bool { home }
 
+    static let scheduledShow = Show(
+        id: 63_126, title: title + " 第二季", image: URL(filePath: "/fixture/cover"),
+        summary: "湖边小站重新开门。傍晚的列车带来一封写给旧友的信。", episodeCount: 80)
+
+    static var scheduledEpisodes: [Episode] {
+        let today = CatalogCursor(.daily).cutoff
+        let next = CatalogCursor(.daily, now: Date(timeIntervalSinceNow: 7 * 86_400)).cutoff
+        return (1...80).map { number in
+            Episode(
+                id: number, number: number, title: "湖边小站",
+                date: (25...26).contains(number) ? today : number == 27 ? next : "",
+                ordinal: number == 26 ? "37.5" : String(number + 12))
+        }
+    }
+
     static func page(_ cursor: CatalogCursor, refresh: Bool) async throws -> CatalogPage {
         let base = cursor.offset + ((CatalogFeed.allCases.firstIndex(of: cursor.feed) ?? 0) + 1) * 100_000
         let rows: [JSONValue] = (1...30).map { number in
@@ -110,6 +125,20 @@ struct PlaybackFixture: RuleTransport {
                 app.play(Show(id: 63_124, title: title, episodeCount: 2), episode: 2)
                 return
             }
+            if home, arguments.contains("-fixtureEpisodeSchedule") {
+                let saved = try makeRule()
+                try app.ruleStore.install([makeRule(unavailable), saved])
+                var binding = RuleBinding(
+                    ruleID: saved.id, source: "/show/42", title: scheduledShow.title, road: 0, offset: 12)
+                binding.numbering = .labels
+                app.edit(scheduledShow) {
+                    $0.binding = binding
+                    $0.record(.init(episode: 3, elapsed: 14, duration: 40))
+                }
+                app.resolveTrack = { _ in throw MediaError.unexpectedData }
+                app.homePath = [.show(scheduledShow)]
+                return
+            }
             if arguments.contains("-fixtureEpisodeList") {
                 guard let url = Bundle.main.url(forResource: "Dusk", withExtension: "mp4") else {
                     throw MediaError.badAddress
@@ -190,6 +219,14 @@ struct PlaybackFixture: RuleTransport {
     func load(_ request: URLRequest, for rule: SourceRule) async throws -> Data {
         guard request.httpMethod == "GET", let url = request.url, url.host() == Self.host else {
             throw MediaError.badAddress
+        }
+        if Self.home, ProcessInfo.processInfo.arguments.contains("-fixtureEpisodeSchedule") {
+            let saved = rule.name == Self.provider && url.path == "/show/42"
+            NSLog("EpisodeScheduleFixture %@", saved ? "saved chapters" : "unexpected request")
+            guard saved else { throw MediaError.badAddress }
+            // Episode 15 is missing and 100 falls outside this season's catalog.
+            let rows = [100, 61, 16, 14, 13].map { "<li><a href=\"/a/\($0).mp4\">第 \($0) 集</a></li>" }
+            return Data("<html><body><ul>\(rows.joined())</ul></body></html>".utf8)
         }
         // Keep every lookup pending for the explicit cancel/manual UI scenario.
         // The second rule otherwise finishes just as the cancel control appears.

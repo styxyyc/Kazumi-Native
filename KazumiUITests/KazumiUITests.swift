@@ -635,6 +635,39 @@ final class KazumiUITests: XCTestCase {
         if !alreadyFavorite { tap(favorite, "恢复初始收藏") }
     }
 
+    func testScheduleAndSavedSourceLocateDifferentPages() {
+        let app = launch([
+            "-fixtureSources", "-fixtureHomeRotation", "-fixtureEpisodeSchedule", "-TestRunId", UUID().uuidString,
+            "-episodeGrid", "NO", "-automaticSourceMatching", "NO",
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryL",
+        ])
+        defer { app.terminate() }
+        func button(_ id: String) -> XCUIElement { app.buttons[id].firstMatch }
+
+        let today = button("episodeLatestSchedule")
+        let listed = button("locateListedEpisode")
+        XCTAssertTrue(today.waitForExistence(timeout: 8))
+        XCTAssertTrue(today.label.contains("37、37.5"))
+        XCTAssertTrue(button("playPrimary").label.contains("第 15 集（本季第 3 集）"))
+        XCTAssertTrue(button("sourceMenu").label.contains("回归 · 本机样片"))
+        XCTAssertFalse(button("episode-25").exists)
+        XCTAssertFalse(listed.exists)
+        capture("M12-Phone-Detail", after: 0)
+
+        tap(button("checkSavedSource"), "检查上次来源")
+        XCTAssertTrue(listed.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["savedSourceCurrent"].firstMatch.label.contains("第 15 集（本季第 3 集）未确认列出"))
+        XCTAssertTrue(listed.label.contains("第 61 集（本季第 49 集）"))
+        tap(today, "今日排期")
+        XCTAssertTrue(button("episode-25").isHittable)
+        XCTAssertTrue(button("episode-25").label.contains("第 37 集"))
+        capture("M12-Phone-Located", after: 0)
+
+        tap(listed, "来源列出的分集")
+        XCTAssertTrue(button("episode-49").isHittable)
+        XCTAssertFalse(button("playPause").exists)
+    }
+
     func testFindDialogueReturnsToPausedVideo() throws {
         let app = launch(["-fixtureOverlays", "-TestRunId", UUID().uuidString])
         tap(app.buttons["openMedia"].firstMatch, "打开视频", timeout: 20)

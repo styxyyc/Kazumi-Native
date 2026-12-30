@@ -243,6 +243,74 @@ private let apiFixture = #"""
     #expect(roads.first?.index(for: 1) == nil)
 }
 
+private actor ListedChapters: RuleTransport {
+    let response: Data
+    private(set) var requests: [String] = []
+
+    init(_ list: String) {
+        response = Data(#"{"season":2,"list":\#(list)}"#.utf8)
+    }
+
+    func load(_ request: URLRequest, for rule: SourceRule) async throws -> Data {
+        requests.append(rule.id + (request.url?.path ?? ""))
+        return response
+    }
+}
+
+@Test func savedSourceListingKeepsGapsOnTheNamedRoad() async throws {
+    let rule = try #require(SourceRule.importing(apiFixture).first)
+    let other = try #require(SourceRule.importing(fixture).first)
+    var binding = RuleBinding(ruleID: rule.id, source: "7", title: "样本", road: 0, offset: 12)
+    binding.roadName = "A"
+    binding.numbering = .labels
+    let catalog = (1...5).map { Episode(id: $0, number: $0, ordinal: String($0 + 12)) }
+    let probe = ListedChapters(#"""
+        [{"name":"B","episodes":[{"name":"EP15"}]},
+         {"name":"A","episodes":[{"name":"EP16"},{"name":"第15集预告"},{"name":"EP14"},{"name":"EP13"},
+                                 {"name":"EP5"},{"name":"EP1"}]}]
+        """#)
+    await #expect(throws: MediaError.self) {
+        try await SourceLineup.listedEpisodes(showID: 42, binding: binding, enabled: [other], using: probe)
+    }
+    let result = try await SourceLineup.listedEpisodes(
+        showID: 42, binding: binding, catalog: catalog, enabled: [other, rule], using: probe)
+    #expect(result.road == 1)
+    #expect(result.numbers == [1, 2, 4])
+    #expect(await probe.requests == ["api/detail/7"])
+
+    // The same road gained EP13 after EP1 was saved automatically.
+    var automatic = binding
+    automatic.offset = 0
+    automatic.requiresExplicitNumbers = true
+    let rechecked = try await SourceLineup.listedEpisodes(
+        showID: 42, binding: automatic, catalog: catalog, enabled: [other, rule], using: probe)
+    #expect(rechecked.numbers == [5])
+    #expect(await probe.requests == ["api/detail/7", "api/detail/7"])
+}
+
+@Test func savedSourceListingRequiresUnambiguousLabelsAndRoad() async throws {
+    let rule = try #require(SourceRule.importing(apiFixture).first)
+    var binding = RuleBinding(ruleID: rule.id, source: "7", title: "样本", road: 0)
+    binding.roadName = "A"
+    let probe = ListedChapters(#"""
+        [{"name":"A","episodes":[{"name":"EP2"},{"name":"EP1"},{"name":"EP3"},{"name":"第3集"},{"name":""}]}]
+        """#)
+    let result = try await SourceLineup.listedEpisodes(
+        showID: 42, binding: binding, enabled: [rule], using: probe)
+    #expect(result.numbers == [1, 2])
+    let duplicate = ListedChapters(#"""
+        [{"name":"A","episodes":[{"name":"EP1"}]},{"name":"A","episodes":[{"name":"EP2"}]}]
+        """#)
+    await #expect(throws: MediaError.self) {
+        try await SourceLineup.listedEpisodes(showID: 42, binding: binding, enabled: [rule], using: duplicate)
+    }
+    binding.numbering = .order
+    await #expect(throws: MediaError.self) {
+        try await SourceLineup.listedEpisodes(showID: 42, binding: binding, enabled: [rule], using: probe)
+    }
+    #expect(await probe.requests == ["api/detail/7"])
+}
+
 @Test func delimitedAPI() throws {
     var config = try JSONValue(data: Data(apiFixture.utf8)).object
     config["chapterApiConfig"] = .object([
