@@ -441,9 +441,12 @@ struct RuleSearchPage: View {
     }
 
     var body: some View {
-        let matches = search.matches
+        // Keep the selected tab while its previous hits are replaced or can be restored.
+        let matches = search.results.filter {
+            !$0.hits.isEmpty || ($0.id == sourceID && (!$0.completed || search.canRestore($0)))
+        }
         let available = additionalSources
-        let selected = sourceID.flatMap { id in matches.first { $0.id == id } }
+        let visible = search.matches.filter { sourceID == nil || sourceID == $0.id }
         List {
             Section {
                 HStack {
@@ -492,8 +495,8 @@ struct RuleSearchPage: View {
                 if !app.discovery.offline, search.offersProxySettings(for: app.network.route) {
                     CatalogProxyRecoveryLink().disabled(search.running)
                 }
-                ForEach(selected.map { [$0] } ?? matches) { group in
-                    Section(sourceLabel(group)) {
+                ForEach(visible) { group in
+                    Section {
                         ForEach(group.hits) { hit in
                             NavigationLink {
                                 RoadPicker(rule: group.provider, hit: hit, request: request, choose: choose)
@@ -501,6 +504,8 @@ struct RuleSearchPage: View {
                                 Text(hit.title).lineLimit(3)
                             }
                         }
+                    } header: {
+                        resultHeader(group)
                     }
                 }
                 if !search.missing.isEmpty {
@@ -527,6 +532,9 @@ struct RuleSearchPage: View {
         .onChange(of: matches.map(\.id)) { _, ids in
             if let sourceID, !ids.contains(sourceID) || ids.count < 2 { self.sourceID = nil }
         }
+        .onChange(of: search.missing.filter { search.canRestore($0) }.map(\.id)) { old, new in
+            if new.contains(where: { !old.contains($0) }) { expanded = true }
+        }
         .navigationTitle(request == nil ? "测试规则" : "匹配作品")
         .inlineTitle()
         .scrollDismissesKeyboard(.interactively)
@@ -539,13 +547,89 @@ struct RuleSearchPage: View {
         }
         .sheet(item: $editingTitle) { item in
             SourceTitleEditor(item: item, original: request?.show.differentTitle, title: item.keyword) { title in
-                search.search(title, only: item.id, transport: app.ruleTransport)
+                guard canEdit(item) else { return }
+                if item.hits.isEmpty {
+                    search.search(title, only: item.id, transport: app.ruleTransport)
+                } else {
+                    search.reviseTitle(title, for: item, transport: app.ruleTransport)
+                }
             }
         }
     }
 
+    private func canEdit(_ item: SourceSearch.Result) -> Bool {
+        request?.action == .play && app.ruleStore.enabled.contains(item.provider)
+    }
+
+    @ViewBuilder private func resultHeader(_ item: SourceSearch.Result) -> some View {
+        let label = Text(sourceLabel(item))
+        if canEdit(item) {
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    label
+                    Spacer()
+                    titleActions(item)
+                }
+                VStack(alignment: .leading) {
+                    label
+                    adaptiveTitleActions(item)
+                }
+            }
+            .textCase(nil)
+        } else {
+            label
+        }
+    }
+
+    @ViewBuilder private func adaptiveTitleActions(_ item: SourceSearch.Result) -> some View {
+        #if os(iOS)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 20) { titleActions(item) }
+            VStack(alignment: .leading, spacing: 8) { titleActions(item) }
+        }
+        #else
+        titleActions(item)
+        #endif
+    }
+
+    @ViewBuilder private func titleActionLabel(_ text: LocalizedStringKey) -> some View {
+        #if os(iOS)
+        Text(text).lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+            .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+        #else
+        Text(text)
+        #endif
+    }
+
+    @ViewBuilder private func titleActions(_ item: SourceSearch.Result) -> some View {
+        if item.issue == nil, !item.hits.isEmpty || isMultiSourcePlayback {
+            Button {
+                guard canEdit(item) else { return }
+                typing = false
+                editingTitle = item
+            } label: {
+                titleActionLabel("换片名搜索")
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("在\(item.provider.name)换片名搜索")
+            .accessibilityIdentifier("changeSourceTitle-\(item.id)")
+        }
+        if search.canRestore(item) {
+            Button {
+                guard canEdit(item), search.canRestore(item) else { return }
+                search.restore(item)
+            } label: {
+                titleActionLabel("恢复上次结果")
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("恢复\(item.provider.name)上次结果")
+            .accessibilityHint("不重新发送搜索词")
+            .accessibilityIdentifier("restoreSourceResults-\(item.id)")
+        }
+    }
+
     private func sourceLabel(_ item: SourceSearch.Result) -> String {
-        if item.keyword == search.query && !hasAdditionalResults { return item.provider.name }
+        if request?.action != .play && item.keyword == search.query { return item.provider.name }
         return "\(item.provider.name) · 搜索“\(item.keyword)”"
     }
 
@@ -605,15 +689,7 @@ struct RuleSearchPage: View {
                     Text(sourceLabel(item))
                     Text(item.issue ?? "未找到匹配条目，请尝试其他片名。")
                         .font(.subheadline).foregroundStyle(.secondary)
-                    if item.issue == nil, isMultiSourcePlayback {
-                        Button("换片名搜索") {
-                            typing = false
-                            editingTitle = item
-                        }
-                        .buttonStyle(.borderless)
-                        .accessibilityLabel("在\(item.provider.name)换片名搜索")
-                        .accessibilityIdentifier("changeSourceTitle-\(item.id)")
-                    }
+                    if canEdit(item) { adaptiveTitleActions(item) }
                 }
                 if item.issue != nil {
                     Spacer(minLength: 0)

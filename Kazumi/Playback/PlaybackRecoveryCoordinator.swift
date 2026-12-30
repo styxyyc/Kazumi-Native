@@ -264,7 +264,7 @@ final class PlaybackRecoveryCoordinator {
         let relayFailure = session.engine.relayFailure
         let expired = relayFailure?.stage == .segment && relayFailure?.reason.status == 410
         let action = policy.observe(
-            position: point, stalled: session.stalled && (!relay || expired), failed: session.engine.problem != nil,
+            position: point, stalled: session.stalled && (!relay || expired), failed: session.canSkipStallWindow,
             prepared: prepared, now: now)
         if hadFault && policy.deadline == nil { clearFault() }
         if failure != nil {

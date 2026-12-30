@@ -14,11 +14,15 @@ final class RuleBookmarks {
 
     private let defaults: UserDefaults
     private static let key = "ruleRepositoryBookmarks"
+    private let unreadable: Bool
     private(set) var entries: [Entry]
 
     init(defaults: UserDefaults) {
         self.defaults = defaults
-        entries = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode([Entry].self, from: $0) } ?? []
+        let stored = defaults.object(forKey: Self.key)
+        let decoded = (stored as? Data).flatMap { try? JSONDecoder().decode([Entry].self, from: $0) }
+        unreadable = stored != nil && decoded == nil
+        entries = decoded ?? []
     }
 
     func origin(for address: String) -> RuleOrigin? {
@@ -73,6 +77,9 @@ final class RuleBookmarks {
     }
 
     private func save(_ next: [Entry]) throws {
+        guard !unreadable else {
+            throw MediaError.message("无法读取已有的仓库书签，已保留原数据，本次更改未保存。")
+        }
         guard !next.contains(where: { $0.name.contains("://") }) else {
             throw MediaError.message("请使用简称，不要把仓库地址填进名称。")
         }

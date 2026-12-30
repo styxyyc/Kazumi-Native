@@ -177,6 +177,18 @@ struct LibraryView: View {
                     if findingTitle {
                         titleSearch.padding(.horizontal, inset)
                     }
+                    if filter == Shelf.watching.title,
+                        visible.contains(where: { FollowedEpisodeCheck(entry: $0, app: app) != nil })
+                    {
+                        NavigationLink {
+                            FollowedCheckPage(ids: visible.map(\.id))
+                        } label: {
+                            Label("查待看集", systemImage: "list.bullet.clipboard")
+                                .frame(minHeight: 44)
+                        }
+                        .padding(.horizontal, inset)
+                        .accessibilityIdentifier("checkFollowedEpisodes")
+                    }
                 }
                 if visible.isEmpty && !needle.isEmpty {
                     ContentUnavailableView {
@@ -322,6 +334,169 @@ struct LibraryView: View {
                 }.padding(17).background(Color.tileBackground, in: .rect(cornerRadius: 21))
             }
         }.buttonStyle(.plain).accessibilityIdentifier(destination == .history ? "history" : "storage")
+    }
+}
+
+private struct FollowedCheckPage: View {
+    let ids: [Int]
+    @Environment(AppModel.self) private var app
+
+    // Derive targets from the library, independently of selection and request progress.
+    var body: some View {
+        let items = ids.compactMap { id -> Item? in
+            guard let entry = app.library.entries[id], let check = FollowedEpisodeCheck(entry: entry, app: app)
+            else { return nil }
+            let source = check.source
+            let host = try? source.rule.chapterRequest(for: source.binding.source).url?.host()?.lowercased()
+            return Item(check: check, mark: entry.latest, host: host)
+        }
+        FollowedCheckList(items: items)
+            .id(app.discovery.epoch)
+            .navigationTitle("查待看集").inlineTitle()
+    }
+
+    struct Item: Identifiable, Equatable {
+        let check: FollowedEpisodeCheck
+        let mark: PlaybackMark?
+        let host: String?
+        var id: Int { check.id }
+    }
+}
+
+private struct FollowedCheckList: View {
+    typealias Item = FollowedCheckPage.Item
+    let items: [Item]
+    @Environment(AppModel.self) private var app
+    @Environment(\.scenePhase) private var phase
+    private typealias Answer = (text: String, icon: String)
+    @State private var selected: [Int: Item] = [:]
+    @State private var answers: [Int: (item: Item, result: Answer)] = [:]
+    @State private var active: Item?
+    @State private var task: Task<Void, Never>?
+
+    var body: some View {
+        let chosen = items.filter { selected[$0.id] == $0 }
+        List {
+            Section {
+                ForEach(items) { item in
+                    checkRow(item)
+                }
+            } header: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("在看 · 上次使用的来源")
+                    Text("勾选作品后点按查询，应用会向每部作品上次使用的来源查询分集列表。列出的分集不一定能播放。点按片名查看详情。")
+                        .font(.footnote).foregroundStyle(Color.primary)
+                }
+            }
+        }
+        .overlay {
+            if items.isEmpty { ContentUnavailableView("暂无可核对的待看集", systemImage: "list.bullet") }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if !items.isEmpty {
+                Group {
+                    if task != nil {
+                        Button("停止查询", action: stop)
+                    } else {
+                        Button(app.discovery.offline ? "当前离线" : "向上次来源查询所选 \(chosen.count) 部") {
+                            start(chosen)
+                        }
+                        .disabled(chosen.isEmpty || app.discovery.offline)
+                        .accessibilityIdentifier("queryFollowedEpisodes")
+                    }
+                }
+                .buttonStyle(.borderedProminent).controlSize(.large)
+                .padding().frame(maxWidth: .infinity).background(.bar)
+            }
+        }
+        .onChange(of: items) { _, current in
+            let valid = Dictionary(uniqueKeysWithValues: current.map { ($0.id, $0) })
+            selected = selected.filter { valid[$0.key] == $0.value }
+            answers = answers.filter { valid[$0.key] == $0.value.item }
+        }
+        .onChange(of: phase) { _, phase in if phase == .background { stop() } }
+        .onChange(of: app.discovery.offline) { _, _ in stop(); answers.removeAll() }
+        .onDisappear { stop() }
+    }
+
+    private func checkRow(_ item: Item) -> some View {
+        let checked = selected[item.id] == item
+        return HStack(spacing: 8) {
+            Button {
+                selected[item.id] = checked ? nil : item
+            } label: {
+                Image(systemName: checked ? "checkmark.circle.fill" : "circle")
+                    .font(.title2).frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless).disabled(task != nil)
+            .accessibilityLabel("选择\(item.check.show.title)第 \(item.check.number) 集")
+            .accessibilityAddTraits(checked ? .isSelected : [])
+            .accessibilityIdentifier("followedPick-\(item.id)")
+            NavigationLink {
+                DetailView(item.check.show)
+            } label: {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(item.check.show.title).font(.headline)
+                    Text("第 \(item.check.number) 集 · \(item.check.source.rule.name)")
+                    if let host = item.host { Text(host).foregroundStyle(.secondary) }
+                    if active == item {
+                        ProgressView("正在查询").controlSize(.small)
+                    } else if let answer = answers[item.id], answer.item == item {
+                        Label(answer.result.text, systemImage: answer.result.icon)
+                    } else {
+                        Text("未查").foregroundStyle(.secondary)
+                    }
+                }.font(.subheadline).fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityHint("打开作品详情")
+            .accessibilityIdentifier("followedDetail-\(item.id)")
+        }
+    }
+
+    private func stop() {
+        task?.cancel()
+        task = nil
+        active = nil
+    }
+
+    private func start(_ chosen: [Item]) {
+        let epoch = app.discovery.epoch
+        guard task == nil, !chosen.isEmpty, !app.discovery.offline else { return }
+        for item in chosen { answers[item.id] = nil }
+        task = Task { @MainActor in
+            var limited = Set<String>()
+            for item in chosen {
+                guard !Task.isCancelled, app.discovery.epoch == epoch, !app.discovery.offline else { break }
+                guard selected[item.id] == item, app.library.entries[item.id]?.latest == item.mark else { continue }
+                guard let host = item.host else {
+                    answers[item.id] = (item, ("无法确认来源，请打开详情核对", "questionmark.circle"))
+                    continue
+                }
+                if limited.contains(host) {
+                    answers[item.id] = (item, ("站点限流，本次未查", "pause.circle"))
+                    continue
+                }
+                active = item
+                let answer: Answer
+                do {
+                    answer = try await item.check.isListed(in: app)
+                        ? ("来源已列出", "checkmark.circle") : ("未确认列出", "questionmark.circle")
+                } catch is CancellationError {
+                    continue
+                } catch MediaError.message {
+                    answer = ("无法确认，请打开详情核对", "questionmark.circle")
+                } catch {
+                    let failure = NetworkFailure.classify(error)
+                    if failure.kind == .rateLimit { limited.insert(host) }
+                    answer = ("查询失败 · " + failure.localizedDescription, "exclamationmark.triangle")
+                }
+                guard !Task.isCancelled, app.discovery.epoch == epoch, !app.discovery.offline else { break }
+                if selected[item.id] == item, app.library.entries[item.id]?.latest == item.mark {
+                    answers[item.id] = (item, answer)
+                }
+            }
+            if !Task.isCancelled { active = nil; task = nil }
+        }
     }
 }
 

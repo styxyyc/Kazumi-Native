@@ -191,6 +191,55 @@ final class AutomaticPlaybackTests: XCTestCase {
         XCTAssertEqual(events, ["双编号/search", "双编号/show"])
     }
 
+    func testFollowedEpisodeChecksOnlyTheSavedSourceWithKnownCatalog() async throws {
+        defer { clean() }
+        guard LocalFiles.hostsUnitTests else { return XCTFail("需要隔离的测试资料库") }
+        let app = try makeApp(["可用", "双编号"])
+        let season = Show(id: 100_128, title: "第二季", episodeCount: 3)
+        let first = Episode(id: 41, number: 1, ordinal: "12")
+        let second = Episode(id: 42, number: 2, ordinal: "13")
+        func bind(_ name: String) throws -> FollowedEpisodeCheck {
+            app.library.edit(season) {
+                $0.shelf = .watching
+                $0.binding = RuleBinding(ruleID: name, source: "/show", title: season.title, road: 0)
+                $0.binding?.numbering = .labels
+                $0.binding?.requiresExplicitNumbers = true
+                $0.record(.init(episode: 2, elapsed: 14, duration: 40))
+            }
+            let entry = try XCTUnwrap(app.library.entries[season.id])
+            return try XCTUnwrap(FollowedEpisodeCheck(entry: entry, app: app))
+        }
+        func expectUncertain(_ check: FollowedEpisodeCheck) async throws {
+            do {
+                _ = try await check.isListed(in: app)
+                XCTFail("目录不全或编号冲突时应提示核对")
+            } catch MediaError.message(let message) {
+                XCTAssertTrue(message.contains("详情"))
+            }
+        }
+
+        let check = try bind("可用")
+        XCTAssertEqual(check.number, 2)
+        await CatalogCache.shared.store(CachedDetail(show: season, episodes: [first], date: .now))
+        try await expectUncertain(check)
+        await CatalogCache.shared.store(CachedDetail(show: season, episodes: [first, second], date: .now))
+        let listed = try await check.isListed(in: app)
+        XCTAssertTrue(listed)
+
+        // EP01 is clear, but EP13 can refer to the second episode of this season.
+        let conflict = try bind("双编号")
+        try await expectUncertain(conflict)
+        try app.ruleStore.enable("双编号", false)
+        do {
+            _ = try await conflict.isListed(in: app)
+            XCTFail("停用后不能再查")
+        } catch is CancellationError {}
+        let events = await probe.requests
+        XCTAssertEqual(events, ["可用/show", "双编号/show"])
+        XCTAssertEqual(app.library.entries[season.id]?.progress[2]?.elapsed, 14)
+        XCTAssertNil(app.playback)
+    }
+
     func testExistingHistorySeedsFirstLookupAfterUpgrade() async throws {
         defer { clean() }
         let app = try makeApp(["其余", "最近使用"])

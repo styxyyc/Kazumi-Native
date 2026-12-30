@@ -144,6 +144,50 @@ final class SourceSearchTests: XCTestCase {
         XCTAssertTrue(search.matches.allSatisfy { $0.keyword == "新片名" })
     }
 
+    func testReviseAndRestoreOnlyTheSelectedSource() async throws {
+        let probe = CatalogQueryProbe()
+        let search = SourceSearch()
+        search.open("湖畔", providers: [try PlaybackFixture.makeRule("甲")], transport: probe)
+        try await waitFor { !search.running }
+        let first = try XCTUnwrap(search.matches.first)
+        search.reviseTitle(" 湖畔 ", for: first, transport: probe)
+        XCTAssertFalse(search.running)
+        search.reviseTitle("备用名", for: first, transport: probe)
+        try await waitFor { !search.running }
+        let failed = try XCTUnwrap(search.failed.first)
+        XCTAssertEqual(failed.failure?.status, 503)
+        XCTAssertTrue(search.matches.isEmpty && search.canRestore(failed))
+        search.restore(failed)
+        XCTAssertEqual(search.results, [first])
+
+        search.append(try PlaybackFixture.makeRule("乙"), keyword: "湖畔", transport: probe)
+        try await waitFor { !search.running }
+        let original = search.matches
+        let second = try XCTUnwrap(original.last)
+        search.reviseTitle(" 湖畔 第二季 ", for: first, transport: probe)
+        try await waitFor { !search.running }
+        let revised = try XCTUnwrap(search.matches.first)
+        XCTAssertEqual(revised.hits.first?.title, "湖畔 第二季")
+        XCTAssertEqual(search.matches.last, second)
+        XCTAssertTrue(search.canRestore(revised))
+        search.reviseTitle("过期操作", for: first, transport: probe)
+        search.restore(revised)
+        XCTAssertEqual(search.results, original)
+        XCTAssertFalse(search.canRestore(first))
+
+        search.reviseTitle("译名", for: second, transport: probe)
+        try await waitFor { !search.running }
+        let empty = try XCTUnwrap(search.missing.first)
+        XCTAssertEqual(empty.keyword, "译名")
+        XCTAssertTrue(search.failed.isEmpty && search.canRestore(empty))
+        search.restore(empty)
+        XCTAssertEqual(search.results, original)
+        XCTAssertEqual(search.query, "湖畔")
+        XCTAssertFalse(search.running)
+        let calls = await probe.stats().1
+        XCTAssertEqual(calls, ["甲": ["湖畔", "备用名", "湖畔 第二季"], "乙": ["湖畔", "译名"]])
+    }
+
     func testSingleSourceSearchUsesNextSlotWithoutRestartingOthers() async throws {
         let gates = Dictionary(
             uniqueKeysWithValues: ["甲", "丁", "戊", "无匹配"].map { ($0, AsyncStream<Void>.makeStream()) })

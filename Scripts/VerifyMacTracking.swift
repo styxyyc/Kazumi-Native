@@ -199,9 +199,22 @@ extension VerifyMacPlayback {
         try await sync(a)
         try check(a.library.entries[21]?.shelf == .dropped, "保留本机没有正确送达")
 
+        let beforeRestore = await server.mutations
         b.setShelf(show, nil)
+        b.setShelf(old, nil)
         try await sync(b)
+        b.tracking.restoreHidden([], accountID: profile.id)
+        b.tracking.restoreHidden([show.id], accountID: other.id)
+        try check(
+            b.tracking.journal.suppressed == [show.id, old.id] && b.tracking.displayTitle(for: old.id) == old.title,
+            "空选择或其他账号改变了本机隐藏，或未优先显示本机片名")
+        b.tracking.restoreHidden([old.id], accountID: profile.id)
         try await sync(b)
+        try check(
+            b.tracking.journal.suppressed == [show.id] && b.library.entries[old.id]?.shelf == .watching
+                && b.library.entries[old.id]?.progress[3]?.completed == true,
+            "未按选择恢复追番和保留已看进度")
+        try check(await server.mutations == beforeRestore, "本机取消或按作品恢复误写线上")
         try check(b.library.entries[21]?.shelf == nil, "本机取消后被重新加回")
         try check(try await server.rating(21, profile: profile)?.shelf == .dropped, "本机取消误改了线上状态")
         b.tracking.restoreHidden()

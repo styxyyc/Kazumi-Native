@@ -6,7 +6,7 @@ import Observation
 /// show must not resend the search term or clear already received results.
 @Observable @MainActor
 final class SourceSearch {
-    struct Result: Identifiable, Sendable {
+    struct Result: Identifiable, Equatable, Sendable {
         let provider: SourceRule
         let keyword: String
         var hits: [RuleHit] = []
@@ -18,6 +18,7 @@ final class SourceSearch {
     private(set) var query = ""
     private(set) var results: [Result] = []
     private(set) var running = false
+    @ObservationIgnored private var previousMatches: [String: Result] = [:]
     @ObservationIgnored private var waiting: [(item: Result, transport: any RuleTransport, priority: Bool)] = []
     @ObservationIgnored private var active: [String: Task<Void, Never>] = [:]
 
@@ -41,6 +42,7 @@ final class SourceSearch {
         let sources = providers.filter { seen.insert($0.id).inserted }
         guard !running || keyword != query || sources != results.map(\.provider) else { return }
         cancel()
+        previousMatches.removeAll()
         query = keyword
         results = sources.map { Result(provider: $0, keyword: keyword) }
         run(results, transport: transport)
@@ -55,16 +57,39 @@ final class SourceSearch {
         run([item], transport: transport, priority: true)
     }
 
-    /// Keep the alternate title on this page and send it only to the selected source.
+    /// The original ID-only action may only fill an empty group in a multi-source search.
     func search(_ text: String, only id: String, transport: any RuleTransport) {
-        guard results.count > 1, let keyword = text.nonEmpty,
-            let index = results.firstIndex(where: { $0.id == id })
+        guard results.count > 1, let index = results.firstIndex(where: { $0.id == id }),
+            results[index].hits.isEmpty
         else { return }
+        replaceTitle(text, at: index, transport: transport)
+    }
+
+    /// Only a confirmed edit of the currently displayed matches may replace them.
+    func reviseTitle(_ text: String, for item: Result, transport: any RuleTransport) {
+        guard !item.hits.isEmpty, let index = results.firstIndex(of: item) else { return }
+        replaceTitle(text, at: index, transport: transport)
+    }
+
+    private func replaceTitle(_ text: String, at index: Int, transport: any RuleTransport) {
         let current = results[index]
-        guard current.completed, current.issue == nil, current.hits.isEmpty, keyword != current.keyword else { return }
+        guard current.completed, current.issue == nil, let keyword = text.nonEmpty, keyword != current.keyword
+        else { return }
+        if !current.hits.isEmpty { previousMatches[current.id] = current }
         let next = Result(provider: current.provider, keyword: keyword)
         results[index] = next
         run([next], transport: transport, priority: true)
+    }
+
+    func canRestore(_ item: Result) -> Bool {
+        item.completed && previousMatches[item.id] != nil && results.contains(item)
+    }
+
+    func restore(_ item: Result) {
+        guard item.completed, let index = results.firstIndex(of: item),
+            let previous = previousMatches.removeValue(forKey: item.id)
+        else { return }
+        results[index] = previous
     }
 
     func resume(transport: any RuleTransport) {

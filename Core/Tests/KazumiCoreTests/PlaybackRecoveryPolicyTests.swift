@@ -29,9 +29,9 @@ import Testing
 
     @Test func twoFailuresBackOffUntilDeliberateSeek() {
         var policy = PlaybackRecoveryPolicy(mode: .sustained)
-        func sample(_ seconds: Int) -> PlaybackRecoveryPolicy.Action {
+        func sample(_ seconds: Int, position: Double = 7, failed: Bool = false) -> PlaybackRecoveryPolicy.Action {
             policy.observe(
-                position: 7, stalled: true, failed: false, prepared: false, now: start + .seconds(seconds))
+                position: position, stalled: true, failed: failed, prepared: false, now: start + .seconds(seconds))
         }
         #expect(sample(0) == .playing)
         #expect(sample(1) == .waiting)
@@ -39,16 +39,24 @@ import Testing
         policy.failed(at: start + .seconds(5))
         #expect(sample(12) == .playing)
         #expect(sample(16) == .waiting)
+        #expect(sample(16, failed: true) == .waiting)
         #expect(sample(17) == .waiting)
         #expect(sample(21) == .attempt(notBefore: start + .seconds(21)))
         policy.failed(at: start + .seconds(21))
         policy.interrupt()
         _ = sample(36)
         #expect(sample(41) == .exhausted)
+        #expect(sample(41, failed: true) == .exhausted)
         policy.reset()
         _ = sample(42)
         _ = sample(43)
         #expect(sample(47) == .attempt(notBefore: start + .seconds(47)))
+
+        // A low buffer can still advance. A terminal item needs no second frozen sample.
+        policy.reset()
+        #expect(sample(48, position: 5) == .playing)
+        #expect(sample(49, position: 6) == .playing)
+        #expect(sample(50, failed: true) == .attempt(notBefore: start + .seconds(50)))
     }
 
     @Test func absoluteBudgetSurvivesPauseAndShortRecovery() {

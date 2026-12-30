@@ -112,6 +112,21 @@ final class RuleStoreTests: XCTestCase {
         XCTAssertEqual(store.rules[0].rule, initial)
     }
 
+    func testUnreadableRepositoryBookmarksPreserveOriginalDataOnAdd() throws {
+        let domain = "bookmarks-" + folder.lastPathComponent
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: domain))
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let key = "ruleRepositoryBookmarks"
+        let truncated = Data(#"[{"url":"https://catalog.example.org/old","name":"原仓库"}"#.utf8)
+        defaults.set(truncated, forKey: key)
+        let bookmarks = RuleBookmarks(defaults: defaults)
+        XCTAssertThrowsError(try bookmarks.remember("https://catalog.example.org/new", name: "新仓库")) { error in
+            XCTAssertTrue(readableError(error).contains("无法读取"))
+        }
+        XCTAssertEqual(defaults.data(forKey: key), truncated)
+        XCTAssertTrue(bookmarks.entries.isEmpty)
+    }
+
     func testRepositoryBookmarksKeepSelectionAndInstalledRulesIndependent() throws {
         let domain = "bookmarks-" + folder.lastPathComponent
         let defaults = try XCTUnwrap(UserDefaults(suiteName: domain))
