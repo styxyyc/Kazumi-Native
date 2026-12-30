@@ -131,13 +131,32 @@ extension PlaybackLab {
             "关闭设置后应保留原集、暂停、位置和错误")
         // The only different URL belongs to episode one.
         var duplicate = session.queue
-        duplicate.roads[0] = SourceRoad(name: "重复线路", episodes: [
-            SourceEpisode(name: "EP01", url: seed.tracks[0].url),
-            SourceEpisode(name: "EP02", url: session.track.url),
-        ])
+        let episodeOne = SourceEpisode(name: "EP01", url: seed.tracks[0].url)
+        duplicate.roads[0] = SourceRoad(
+            name: "重复线路", episodes: [episodeOne, SourceEpisode(name: "EP02", url: session.track.url)])
         session.replace(duplicate)
         session.failOpening(.init(.segment, .init(.segment)))
         try Self.check(session.recoveryRoad == nil, "把当前地址或其他集当成备用线路")
+
+        // Continue from B. Earlier roads must not crowd G out of a manual switch.
+        var rotation = session.queue
+        rotation.roads = seed.roads
+        let base = session.track.url.deletingLastPathComponent()
+        let remaining = ["C", "D", "E", "F", "G"]
+        for name in remaining {
+            let episode = SourceEpisode(name: "EP02", url: base.appending(path: "\(name).m3u8"))
+            rotation.roads.append(SourceRoad(name: name, episodes: [episode]))
+        }
+        rotation.roads.insert(SourceRoad(name: "缺集", episodes: [episodeOne]), at: 3)
+        rotation.roads.insert(SourceRoad(name: "同地址", episodes: rotation.roads[2].episodes), at: 4)
+        session.replace(rotation)
+        for name in remaining + seed.roads.map(\.name) {
+            session.failOpening(.init(.segment, .init(.segment)))
+            session.changeRecoveryRoad(for: session.playbackToken)
+            try Self.check(
+                session.queue.binding?.roadName == name && session.track.number == 2,
+                "同集换线未按原顺序到达 \(name)")
+        }
     }
 
     func pausedJumps() async throws {

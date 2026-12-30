@@ -95,6 +95,27 @@ final class SourceSearchTests: XCTestCase {
         XCTAssertEqual(search.matches.map(\.id), ["甲", "乙", "失败源", "丙", "丁"])
     }
 
+    func testAppendOneSourceKeepsOriginalMatchesAndDoesNotResendOnReturn() async throws {
+        let probe = CatalogQueryProbe()
+        let first = try PlaybackFixture.makeRule("甲")
+        let second = try PlaybackFixture.makeRule("乙")
+        let search = SourceSearch()
+        search.open("原片名", providers: [first], transport: probe)
+        try await waitFor { !search.running }
+        search.append(second, keyword: " 新片名 ", transport: probe)
+        search.append(second, keyword: "重复", transport: probe)
+        try await waitFor { !search.running }
+        search.cancel()
+        search.open("新片名", providers: [first], transport: probe)
+        XCTAssertFalse(search.running)
+        XCTAssertEqual(search.query, "原片名")
+        XCTAssertEqual(search.matches.map(\.id), ["甲", "乙"])
+        XCTAssertEqual(search.matches.map(\.keyword), ["原片名", "新片名"])
+        XCTAssertEqual(search.matches.flatMap(\.hits).map(\.title), ["原片名", "新片名"])
+        let calls = await probe.stats().1
+        XCTAssertEqual(calls, ["甲": ["原片名"], "乙": ["新片名"]])
+    }
+
     func testChangeTitleOnlyForAnEmptySource() async throws {
         let probe = CatalogQueryProbe()
         let providers = try ["甲", "乙", "丙"].map(PlaybackFixture.makeRule)

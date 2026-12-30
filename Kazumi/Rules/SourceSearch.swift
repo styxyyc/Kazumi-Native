@@ -46,6 +46,15 @@ final class SourceSearch {
         run(results, transport: transport)
     }
 
+    func append(_ provider: SourceRule, keyword text: String, transport: any RuleTransport) {
+        guard let keyword = text.nonEmpty, results.contains(where: \.completed),
+            !results.contains(where: { $0.id == provider.id })
+        else { return }
+        let item = Result(provider: provider, keyword: keyword)
+        results.append(item)
+        run([item], transport: transport, priority: true)
+    }
+
     /// Keep the alternate title on this page and send it only to the selected source.
     func search(_ text: String, only id: String, transport: any RuleTransport) {
         guard results.count > 1, let keyword = text.nonEmpty,
