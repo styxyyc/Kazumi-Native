@@ -70,6 +70,14 @@ struct RuleManager: View {
                 } label: {
                     Label("规则仓库", systemImage: "shippingbox")
                 }.accessibilityIdentifier("catalog")
+                #if os(iOS)
+                NavigationLink {
+                    RuleCatalogPage(showingPicks: true)
+                } label: {
+                    BundledRulesLabel()
+                }
+                .accessibilityIdentifier("browseBundledRules")
+                #endif
                 Button("从文件导入", systemImage: "doc.badge.plus") { importing = true }
                 Button("粘贴规则或链接", systemImage: "doc.on.clipboard") { draft = DraftRule(text: "") }
                 Button("新建规则", systemImage: "plus") { draft = DraftRule(text: DraftRule.template) }

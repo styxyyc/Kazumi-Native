@@ -19,6 +19,25 @@ final class RuleStoreTests: XCTestCase {
     }
 
     #if os(iOS)
+    func testBundledPicksInstallOnlyMissingRules() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let picks = try BundledRulePick.load()
+        let first = try XCTUnwrap(picks.first)
+        let second = try XCTUnwrap(picks.dropFirst().first)
+        let existing = try make(first.rule.name)
+        let store = RuleStore(file: file)
+        try store.install([existing], sources: [existing.id: .gitCode])
+        try store.enable(existing.id, false)
+
+        XCTAssertEqual(try store.installPicks([first, second, second]), 1)
+        XCTAssertEqual(try store.installPicks([first, second]), 0)
+        let reopened = RuleStore(file: file)
+        XCTAssertEqual(reopened.rules.map(\.rule), [existing, second.rule])
+        XCTAssertEqual(reopened.rules.first?.repositorySource, .gitCode)
+        XCTAssertEqual(reopened.rules.last?.origin, .local)
+        XCTAssertEqual(reopened.enabled, [second.rule])
+    }
+
     func testStandbyRespectsNetworkAndPowerAndPersistsIndependently() throws {
         let domain = "standby-" + folder.lastPathComponent
         let defaults = try XCTUnwrap(UserDefaults(suiteName: domain))

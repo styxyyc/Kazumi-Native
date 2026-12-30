@@ -152,6 +152,9 @@ struct SourcePicker: View {
     @State private var initialized = false
     @State private var neededSetup = false
     @State private var catalog = false
+    #if os(iOS)
+    @State private var bundled = false
+    #endif
     private var ruleList: [SourceRule] {
         var available = app.ruleStore.enabled
         if let id = app.library.entries[request.show.id]?.binding?.ruleID,
@@ -283,6 +286,8 @@ struct SourcePicker: View {
                     #else
                     Button("从规则仓库添加", systemImage: "shippingbox") { catalog = true }
                         .accessibilityIdentifier("browseSourceCatalog")
+                    Button { bundled = true } label: { BundledRulesLabel() }
+                        .accessibilityIdentifier("browseBundledRules")
                     #endif
                     NavigationLink {
                         RuleManager()
@@ -350,6 +355,11 @@ struct SourcePicker: View {
             RuleCatalogPage(returnToSource: true, setupRequest: setupRequest)
             #endif
         }
+        #if os(iOS)
+        .navigationDestination(isPresented: $bundled) {
+            RuleCatalogPage(returnToSource: true, setupRequest: setupRequest, showingPicks: true)
+        }
+        #endif
         .toolbar {
             if !available.isEmpty {
                 ToolbarItem(placement: .appAction) {
