@@ -115,6 +115,7 @@ struct MacCollectionView: View {
                 }
             }
         }
+        .modifier(HistoryComparison(enabled: style.wrappedValue && collection == .history))
         .onChange(of: items.map(\.id)) { _, ids in
             if let selection, !ids.contains(selection) { self.selection = nil }
         }

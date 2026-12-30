@@ -273,9 +273,11 @@ struct HistoryView: View {
         .navigationTitle("观看历史")
         .toolbar {
             ToolbarItem(placement: .appAction) {
-                Button("清空", systemImage: "trash") { clearing = true }.disabled(app.library.history.isEmpty)
+                Button("清空", systemImage: "trash") { clearing = true }
+                    .disabled(app.library.history.isEmpty).help("清空观看历史")
             }
         }
+        .modifier(HistoryComparison())
         .confirmationDialog("清除所有观看进度？收藏和视频文件将保留。", isPresented: $clearing, titleVisibility: .visible) {
             Button("清空观看历史", role: .destructive) {
                 app.library.clearHistory(); app.persist()

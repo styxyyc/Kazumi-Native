@@ -18,7 +18,10 @@ private let provider = RuleBinding(ruleID: "abc", source: "private-link", title:
         $0.record(.init(episode: 1, elapsed: 12, updated: Date(timeIntervalSince1970: 100)))
         $0.record(.init(episode: 2, elapsed: 5, updated: Date(timeIntervalSince1970: 35)))
     }
-    local.edit(personal) { $0.shelf = .paused }
+    local.edit(personal) {
+        $0.shelf = .paused
+        $0.record(.init(episode: 1, elapsed: 99))
+    }
     local.search("private")
     var server = MediaLibrary()
     server.groups = ["放松"]
@@ -30,12 +33,16 @@ private let provider = RuleBinding(ruleID: "abc", source: "private-link", title:
         $0.record(.init(episode: 2, elapsed: 88, updated: Date(timeIntervalSince1970: 123)))
     }
     server.edit(companion) { $0.favorite = true }
+    server.edit(personal) { $0.record(.init(episode: 2, elapsed: 77)) }
     let check = try LibraryComparison(local: local, incoming: server, catalogOnly: true)
     #expect(check.conflicts.count == 1)
     #expect(check.incomingOnly == 1)
     #expect(check.localOnly == 0)
     #expect(check.remoteProgress == 1)
     #expect(check.localProgress == 1)
+    #expect(check.recentProgress.map(\.kept.episode) == [2, 1])
+    #expect(check.recentProgress.map(\.keepsRemote) == [true, false])
+    #expect(check.recentProgress.map(\.previous?.elapsed) == [5, 76])
     let a = try check.resolving(current: local, preferRemote: [])
     #expect(a.entries[story.id]?.shelf == .watching)
     #expect(a.entries[story.id]?.favorite == true)
@@ -48,6 +55,10 @@ private let provider = RuleBinding(ruleID: "abc", source: "private-link", title:
         #expect(result.entries[companion.id]?.favorite == true)
         #expect(result.entries[story.id]?.progress[1]?.elapsed == 12)
         #expect(result.entries[story.id]?.progress[2]?.elapsed == 88)
+        for change in check.recentProgress {
+            #expect(change.showID == story.id && change.title == story.title)
+            #expect(change.kept == result.entries[story.id]?.progress[change.kept.episode])
+        }
         #expect(result.entries[story.id]?.groups == ["周末", "放松"])
         #expect(result.entries[story.id]?.binding == provider)
         #expect(result.searches == ["private"])
@@ -57,6 +68,26 @@ private let provider = RuleBinding(ruleID: "abc", source: "private-link", title:
     }
     local.edit(story) { $0.shelf = .paused }
     #expect(throws: MediaError.self) { try check.resolving(current: local, preferRemote: []) }
+}
+
+@Test func recentProgressOnlyPreviewsChangedPositions() throws {
+    let time = Date(timeIntervalSince1970: 100)
+    var local = MediaLibrary(), server = MediaLibrary()
+    local.edit(story) {
+        for episode in 1...6 {
+            $0.record(.init(episode: episode, elapsed: 20.1, updated: time.addingTimeInterval(Double(episode))))
+        }
+    }
+    server.edit(story) {
+        $0.record(.init(episode: 6, elapsed: 42, updated: time.addingTimeInterval(6)))
+        $0.record(.init(episode: 5, elapsed: 20.8, updated: time.addingTimeInterval(7)))
+        $0.record(.init(episode: 4, elapsed: 20.1, completed: true, updated: time.addingTimeInterval(8)))
+    }
+    let check = try LibraryComparison(local: local, incoming: server)
+    #expect(check.localProgress == 3 && check.remoteProgress == 2)
+    #expect(check.recentProgress.map(\.kept.episode) == [4, 3, 2])
+    #expect(check.recentProgress.first?.kept.completed == true)
+    #expect(check.recentProgress.last?.previous == nil)
 }
 
 @Test func invalidIncomingChangesCannotPoisonMerge() throws {
