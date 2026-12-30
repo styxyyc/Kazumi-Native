@@ -2,7 +2,7 @@
 
 [项目首页](README.md) · [用户安装说明](使用说明.md#安装到设备) · [贡献指南](CONTRIBUTING.md) · [测试报告](TEST_REPORT.md)
 
-以下内容供修改源码和运行测试的开发者使用。安装时可直接[下载 0.2.4 构建 8 的 IPA](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.2.4/Kazumi-0.2.4-build8-Unsigned.ipa)，重签后侧载。
+以下内容供修改源码和运行测试的开发者使用。安装请参阅[当前正式版下载与校验](README.md#安装到设备)。iPhone 和 iPad 的 IPA 需重签后侧载。
 
 ## Apple 三端检查
 

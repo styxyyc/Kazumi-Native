@@ -4,11 +4,11 @@
 
 ## 三端联合验收
 
-本次网络与播放恢复请使用[三端联合验收清单](NetworkAcceptance.md)，先在两个真实无代理网络执行 N01 和 N07，再核对其他故障、三小时长播和对象释放。使用当前分支构建。下文提到的旧安装包只适用于对应的历史版本。
+本次网络与播放恢复请使用[三端联合验收清单](NetworkAcceptance.md)，先在两个真实无代理网络执行 N01 和 N07，再核对其他故障、三小时长播和对象释放。验证源码时，请使用与待验版本对应的提交构建，并记录提交号。
 
 ## 安装
 
-从 [0.2.4 发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.2.4) 下载构建 8 的未签名 IPA，按[设备安装说明](../使用说明.md#安装到设备)重签并侧载。若从源码安装，先运行 `python3 Scripts/PrepareAssets.py`，然后按下列步骤操作。
+请参阅[当前正式版下载与校验](../README.md#安装到设备)，下载并校验未签名 IPA，按[设备安装说明](../使用说明.md#安装到设备)重签并侧载。若从源码安装，先运行 `python3 Scripts/PrepareAssets.py`，然后按下列步骤操作。
 
 1. 在装有对应 iOS SDK 的 Mac 上打开 [Kazumi.xcodeproj](../Kazumi.xcodeproj)。选择 Kazumi scheme 和应用目标，确认本地包 Core 已加载。仓库开发环境使用 Xcode 27.3。
 2. 按 [Apple 真机运行流程](https://developer.apple.com/documentation/xcode/running-your-app-on-simulated-or-physical-devices)连接并配对自己的设备。依系统提示在“设置 → 隐私与安全性”启用[开发者模式](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device)，重启后确认。如果暂时只想预览，选模拟器即可。
