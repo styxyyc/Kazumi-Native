@@ -372,6 +372,7 @@ private struct PlaybackDeck: View {
         )
         .accessibilityIdentifier("timeline")
         .frame(minHeight: 44)
+        .background(alignment: .top) { BulletDistribution(session: session) }
     }
 
     var body: some View {

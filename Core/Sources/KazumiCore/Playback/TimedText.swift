@@ -300,6 +300,34 @@ public struct BulletTrack: Sendable {
         comments = records.sorted { $0.time < $1.time }
     }
 
+    private static func commentFilter(_ blocked: String, hideFixed: Bool) -> (Bullet) -> Bool {
+        let filters = blocked.prefix(4096).components(separatedBy: CharacterSet(charactersIn: ",，\n")).compactMap(
+            \.nonEmpty
+        ).prefix(80)
+        return { bullet in
+            (!hideFixed || bullet.mode == .scroll)
+                && !filters.contains { bullet.text.localizedCaseInsensitiveContains($0) }
+        }
+    }
+
+    /// Count starts in [0, duration) after filtering, before lane collisions discard comments.
+    @concurrent public func distribution(
+        duration: Double, offset: Double, filtering blocked: String, hideFixed: Bool
+    ) async throws -> [Int] {
+        guard duration.isFinite, duration > 0, offset.isFinite else { return [] }
+        let include = Self.commentFilter(blocked, hideFixed: hideFixed)
+        var counts = [Int](repeating: 0, count: 64)
+        for bullet in comments {
+            try Task.checkCancellation()
+            let time = bullet.time + offset
+            if time >= duration { break }
+            guard time >= 0, include(bullet) else { continue }
+            let index = Int(time / duration * Double(counts.count))
+            counts[index] += 1
+        }
+        return counts.contains(where: { $0 > 0 }) ? counts : []
+    }
+
     public func layout(
         rows: Int, lifetime: Double, filtering blocked: String, hideFixed: Bool, width: Double = 420,
         fontSize: Double = 18
@@ -307,9 +335,7 @@ public struct BulletTrack: Sendable {
         guard lifetime.isFinite, lifetime > 0, width.isFinite, width > 0, fontSize.isFinite, fontSize > 0 else {
             return []
         }
-        let filters = blocked.prefix(4096).components(separatedBy: CharacterSet(charactersIn: ",，\n")).compactMap(
-            \.nonEmpty
-        ).prefix(80)
+        let include = Self.commentFilter(blocked, hideFixed: hideFixed)
         let count = min(24, max(1, rows))
         var exit = [Double](repeating: 0, count: count)
         var entered = [Double](repeating: 0, count: count)
@@ -317,8 +343,7 @@ public struct BulletTrack: Sendable {
         var result: [FlyingText] = []
         for bullet in comments {
             if Task.isCancelled { break }
-            guard !hideFixed || bullet.mode == .scroll else { continue }
-            if filters.contains(where: { bullet.text.localizedCaseInsensitiveContains($0) }) { continue }
+            guard include(bullet) else { continue }
             let fixed = bullet.mode != .scroll
             let duration = fixed ? min(lifetime, 4) : lifetime
             // A new comment must clear the right edge and cannot overtake its predecessor at the left.

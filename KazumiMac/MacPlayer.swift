@@ -342,6 +342,7 @@ private struct MacPlayer: View {
             .accessibilityLabel("播放进度")
             .accessibilityValue(MediaTime.string(time) + " / " + MediaTime.string(total))
             .accessibilityIdentifier("mediaProgress")
+            .background(alignment: .top) { BulletDistribution(session: session).offset(y: -7) }
             Text(MediaTime.string(total)).accessibilityIdentifier("duration")
                 .help("还剩 " + MediaTime.string(max(0, total - time)))
         }

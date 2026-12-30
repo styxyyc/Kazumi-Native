@@ -7,7 +7,9 @@ import Observation
 @MainActor @Observable
 final class EpisodeText {
     private(set) var subtitle: SubtitleTrack?
-    private(set) var bullets: BulletTrack?
+    private(set) var bullets: BulletTrack? {
+        didSet { distribution = nil }
+    }
     private(set) var remoteSubtitle: URL?
     private(set) var loading = false
     var issue: String?
@@ -19,6 +21,28 @@ final class EpisodeText {
     }
     var subtitleOffset: Double = 0 { didSet { persist(.subtitle) } }
     var bulletOffset: Double = 0 { didSet { persist(.comments) } }
+
+    // The controls disappear between taps. Keep one result, including an empty one,
+    // with the episode rather than the lifetime of the slider.
+    struct DistributionKey: Equatable {
+        let trackID: UUID
+        let duration: Double
+        let offset: Double
+        let blocked: String
+        let hideFixed: Bool
+    }
+    private(set) var distribution: (key: DistributionKey, counts: [Int])?
+
+    func prepareDistribution(_ key: DistributionKey) async {
+        guard distribution?.key != key, let bullets, bullets.id == key.trackID else { return }
+        guard
+            let counts = try? await bullets.distribution(
+                duration: key.duration, offset: key.offset, filtering: key.blocked, hideFixed: key.hideFixed),
+            !Task.isCancelled, self.bullets?.id == key.trackID, bulletOffset == key.offset,
+            engine.duration == key.duration
+        else { return }
+        distribution = (key, counts)
+    }
 
     private let engine: AppleEngine
     private let storage: OverlayFiles

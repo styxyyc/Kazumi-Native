@@ -69,8 +69,10 @@ import AVFoundation
             firstPosition = engine.position
             #if DEBUG && targetEnvironment(simulator)
             // Freeze the clock at the first displayed sample. firstPosition may move back before progress.
-            if ProcessInfo.processInfo.arguments.contains("-UITesting"),
+            let arguments = ProcessInfo.processInfo.arguments
+            if arguments.contains("-UITesting"),
                 UserDefaults.standard.string(forKey: "TestIntent") == "resume"
+                    || arguments.contains("-observeEpisodeRestart")
             {
                 firstDisplayedTimeForUITest = engine.player.currentTime().seconds
             }
