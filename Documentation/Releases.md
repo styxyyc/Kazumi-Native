@@ -6,6 +6,12 @@
 
 正式发版先核对候选提交的主线三端结果。若托管机排队满 15 分钟仍未分配，按[同一提交的本机标准验收](CI.md#发版前最多排队-15-分钟)放行并记录未执行项。真实编译或测试失败须先修复。
 
+## 0.4.6 · 构建 30
+
+[Apple 统一发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.4.6) · [打包源码 4b2d4d987fd3](https://github.com/styxyyc/Kazumi-Native/tree/4b2d4d987fd3090eb9f3e569d1ea918212ca3e63) · [附件校验清单](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.4.6/SHA256SUMS.txt)
+
+iPhone 和 iPad 共用未签名 IPA，Mac 使用临时签名的 DMG 或应用 ZIP。三端可用同一 Bangumi 账号同步追番，默认关闭，可选普通分集已看标记。新增追番查找，观看历史区分上次观看与下一次播放目标。排行榜只在本次打开期间按周期保留浏览位置。
+
 ## 0.4.5 · 构建 29
 
 [Apple 统一发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.4.5) · [打包源码 0e54ebd5b1b7](https://github.com/styxyyc/Kazumi-Native/tree/0e54ebd5b1b7b9f22d45105e08638f8d9530642d) · [附件校验清单](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.4.5/SHA256SUMS.txt)
