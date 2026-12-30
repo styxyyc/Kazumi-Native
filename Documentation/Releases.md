@@ -6,6 +6,12 @@
 
 正式发版先核对候选提交的主线三端结果。若托管机排队满 15 分钟仍未分配，按[同一提交的本机标准验收](CI.md#发版前最多排队-15-分钟)放行并记录未执行项。真实编译或测试失败须先修复。
 
+## 0.3.3 · 构建 17
+
+[Apple 统一发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.3.3) · [打包源码 8c52ad73a5be](https://github.com/styxyyc/Kazumi-Native/tree/8c52ad73a5be0442216635fab1d95afb2287a141) · [附件校验清单](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.3.3/SHA256SUMS.txt)
+
+iPhone 和 iPad 共用未签名 IPA，Mac 使用临时签名的 DMG 或应用 ZIP。HLS 下载尽量匹配首选语言，离线播放只列出实际保存的可用轨道。本地媒体显示分集观看进度。
+
 ## 0.3.2 · 构建 16
 
 [Apple 统一发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.3.2) · [打包源码 5c1038a1374a](https://github.com/styxyyc/Kazumi-Native/tree/5c1038a1374a0109740a30f48b13143429e1114d) · [附件校验清单](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.3.2/SHA256SUMS.txt)
