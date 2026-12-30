@@ -31,8 +31,7 @@ struct LibraryView: View {
             guard filter == "全部" || filter == item.shelf?.title || (filter == "喜爱" && item.favorite) else {
                 return false
             }
-            return needle.isEmpty || item.show.title.localizedStandardContains(needle)
-                || item.show.differentTitle?.localizedStandardContains(needle) == true
+            return needle.isEmpty || item.show.matchesLibraryTitle(needle)
         }
         let visible =
             nameSort

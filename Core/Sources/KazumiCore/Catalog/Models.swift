@@ -4,6 +4,8 @@ public struct Show: Codable, Hashable, Identifiable, Sendable {
     public let id: Int
     public var title: String
     public var original: String
+    /// Catalog names for local filtering and manual searches only.
+    public internal(set) var catalogAliases: [String]?
     public var image: URL?
     public var thumbnail: URL?
     public var summary: String
@@ -21,6 +23,11 @@ public struct Show: Codable, Hashable, Identifiable, Sendable {
     public var webURL: URL? { id > 0 ? URL(string: "https://bgm.tv/subject/\(id)") : nil }
     public var differentTitle: String? { original == title ? nil : original.nonEmpty }
     public var scoreLabel: String? { score.flatMap { $0 > 0 ? String(format: "%.1f", $0) : nil } }
+
+    public func matchesLibraryTitle(_ query: String) -> Bool {
+        title.localizedStandardContains(query) || differentTitle?.localizedStandardContains(query) == true
+            || catalogAliases?.contains { $0.localizedStandardContains(query) } == true
+    }
 
     public init(
         id: Int, title: String, original: String = "", image: URL? = nil, thumbnail: URL? = nil,
@@ -71,6 +78,30 @@ public struct Show: Codable, Hashable, Identifiable, Sendable {
             date: date == "0000-00-00" ? "" : date,
             format: json["platform"].text.nonEmpty ?? json["platform"]["type"].text, tags: Array(tags.prefix(12)),
             episodeCount: count > 0 ? count : nil, studio: agency, weekday: day)
+        catalogAliases = aliases(from: info)
+    }
+
+    private func aliases(from info: [JSONValue]) -> [String]? {
+        guard !info.isEmpty else { return nil }
+        func key(_ name: String) -> String {
+            name.folding(options: [.caseInsensitive, .widthInsensitive], locale: nil)
+        }
+        var seen = Set([key(title), key(original)])
+        var names: [String] = []
+        for field in info where field["key"] == .string("别名") {
+            let value = field["value"]
+            let items = if case .array(let list) = value { list } else { [value] }
+            for item in items {
+                let text = if case .object = item { item["v"] } else { item }
+                guard case .string(let raw) = text, let alias = raw.nonEmpty, alias.count <= 120,
+                    !alias.contains("://"), alias.rangeOfCharacter(from: .controlCharacters) == nil,
+                    seen.insert(key(alias)).inserted
+                else { continue }
+                names.append(alias)
+                if names.count == 8 { return names }
+            }
+        }
+        return names.isEmpty ? nil : names
     }
 
     public static func picture(_ value: String) -> URL? {

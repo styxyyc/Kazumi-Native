@@ -171,8 +171,7 @@ struct MacCollectionView: View {
         let needle = query.trimmed
         return entries.filter { entry in
             guard shelf == nil || shelf == entry.shelf else { return false }
-            return needle.isEmpty || entry.show.title.localizedStandardContains(needle)
-                || entry.show.differentTitle?.localizedStandardContains(needle) == true
+            return needle.isEmpty || entry.show.matchesLibraryTitle(needle)
                 || entry.files.values.contains { $0.displayName.localizedStandardContains(needle) }
         }.sorted(using: order)
     }

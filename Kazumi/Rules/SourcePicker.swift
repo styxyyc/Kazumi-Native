@@ -546,7 +546,10 @@ struct RuleSearchPage: View {
             }
         }
         .sheet(item: $editingTitle) { item in
-            SourceTitleEditor(item: item, original: request?.show.differentTitle, title: item.keyword) { title in
+            SourceTitleEditor(
+                item: item, original: request?.show.differentTitle,
+                aliases: request?.show.catalogAliases ?? [], title: item.keyword
+            ) { title in
                 guard canEdit(item) else { return }
                 if item.hits.isEmpty {
                     search.search(title, only: item.id, transport: app.ruleTransport)
@@ -718,6 +721,7 @@ struct RuleSearchPage: View {
 private struct SourceTitleEditor: View {
     let item: SourceSearch.Result
     let original: String?
+    let aliases: [String]
     @State var title: String
     let search: (String) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -735,6 +739,15 @@ private struct SourceTitleEditor: View {
                     if let original, original != title.trimmed {
                         Button("使用原名 · " + original) { title = original }
                             .accessibilityIdentifier("useOriginalSourceTitle")
+                    }
+                    if !aliases.isEmpty {
+                        Menu("选择别名") {
+                            ForEach(aliases, id: \.self) { alias in
+                                Button(alias) { title = alias }
+                            }
+                        }
+                        .accessibilityHint("选中后只填入片名，确认搜索后才发送")
+                        .accessibilityIdentifier("chooseSourceAlias")
                     }
                 } header: {
                     Text("仅搜索“\(item.provider.name)”")

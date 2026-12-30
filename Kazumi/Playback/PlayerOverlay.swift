@@ -127,6 +127,32 @@ private struct ScriptCaptionCanvas: View, Equatable {
     }
 }
 
+struct ScrubReturnButton: View {
+    let session: PlaybackSession
+
+    var body: some View {
+        if let time = session.scrubReturnTime {
+            let position = MediaTime.string(time)
+            Button {
+                session.returnFromScrub()
+            } label: {
+                Label("回到 \(position)", systemImage: "arrow.uturn.backward")
+                    .labelStyle(.titleAndIcon)
+                    .font(.subheadline.monospacedDigit().weight(.semibold))
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                    .padding(.horizontal, 14).frame(minHeight: 44)
+                    .background(.black.opacity(0.72), in: Capsule())
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.white)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            .accessibilityLabel("回到拖动前的位置，\(position)")
+            .accessibilityIdentifier("returnFromScrub")
+        }
+    }
+}
+
 /// Draw inside the existing slider's background. Only the native slider handles input.
 struct BulletDistribution: View {
     let session: PlaybackSession

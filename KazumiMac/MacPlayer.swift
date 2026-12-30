@@ -91,7 +91,13 @@ private struct MacPlayer: View {
                         UpNextPrompt(session: session)
                             .padding(22).frame(maxHeight: .infinity, alignment: .bottom)
                     }
-                    if !recovery { feedback }
+                    if !recovery {
+                        feedback
+                        // Stay below the header even when hovering reveals the controls.
+                        ScrubReturnButton(session: session)
+                            .padding(.leading, 18).padding(.top, 96)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    }
                 }
             }
             .onContinuousHover { phase in

@@ -46,6 +46,8 @@ final class PlaybackSession {
     var seeking: Double? {
         didSet { if seeking == nil { allowsStreamPreview = false } }
     }
+    @ObservationIgnored private var scrubStart: Double?
+    private var returnPoint: Double?
     var allowsStreamPreview = false
     var banner: String?
     var showNext = false
@@ -712,6 +714,7 @@ final class PlaybackSession {
 
     func seek(to time: Double) {
         guard !closed, time.isFinite else { return }
+        clearScrubReturn()
         if renderer.active { renderer.seek(to: time); return }
         guard engine.hasTimeline, renderer.stage != .loading else { return }
         coordinator.prepareForSeek(self)
@@ -724,10 +727,38 @@ final class PlaybackSession {
         armDismissal()
     }
 
+    private var canReturnFromScrub: Bool {
+        guard let duration = engine.player.currentItem?.duration, duration.isNumeric, duration.seconds > 0 else {
+            return false
+        }
+        return !closed && !finished && !locked && !showingSheet && !together.active
+            && !renderer.active && !renderer.preparing && !picture.active && !engine.player.isExternalPlaybackActive
+            && engine.ready && issue == nil
+    }
+
+    var scrubReturnTime: Double? {
+        guard let returnPoint, seeking == nil, canReturnFromScrub else { return nil }
+        return returnPoint
+    }
+
+    func returnFromScrub() {
+        guard let time = scrubReturnTime else { return }
+        seek(to: time)
+    }
+
+    func clearScrubReturn() {
+        timers.cancelScrubReturn()
+        scrubStart = nil
+        returnPoint = nil
+    }
+
     func scrubbing(_ active: Bool) {
         guard !closed, !renderer.active else { return }
         if active {
+            clearScrubReturn()
             guard engine.hasTimeline, engine.duration > 0 else { return }
+            // A slider may have already written the new value into seeking.
+            if canReturnFromScrub { scrubStart = engine.position }
             coordinator.prepareForSeek(self)
             intent.hold(.scrub, true)
             fastForward(false)
@@ -741,6 +772,12 @@ final class PlaybackSession {
             finished = false; showNext = false
             engine.seek(time)
             seeking = nil
+            // seek records the clamped target immediately, even if the frame is still loading.
+            if let start = scrubStart, time.isFinite, abs(engine.position - start) >= 10, canReturnFromScrub {
+                returnPoint = start
+                timers.expireScrubReturn(in: self)
+            }
+            scrubStart = nil
             intent.hold(.scrub, false)
             save()
             applyIntent()
@@ -750,6 +787,7 @@ final class PlaybackSession {
         }
     }
     func cancelScrubbing() {
+        clearScrubReturn()
         guard seeking != nil else { return }
         seeking = nil
         intent.hold(.scrub, false)
@@ -916,6 +954,7 @@ final class PlaybackSession {
 
     func stop() {
         guard !closed else { return }
+        clearScrubReturn()
         together.leave()
         save()
         renderer.invalidate()

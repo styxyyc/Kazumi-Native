@@ -79,6 +79,10 @@ struct PlayerView: View {
                                     PlaybackRecovery(session: session, sheet: $sheet)
                                 } else {
                                     Spacer(minLength: 0)
+                                        .frame(maxWidth: .infinity)
+                                        .overlay(alignment: .topLeading) {
+                                            ScrubReturnButton(session: session)
+                                        }
                                     if session.showNext, let number = session.nextNumber {
                                         let label = session.queue.request.episodeLabel(number)
                                         Button("播放" + label, systemImage: "forward.end.fill") {
@@ -103,6 +107,9 @@ struct PlayerView: View {
                             .transition(.opacity)
                         }
                     } else {
+                        ScrubReturnButton(session: session)
+                            .padding(.horizontal, landscape ? 18 : 14).padding(.top, 12)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                         UpNextPrompt(session: session)
                             .padding(.horizontal, 20).padding(.bottom, 22)
                             .frame(maxHeight: .infinity, alignment: .bottom)
