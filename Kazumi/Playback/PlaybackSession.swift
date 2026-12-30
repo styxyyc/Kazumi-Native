@@ -43,7 +43,10 @@ final class PlaybackSession {
     var controls = true
     var fill = false
     var locked = false
-    var seeking: Double?
+    var seeking: Double? {
+        didSet { if seeking == nil { allowsStreamPreview = false } }
+    }
+    var allowsStreamPreview = false
     var banner: String?
     var showNext = false
     private(set) var stopAfterCurrent = false
@@ -729,6 +732,7 @@ final class PlaybackSession {
             intent.hold(.scrub, true)
             fastForward(false)
             engine.setPlaying(false)
+            allowsStreamPreview = engine.hasNetworkStream
             if seeking == nil { seeking = engine.position }
             timers.keepVisible()
         } else {
@@ -793,6 +797,7 @@ final class PlaybackSession {
     func interruption(began: Bool, mayResume: Bool) {
         guard !closed, !renderer.active else { return }
         if began {
+            allowsStreamPreview = false
             intent.interrupt(sharing: together.active)
             together.leave()
             coordinator.cancel()
@@ -808,6 +813,7 @@ final class PlaybackSession {
 
     func outputDisconnected() {
         guard !closed, !renderer.active else { return }
+        allowsStreamPreview = false
         together.leave()
         if intent.requested || engine.intendsPlayback {
             play(false)
@@ -938,6 +944,7 @@ extension PlaybackSession {
 
     func networkChanged(configurationChanged: Bool, snapshot: NetworkSnapshot = CatalogRouting.shared.snapshot) {
         guard !closed, !track.url.isFileURL else { return }
+        allowsStreamPreview = false
         if let pendingMP4, pendingMP4.epoch != snapshot.transportEpoch {
             failOpening(.init(.preparing, .init(.policy, proxy: true)))
             return

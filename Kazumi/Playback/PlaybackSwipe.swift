@@ -3,8 +3,29 @@ import Foundation
 /// The initial direction owns the entire touch, including vertical movement during a seek.
 enum PlaybackSwipe {
     case skip(start: Double, anchor: CGPoint, fine: Bool = false)
+    enum Level { case brightness, volume }
+    case level(Level, start: CGFloat, value: CGFloat)
     case close
     case ignore
+
+    static func vertical(
+        from point: CGPoint, translation: CGSize, in size: CGSize, brightness: CGFloat?, volume: CGFloat
+    ) -> Self {
+        guard abs(translation.height) > 1.8 * abs(translation.width) else { return .ignore }
+        if point.y <= max(72, size.height * 0.18) {
+            return translation.height > 0 ? .close : .ignore
+        }
+        if point.x < size.width / 2 {
+            guard let brightness else { return .ignore }
+            return .level(.brightness, start: brightness, value: brightness)
+        }
+        return .level(.volume, start: volume, value: volume)
+    }
+
+    static func adjusted(_ start: CGFloat, translation: CGFloat, height: CGFloat) -> CGFloat {
+        let span = min(500, max(180, height * 0.65))
+        return min(1, max(0, start - translation / span))
+    }
 
     private static let minimumLift: CGFloat = 36
 

@@ -162,6 +162,9 @@ struct PlayerPreferences: View {
     @AppStorage("showPlaybackInfo") private var playbackInfo = true
     @AppStorage("autoPiP") private var pip = false
     @AppStorage("swipeToSeek") private var swipe = true
+    #if os(iOS)
+    @AppStorage("brightnessVolumeGesture") private var adjustLevels = true
+    #endif
     @AppStorage("holdToSpeed") private var hold = true
     @AppStorage("subtitleSize") private var subtitleSize = 19.0
     @AppStorage("subtitleOutline") private var outline = true
@@ -186,11 +189,22 @@ struct PlayerPreferences: View {
             #if os(iOS)
             Section {
                 Toggle("横滑调整播放位置", isOn: $swipe)
+                Toggle("竖滑调亮度和音量", isOn: $adjustLevels)
                 Toggle("长按临时加速", isOn: $hold)
             } header: {
                 Text("播放手势")
             } footer: {
-                Text("轻点显隐控制，双击两侧前进或后退，双击中央播放或暂停。双指缩放切换画幅，向下滑动退出。键盘支持空格、左右方向键和 Esc。")
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("轻点显隐控制，双击两侧前进或后退，双击中央播放或暂停。双指缩放切换画幅。")
+                    if swipe { Text("横滑时上移可微调进度。") }
+                    if adjustLevels {
+                        Text("左半屏上下滑动调亮度，右半屏调播放器音量，不改变系统音量。退出播放或离开前台时恢复亮度。")
+                        Text("从画面顶部下滑收起播放器。")
+                    } else {
+                        Text("在画面上向下滑动可收起播放器。")
+                    }
+                    Text("键盘支持空格、左右方向键和 Esc。")
+                }
             }
             #else
             Section {

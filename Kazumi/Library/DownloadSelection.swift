@@ -60,6 +60,21 @@ struct DownloadSelection: View {
                         ForEach(0..<pageCount, id: \.self) { index in Text(title(index)).tag(index) }
                     }
                 }
+                if let retry = current.retrySelection(in: queue.tracks) {
+                    Button {
+                        selected = retry.numbers
+                        page = retry.firstIndex / pageSize
+                    } label: {
+                        Text("只选失败的 \(retry.numbers.count) 集")
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("只选本作当前线路所有页面中下载失败的 \(retry.numbers.count) 集")
+                    .accessibilityHint("替换当前选择，跳到首个失败分集所在页。下载仍需确认。")
+                    .accessibilityIdentifier("offlineSelectFailed")
+                }
                 if !available.isEmpty || !selected.isEmpty {
                     HStack {
                         Button(all ? (pageCount > 1 ? "取消本页" : "取消全选") : (pageCount > 1 ? "全选本页" : "全选")) {

@@ -5,7 +5,11 @@ import SwiftUI
 struct PlaybackGestures: View {
     let session: PlaybackSession
     let skip: Int
+    let rotation: PlaybackRotation
+    @Environment(\.scenePhase) private var phase
+    @State private var brightness = PlaybackBrightness()
     @AppStorage("swipeToSeek") private var swipeToSeek = true
+    @AppStorage("brightnessVolumeGesture") private var adjustLevels = true
     @AppStorage("holdToSpeed") private var hold = true
     @GestureState private var pressing = false
     @GestureState private var dragging = false
@@ -50,7 +54,20 @@ struct PlaybackGestures: View {
                 .onChange(of: session.showingSheet) { _, open in
                     if open { cancel() }
                 }
-                .onDisappear { cancel() }
+                .onChange(of: adjustLevels) { _, enabled in
+                    if !enabled {
+                        if case .level = motion { motion = .ignore }
+                        brightness.restore()
+                    }
+                }
+                .onChange(of: session.locked) { _, locked in if locked { cancel() } }
+                .onChange(of: session.picture.active) { _, active in
+                    if active { cancel(); brightness.restore() }
+                }
+                .onChange(of: phase) { _, phase in
+                    if phase != .active { cancel(); brightness.restore() }
+                }
+                .onDisappear { cancel(); brightness.restore() }
                 .accessibilityElement()
                 .accessibilityLabel("播放画面")
                 .accessibilityIdentifier("videoGestures")
@@ -96,32 +113,61 @@ struct PlaybackGestures: View {
             }
     }
 
+    private var acceptsDrag: Bool {
+        phase == .active && !session.locked && !session.showingSheet && session.notice == nil
+            && !zooming && !pressing && !UIAccessibility.isVoiceOverRunning && session.issue == nil
+    }
+
+    private var localPlayback: Bool {
+        !session.picture.active && !session.renderer.active && !session.engine.player.isExternalPlaybackActive
+    }
+
     private func swipe(_ size: CGSize) -> some Gesture {
         DragGesture(minimumDistance: 18)
             .updating($dragging) { _, state, _ in state = true }
             .onChanged { value in
-                guard !session.locked, !session.showingSheet, !zooming, !pressing,
-                    !UIAccessibility.isVoiceOverRunning, session.issue == nil
-                else { return }
+                guard acceptsDrag else {
+                    cancel()
+                    motion = .ignore
+                    return
+                }
                 let x = value.translation.width, y = value.translation.height
                 if motion == nil {
+                    guard session.seeking == nil else { motion = .ignore; return }
                     if swipeToSeek && abs(x) > 1.45 * abs(y) && session.engine.hasTimeline
                         && session.engine.duration > 0
                     {
                         motion = .skip(start: session.engine.position, anchor: value.startLocation)
                         session.scrubbing(true)
-                    } else if y > 1.7 * abs(x) {
-                        motion = .close
+                    } else if !adjustLevels {
+                        motion = y > 1.7 * abs(x) ? .close : .ignore
                     } else {
-                        motion = .ignore
+                        motion = .vertical(
+                            from: value.startLocation, translation: value.translation, in: size,
+                            brightness: localPlayback && value.startLocation.x < size.width / 2
+                                ? brightness.initial(in: rotation.scene) : nil,
+                            volume: CGFloat(session.engine.player.volume))
                     }
                 }
-                if let time = motion?.preview(at: value.location, in: size, duration: session.engine.duration) {
+                if case let .level(control, start, _) = motion {
+                    guard localPlayback, session.seeking == nil else { motion = .ignore; return }
+                    let level = PlaybackSwipe.adjusted(start, translation: y, height: size.height)
+                    switch control {
+                    case .brightness:
+                        guard brightness.apply(level, in: rotation.scene) else {
+                            motion = .ignore
+                            return
+                        }
+                    case .volume:
+                        session.engine.player.volume = Float(level)
+                    }
+                    motion = .level(control, start: start, value: level)
+                } else if let time = motion?.preview(at: value.location, in: size, duration: session.engine.duration) {
                     session.seeking = time
                 }
             }
             .onEnded { value in
-                guard !session.locked, !zooming, !pressing else { cancel(); return }
+                guard acceptsDrag else { cancel(); return }
                 switch motion {
                 case .skip: session.scrubbing(false)
                 case .close
@@ -137,5 +183,46 @@ struct PlaybackGestures: View {
     private func cancel() {
         if case .skip = motion { session.cancelScrubbing() }
         motion = nil
+    }
+}
+
+/// Only undo brightness changes that still belong to this player.
+@MainActor private final class PlaybackBrightness {
+    private weak var display: UIScreen?
+    private var original: CGFloat = 0
+    private var applied: CGFloat = 0
+
+    private func screen(in scene: UIWindowScene?) -> UIScreen? {
+        // UIKit supports brightness on the built-in display only. Never target a different scene.
+        guard let scene, scene.activationState == .foregroundActive, scene.screen === UIScreen.main else { return nil }
+        return scene.screen
+    }
+
+    func initial(in scene: UIWindowScene?) -> CGFloat? {
+        guard let screen = screen(in: scene) else { return nil }
+        let current = screen.brightness
+        if display !== screen || current != applied { display = nil }
+        applied = current
+        return current
+    }
+
+    func apply(_ value: CGFloat, in scene: UIWindowScene?) -> Bool {
+        guard let screen = screen(in: scene) else { return false }
+        guard screen.brightness == applied else {
+            display = nil
+            return false
+        }
+        guard value != applied else { return true }
+        if display == nil { original = applied }
+        screen.brightness = value
+        applied = screen.brightness
+        display = applied == original ? nil : screen
+        return true
+    }
+
+    func restore() {
+        defer { display = nil }
+        guard let display, display.brightness == applied else { return }
+        display.brightness = original
     }
 }
