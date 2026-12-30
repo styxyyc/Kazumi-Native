@@ -124,6 +124,74 @@ final class ServiceIntegrationTests: XCTestCase {
         XCTAssertEqual(try LibraryDisk.load(path).entries[201]?.shelf, .finished)
     }
 
+    #if os(iOS)
+    private actor TrackingService: BangumiTracking {
+        let show = Show(id: 21, title: "模拟条目")
+        private let viewer: BangumiProfile
+        private(set) var writes: [BangumiRating] = []
+        private var current: BangumiRating {
+            writes.last ?? BangumiRating(shelf: .watching, score: 8, isPrivate: false)
+        }
+
+        init(_ viewer: BangumiProfile) { self.viewer = viewer }
+
+        func profile() async throws -> BangumiProfile { viewer }
+        func trackedSubjects(_ profile: BangumiProfile) async throws -> [TrackedSubject] {
+            [.init(id: show.id, show: show, rating: current, watchedCount: 0, updatedAt: "1")]
+        }
+        func rating(_ id: Int, profile: BangumiProfile) async throws -> BangumiRating? {
+            id == show.id ? current : nil
+        }
+        func update(
+            _ id: Int, profile: BangumiProfile, from previous: BangumiRating?, to next: BangumiRating
+        ) async throws {
+            guard id == show.id, profile == viewer, previous == current else { throw MediaError.unexpectedData }
+            writes.append(next)
+        }
+        func trackedEpisodes(_ id: Int) async throws -> [TrackedEpisode] { throw MediaError.unexpectedData }
+        func updateEpisodes(
+            _ id: Int, profile: BangumiProfile, from previous: [TrackedEpisode], watched: Bool
+        ) async throws { throw MediaError.unexpectedData }
+    }
+
+    func testBangumiTrackingRequiresConsentAndStopsOnDisconnect() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(
+            path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let model = AppModel(store: folder.appending(path: "library.json"))
+        let profile = try JSONDecoder().decode(
+            BangumiProfile.self, from: Data(#"{"id":10,"username":"local","nickname":"甲"}"#.utf8))
+        let server = TrackingService(profile)
+        let accountChanged = try XCTUnwrap(model.services.accountChanged)
+        accountChanged(server, profile)
+        XCTAssertEqual(model.tracking.accountID, profile.id)
+        XCTAssertFalse(model.tracking.enabled)
+        XCTAssertNil(model.tracking.request())
+        model.setShelf(Show(id: 33, title: "仅本机"), .wish)
+
+        model.tracking.enable(episodes: false)
+        let pull = try XCTUnwrap(model.tracking.request())
+        await pull.value
+        XCTAssertNil(model.tracking.issue)
+        XCTAssertEqual(model.library.entries[server.show.id]?.shelf, .watching)
+
+        model.setShelf(server.show, .paused)
+        let push = try XCTUnwrap(model.tracking.request())
+        await push.value
+        XCTAssertNil(model.tracking.issue)
+        let writes = await server.writes
+        XCTAssertEqual(writes, [BangumiRating(shelf: .paused, score: 8, isPrivate: false)])
+
+        accountChanged(nil, nil)
+        XCTAssertNil(model.tracking.accountID)
+        XCTAssertFalse(model.tracking.enabled)
+        XCTAssertNil(model.tracking.request())
+        accountChanged(server, profile)
+        XCTAssertFalse(model.tracking.enabled)
+        XCTAssertNil(model.tracking.request())
+    }
+    #endif
+
     func testIsolatedKeychainLifecycleAndConsent() async throws {
         let namespace = "app.kazuminative.tests." + UUID().uuidString
         let vault = CredentialVault(service: namespace)

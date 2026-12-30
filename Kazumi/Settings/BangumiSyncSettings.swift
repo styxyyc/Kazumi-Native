@@ -2,11 +2,23 @@ import KazumiCore
 import SwiftUI
 
 struct BangumiSyncSettings: View {
+    static let sharingNote = "与官方 Kazumi 使用同一 Bangumi 账号并在两端开启同步，可共享已同步到 Bangumi 的追番状态。"
     let profile: BangumiProfile
     @Environment(AppModel.self) private var app
     @State private var confirmStart = false
     @State private var confirmStopEpisodes = false
     private var sync: BangumiSync { app.tracking }
+
+    private var startMessage: String {
+        var message = "开启后会读取线上追番，自动提交此后在本机修改的状态。新收藏仅自己可见，已有本机追番需另选上传。"
+        if !sync.journal.pending.isEmpty {
+            message += "上次待提交的追番状态会继续同步。"
+        }
+        if !sync.journal.changes.isEmpty {
+            message += "只同步追番状态会放弃待提交的分集修改，选择同时同步分集则继续提交。"
+        }
+        return message
+    }
 
     var body: some View {
         Section {
@@ -24,11 +36,11 @@ struct BangumiSyncSettings: View {
                 "与 \(profile.nickname) 同步追番？", isPresented: $confirmStart,
                 titleVisibility: .visible
             ) {
-                Button("同步追番和已看分集") { sync.enable(episodes: true) }
                 Button("只同步追番状态") { sync.enable(episodes: false) }
+                Button("同步追番和已看分集") { sync.enable(episodes: true) }
                 Button("取消", role: .cancel) {}
             } message: {
-                Text("首次同步会读取线上追番。此后在本机修改状态会自动提交，新建收藏仅自己可见。已有本机追番需另行选择上传。")
+                Text(startMessage)
             }
             if sync.enabled {
                 Toggle(
@@ -79,7 +91,9 @@ struct BangumiSyncSettings: View {
                     ExistingTracking(profile: profile)
                 } label: {
                     Label("选择已有本机追番上传", systemImage: "square.and.arrow.up")
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+                .accessibilityIdentifier("bangumiExistingTracking")
                 if !sync.journal.suppressed.isEmpty {
                     Button("恢复本机取消的追番（\(sync.journal.suppressed.count)）") { sync.restoreHidden() }
                         .disabled(sync.busy)
@@ -92,13 +106,19 @@ struct BangumiSyncSettings: View {
         } header: {
             Text("跨设备追番")
         } footer: {
-            if sync.enabled {
-                Text(
-                    "在使用同一 Bangumi 账号的设备上分别开启。在看、想看、看完、搁置和抛弃会双向更新。取消追番只影响本机，线上删除请前往 Bangumi。具体播放位置、私人视频、片单和来源保留在本机。"
-                )
-            } else {
-                Text("默认只保存在本机。开启后自动检查线上改动，离线时保留待提交的修改。更改追番状态不会修改已有评分和可见范围。")
+            VStack(alignment: .leading, spacing: 6) {
+                Text(Self.sharingNote)
+                if sync.enabled {
+                    Text("想看、在看、看完、搁置和抛弃会双向更新。取消追番只影响本机，删除线上收藏请前往 Bangumi。")
+                    if sync.episodes {
+                        Text("分集只同步普通集的已看标记，不同步播放秒数。")
+                    }
+                } else {
+                    Text("同步默认关闭。开启后可选同步普通分集的已看标记。已有本机追番需另行选择上传。")
+                }
+                Text("同步不会更改已有评分或可见范围，也不会上传私人视频、片单、来源或具体播放位置。")
             }
+            .fixedSize(horizontal: false, vertical: true)
         }
 
         if sync.enabled && !sync.journal.conflicts.isEmpty {
@@ -109,13 +129,18 @@ struct BangumiSyncSettings: View {
                             Text(app.library.entries[id]?.show.title ?? "Bangumi 条目 \(id)").font(.headline)
                             Text("本机  \(conflict.local?.title ?? "未追番")　·　线上  \(conflict.remote?.title ?? "未追番")")
                                 .foregroundStyle(.secondary)
-                            if conflict.remote == nil, sync.journal.changes[id] != nil {
-                                Text("线上已删除。保留本机会重新创建私密收藏并提交已看标记，采用线上会放弃待传分集。")
+                            if conflict.local == nil {
+                                Text("保留本机将维持未追番，不会删除线上收藏。")
+                                    .font(.callout).foregroundStyle(.secondary)
+                            } else if conflict.remote == nil {
+                                Text(sync.journal.changes[id] == nil
+                                    ? "保留本机会新建私密收藏，采用线上会在本机取消追番。"
+                                    : "保留本机会新建私密收藏并提交已看标记，采用线上会取消本机追番并放弃待传分集。")
                                     .font(.callout).foregroundStyle(.secondary)
                             }
-                            HStack {
-                                Button("保留本机") { sync.resolve(id, conflict: conflict, useLocal: true) }
-                                Button("采用线上") { sync.resolve(id, conflict: conflict, useLocal: false) }
+                            ViewThatFits(in: .horizontal) {
+                                HStack { choices(id, conflict) }.fixedSize(horizontal: true, vertical: false)
+                                VStack(alignment: .leading) { choices(id, conflict) }
                             }.buttonStyle(.bordered).disabled(sync.busy)
                         }
                         .padding(.vertical, 4)
@@ -124,9 +149,14 @@ struct BangumiSyncSettings: View {
             } header: {
                 Text("状态不同，等待选择")
             } footer: {
-                Text("保留本机将按本机状态更新线上收藏。采用线上只更新本机追番状态，保留具体播放位置。")
+                Text("本机有追番时，保留本机会将该状态提交到 Bangumi。采用线上会按线上状态更新本机。两种选择都保留具体播放位置。")
             }
         }
+    }
+
+    @ViewBuilder private func choices(_ id: Int, _ conflict: TrackingJournal.Conflict) -> some View {
+        Button("保留本机") { sync.resolve(id, conflict: conflict, useLocal: true) }
+        Button("采用线上") { sync.resolve(id, conflict: conflict, useLocal: false) }
     }
 }
 
@@ -157,15 +187,17 @@ private struct ExistingTracking: View {
             Section {
                 if sync.episodes {
                     Toggle("同时上传已看分集", isOn: $includeEpisodes)
+                        .accessibilityIdentifier("bangumiUploadEpisodes")
                 }
                 Button("上传所选 \(selected.count) 部", systemImage: "square.and.arrow.up") { confirm = true }
                     .disabled(!ready || selected.isEmpty)
+                    .accessibilityIdentifier("bangumiUploadSelected")
                     .confirmationDialog(
                         "向 \(profile.nickname) 提交所选 \(selected.count) 部追番？",
                         isPresented: $confirm, titleVisibility: .visible
                     ) {
                         Button("确认提交") {
-                            guard ready else { return }
+                            guard sync.enabled, sync.accountID == profile.id, !sync.busy else { return }
                             sync.includeExisting(selected, withEpisodes: includeEpisodes)
                             dismiss()
                         }

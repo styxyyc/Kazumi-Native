@@ -19,12 +19,18 @@ struct AccountSettings: View {
                 } footer: {
                     Text("在番剧详情的“更多”里可修改 Bangumi 收藏、评分和可见范围。")
                 }
-                #if os(macOS)
                 BangumiSyncSettings(profile: profile)
                     .id(profile.id)
-                #endif
                 Section {
                     Button("断开 Bangumi", role: .destructive) { confirmLeave = true }
+                        .confirmationDialog("断开 Bangumi 并删除本机令牌？", isPresented: $confirmLeave, titleVisibility: .visible) {
+                            Button("断开连接", role: .destructive) {
+                                app.tracking.pause()
+                                Task {
+                                    do { try await app.services.removeBangumi() } catch { notice = readableError(error) }
+                                }
+                            }
+                        }
                 } footer: {
                     Text("断开将删除本机的令牌，已导入的收藏会保留。若需撤销令牌，请前往 Bangumi 管理。")
                 }
@@ -34,13 +40,9 @@ struct AccountSettings: View {
                 }
                 Section {
                     Label("首次验证只会读取你的个人资料。", systemImage: "person.crop.circle")
-                    #if os(macOS)
-                    Label("连接后可选择开启双向追番同步。", systemImage: "arrow.triangle.2.circlepath")
-                    Label("具体播放位置、片单和私人视频保留在本机。", systemImage: "checkmark.shield")
-                    #else
-                    Label("追番、播放历史和片单默认仅保存在本机。", systemImage: "iphone")
-                    Label("在线写入前会再次确认作品和可见范围。", systemImage: "checkmark.shield")
-                    #endif
+                    Label("连接不会开启追番同步，也不会上传已有收藏。", systemImage: "checkmark.shield")
+                    Label(BangumiSyncSettings.sharingNote, systemImage: "arrow.triangle.2.circlepath")
+                        .fixedSize(horizontal: false, vertical: true)
                 }.font(.subheadline)
             }
             Section {
@@ -49,14 +51,6 @@ struct AccountSettings: View {
         }
         .navigationTitle("Bangumi")
         .sheet(isPresented: $importing) { CollectionImport() }
-        .confirmationDialog("断开 Bangumi 并删除本机令牌？", isPresented: $confirmLeave, titleVisibility: .visible) {
-            Button("断开连接", role: .destructive) {
-                app.tracking.pause()
-                Task {
-                    do { try await app.services.removeBangumi() } catch { notice = readableError(error) }
-                }
-            }
-        }
         .statusMessage($notice)
     }
 }
