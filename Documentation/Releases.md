@@ -6,6 +6,12 @@
 
 正式发版先核对候选提交的主线三端结果。若托管机排队满 15 分钟仍未分配，按[同一提交的本机标准验收](CI.md#发版前最多排队-15-分钟)放行并记录未执行项。真实编译或测试失败须先修复。
 
+## 0.4.8 · 构建 32
+
+[Apple 统一发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.4.8) · [打包源码 bcd296c97304](https://github.com/styxyyc/Kazumi-Native/tree/bcd296c9730409d39b7d2db1ee03951ec939c36d) · [附件校验清单](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.4.8/SHA256SUMS.txt)
+
+iPhone 和 iPad 共用未签名 IPA，Mac 使用临时签名的 DMG 或应用 ZIP。三端均可在随附规则详情离线安装当前一条。主动检测时，只有示例片名唯一匹配才核对分集列表是否含第 1 集，不请求视频。离线测试可查看 XPath 匹配行、线路和分集统计，改选来源只重新解析分集。
+
 ## 0.4.7 · 构建 31
 
 [Apple 统一发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.4.7) · [打包源码 798535c67f4f](https://github.com/styxyyc/Kazumi-Native/tree/798535c67f4f113d7b11191eeb74ee07bc29ca12) · [附件校验清单](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.4.7/SHA256SUMS.txt)
