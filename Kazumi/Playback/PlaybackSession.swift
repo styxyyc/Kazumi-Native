@@ -1110,6 +1110,14 @@ extension PlaybackSession {
             && engine.failure?.blocksAutomaticRetry != true
     }
 
+    var canSkipStallWindow: Bool {
+        #if os(macOS)
+        // Preserve startup and relay timing. A later segment can expire ahead of the playhead.
+        guard !awaitingFrame, !engine.usesRelay else { return false }
+        #endif
+        return engine.failure != nil
+    }
+
     // A watchdog tick during a long drag must not discard a paused decoder.
     // Ignore only the scrub hold. Audio, sheet, handoff and user pause still win.
     var mayKeepStandbyForSeek: Bool {
@@ -1135,9 +1143,7 @@ extension PlaybackSession {
     // same player clock for stall detection, the trial seek and the handoff.
     var mediaPosition: Double {
         let time = engine.player.currentTime().seconds
-        #if os(iOS)
         if engine.problem != nil, !time.isFinite || time < 0.1 { return engine.position }
-        #endif
         return time.isFinite && time >= 0 ? time : engine.position
     }
 

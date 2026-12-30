@@ -7,15 +7,77 @@ struct SavedEpisodeSource: Equatable {
     let rule: SourceRule
 
     @MainActor init?(showID: Int, app: AppModel) {
-        guard showID > 0, let entry = app.library.entries[showID],
-            let binding = entry.binding, binding.source.nonEmpty != nil,
+        guard showID > 0, let entry = app.library.entries[showID] else { return nil }
+        self.init(entry: entry, app: app)
+        guard app.preferredSource(entry, episode: entry.nextEpisode) == .provider else { return nil }
+    }
+
+    @MainActor fileprivate init?(entry: LibraryEntry, app: AppModel) {
+        guard let binding = entry.binding, binding.source.nonEmpty != nil,
             binding.numbering == nil || binding.numbering == .labels,
-            app.preferredSource(entry, episode: entry.nextEpisode) == .provider,
             let rule = app.ruleStore.enabled.first(where: { $0.id == binding.ruleID })
         else { return nil }
-        self.showID = showID
+        showID = entry.id
         self.binding = binding
         self.rule = rule
+    }
+}
+
+struct FollowedEpisodeCheck: Identifiable, Equatable {
+    let show: Show
+    let number: Int
+    let source: SavedEpisodeSource
+    var id: Int { show.id }
+
+    @MainActor init?(entry: LibraryEntry, app: AppModel) {
+        guard entry.id > 0, entry.shelf == .watching,
+            entry.progress.values.contains(where: { $0.completed || $0.elapsed > 0 }),
+            let source = SavedEpisodeSource(entry: entry, app: app)
+        else { return nil }
+        let number = entry.nextEpisode
+        // Treat recorded copies as present so browsing the shelf doesn't check files on disk.
+        guard (1...100_000).contains(number), entry.progress[number]?.completed != true,
+            entry.preferredSource(number, fileAvailable: true, providerEnabled: true) == .provider
+        else { return nil }
+        show = entry.show
+        self.number = number
+        self.source = source
+    }
+
+    @MainActor func isListed(in app: AppModel) async throws -> Bool {
+        let epoch = CatalogRouting.shared.snapshot.epoch
+        func validate() throws {
+            try Task.checkCancellation()
+            let network = CatalogRouting.shared.snapshot
+            guard network.epoch == epoch, let entry = app.library.entries[id],
+                FollowedEpisodeCheck(entry: entry, app: app) == self
+            else { throw CancellationError() }
+            guard !app.discovery.offline, network.path?.status != .unsatisfied else {
+                throw NetworkFailure(.offline)
+            }
+            guard network.route != .invalid else { throw NetworkFailure(.policy, proxy: true) }
+        }
+
+        try validate()
+        var catalog: [Episode] = []
+        if source.binding.requiresExplicitNumbers == true {
+            catalog = await CatalogCache.shared.detail(id)?.episodes ?? []
+            try validate()
+            let matches = catalog.filter { $0.number == number }
+            guard matches.count == 1, let target = matches.first, target.id > 0,
+                let ordinal = Int(target.ordinal), (1...100_000).contains(ordinal)
+            else { throw MediaError.message("本机目录无法确认待看集，请打开详情核对。") }
+        }
+
+        let result: Result<Bool, Error>
+        do {
+            let listing = try await SourceLineup.listedEpisodes(
+                showID: id, binding: source.binding, catalog: catalog, checking: number,
+                enabled: app.ruleStore.enabled, using: app.ruleTransport)
+            result = .success(listing.numbers.contains(number))
+        } catch { result = .failure(error) }
+        try validate()
+        return try result.get()
     }
 }
 

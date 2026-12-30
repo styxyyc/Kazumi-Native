@@ -77,8 +77,12 @@ public struct TrackingJournal: Codable, Sendable {
     }
 
     public mutating func restoreSuppressed() {
-        for id in suppressed { base[id] = nil }
-        suppressed.removeAll()
+        restoreSuppressed(suppressed)
+    }
+
+    /// Forget only the selected baselines so the next pull reads the current server state.
+    public mutating func restoreSuppressed(_ ids: Set<Int>) {
+        for id in ids where suppressed.remove(id) != nil { base[id] = nil }
     }
 
     /// Compare the last acknowledged server value with an explicit local

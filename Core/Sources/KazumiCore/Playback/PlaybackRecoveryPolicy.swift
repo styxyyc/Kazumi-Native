@@ -43,7 +43,7 @@ public struct PlaybackRecoveryPolicy: Sendable {
         last = position
         let advancing = previous.map { position - $0 >= 0.05 } == true
         let frozen = previous.map { abs(position - $0) < 0.05 } == true
-        let waiting = stalled && (frozen || (failed && mode == .buffered))
+        let waiting = stalled && (frozen || failed)
 
         if !waiting {
             _ = window.recoveryDeadline(waiting: false, prepared: false, failed: false, now: now)
@@ -73,7 +73,7 @@ public struct PlaybackRecoveryPolicy: Sendable {
             else { return .waiting }
             handoff = due
         case .sustained:
-            guard window.update(waiting: true, now: now) else { return .waiting }
+            guard failed || window.update(waiting: true, now: now) else { return .waiting }
             handoff = now
         }
         if deadline == nil { deadline = now + .seconds(45) }

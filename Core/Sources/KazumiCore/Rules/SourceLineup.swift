@@ -6,6 +6,7 @@ struct EpisodeNumbering {
     let numbers: [Int?]
     let hasLabels: Bool
     let uniqueLabels: [Int: Int]
+    let ambiguous: Set<Int>
 
     init(_ episodes: [SourceEpisode], automaticCatalog: [Episode] = []) {
         numbers = episodes.map(\.number)
@@ -26,6 +27,7 @@ struct EpisodeNumbering {
             ambiguous.insert(entry.number)
         }
         for number in ambiguous { seen[number] = nil }
+        self.ambiguous = ambiguous
         uniqueLabels = seen
     }
 
@@ -87,12 +89,15 @@ public struct SourceLineup: Sendable {
     public let initial: Int
 
     /// Check one saved chapter page without searching or resolving any media.
+    /// A requested target with conflicting labels must not look like a missing episode.
     public static func listedEpisodes(
-        showID: Int, binding: RuleBinding, catalog: [Episode] = [], enabled: [SourceRule],
-        using transport: any RuleTransport
+        showID: Int, binding: RuleBinding, catalog: [Episode] = [], checking target: Int? = nil,
+        enabled: [SourceRule], using transport: any RuleTransport
     ) async throws -> (road: Int, numbers: [Int]) {
-        let uncertain = MediaError.message("无法确认上次来源的分集编号，请手动核对。")
+        let uncertain = MediaError.message(
+            target == nil ? "无法确认上次来源的分集编号，请手动核对。" : "无法确认待看集的编号，请打开详情核对。")
         guard showID > 0, binding.source.nonEmpty != nil,
+            target.map({ (1...100_000).contains($0) }) ?? true,
             let rule = enabled.first(where: { $0.id == binding.ruleID }),
             binding.numbering == nil || binding.numbering == .labels,
             (-100_000...100_000).contains(binding.offset)
@@ -109,6 +114,11 @@ public struct SourceLineup: Sendable {
             return position
         }.sorted()
         guard !numbers.isEmpty else { throw uncertain }
+        // Other clear labels can survive even when the requested episode was filtered out.
+        if let target, !numbers.contains(target) {
+            let label = target + binding.offset
+            if info.ambiguous.contains(label) || info.uniqueLabels[label] != nil { throw uncertain }
+        }
         return (index, numbers)
     }
 

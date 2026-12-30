@@ -117,6 +117,7 @@ final class BangumiSync {
         guard enabled, id > 0 else { return }
         var dirty = false
         if before?.shelf != after?.shelf {
+            if after == nil { remoteShows[id] = before?.show }
             journal.edited(id, shelf: after?.shelf)
             dirty = true
         }
@@ -160,9 +161,18 @@ final class BangumiSync {
         edited()
     }
 
+    func displayTitle(for id: Int) -> String? {
+        guard enabled, id > 0 else { return nil }
+        return model?.library.entries[id]?.show.title.nonEmpty ?? remoteShows[id]?.title.nonEmpty
+    }
+
     func restoreHidden() {
-        guard enabled else { return }
-        journal.restoreSuppressed()
+        restoreHidden(journal.suppressed, accountID: journal.accountID)
+    }
+
+    func restoreHidden(_ ids: Set<Int>, accountID: Int) {
+        guard enabled, journal.accountID == accountID, !journal.suppressed.isDisjoint(with: ids) else { return }
+        journal.restoreSuppressed(ids)
         edited()
     }
 
@@ -291,7 +301,8 @@ extension BangumiSync {
                 continue
             }
             switch plan.reconcile(id, local: entry?.shelf, remote: remote?.rating.shelf) {
-            case .skip: break
+            case .skip:
+                if plan.suppressed.contains(id) { remoteShows[id] = remote?.show }
             case .accept(let shelf): receive.append((show, shelf))
             case .conflict: remoteShows[id] = show
             case .send(let shelf):

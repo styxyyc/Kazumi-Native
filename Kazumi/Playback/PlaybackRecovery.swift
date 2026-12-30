@@ -9,8 +9,17 @@ struct PlaybackRecovery: View {
     @Environment(AppModel.self) private var app
     @State private var availableCopy: SavedFile?
 
+    private var heading: String {
+        if session.mp4ToConfirm != nil { return "确认本集线路" }
+        if session.recoveringSource { return "正在恢复播放" }
+        return session.issue == nil ? "加载时间较长" : "暂时无法播放"
+    }
+
     private var message: String {
-        if session.recoveringSource { return "正在当前进度试播备用源，原视频恢复后会停止切换。" }
+        if session.recoveringSource, session.mp4ToConfirm == nil {
+            if let issue = session.issue { return "正在从当前进度试播。\n\(issue)" }
+            return "正在从当前进度试播。如果原视频恢复播放，将停止切换。"
+        }
         if let issue = session.issue { return issue }
         if session.resolving { return "正在等待视频源响应。" }
         if session.track.url.isFileURL { return "正在读取视频文件。" }
@@ -59,14 +68,14 @@ struct PlaybackRecovery: View {
         let confirming = session.mp4ToConfirm != nil
         return VStack(spacing: compact ? 6 : 10) {
             if !compact {
-                if session.issue == nil {
+                if !confirming && (session.recoveringSource || session.issue == nil) {
                     ProgressView().controlSize(.large).tint(.white)
                 } else {
                     Image(systemName: confirming ? "play.circle" : "exclamationmark.triangle")
                         .font(.largeTitle).accessibilityHidden(true)
                 }
             }
-            Text(confirming ? "确认本集线路" : (session.issue == nil ? "加载时间较长" : "暂时无法播放"))
+            Text(heading)
                 .font(.title3.bold()).accessibilityAddTraits(.isHeader)
             Text(message).font(.body).foregroundStyle(.white.opacity(0.86))
             if session.recoveryPosition > 0.5 {

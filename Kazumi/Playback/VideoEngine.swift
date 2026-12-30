@@ -337,6 +337,8 @@ final class AppleEngine: VideoEngine {
     }
     private func tick(key: UUID) {
         guard key == generation, ready, pendingSeek == nil, let item = player.currentItem else { return }
+        // A final tick can report zero while the failed item's error log is being read.
+        guard failure == nil, item.status != .failed else { return }
         mp4?.resumeIfNeeded()
         let current = item.currentTime().seconds
         if current.isFinite { position = max(0, current) }

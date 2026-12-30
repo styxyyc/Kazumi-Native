@@ -42,7 +42,7 @@ struct BangumiSyncSettings: View {
             } message: {
                 Text(startMessage)
             }
-            if sync.enabled {
+            if sync.enabled && sync.accountID == profile.id {
                 Toggle(
                     "同步普通分集的已看标记",
                     isOn: Binding(
@@ -78,7 +78,12 @@ struct BangumiSyncSettings: View {
                     }
                 }
                 if sync.journal.pendingCount > 0 {
-                    LabeledContent("待提交", value: "\(sync.journal.pendingCount) 项")
+                    NavigationLink {
+                        TrackingDetails(profile: profile, restoring: false)
+                    } label: {
+                        LabeledContent("待提交", value: sync.journal.pendingSummary)
+                    }
+                    .accessibilityIdentifier("bangumiPendingTracking")
                 }
                 if sync.unavailableCount > 0 {
                     Text("线上有 \(sync.unavailableCount) 部暂时无法读取作品信息，本机记录保持不变。")
@@ -95,8 +100,13 @@ struct BangumiSyncSettings: View {
                 }
                 .accessibilityIdentifier("bangumiExistingTracking")
                 if !sync.journal.suppressed.isEmpty {
-                    Button("恢复本机取消的追番（\(sync.journal.suppressed.count)）") { sync.restoreHidden() }
-                        .disabled(sync.busy)
+                    NavigationLink {
+                        TrackingDetails(profile: profile, restoring: true)
+                    } label: {
+                        Text("恢复本机取消的追番（\(sync.journal.suppressed.count) 部）")
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .accessibilityIdentifier("bangumiHiddenTracking")
                 }
             }
             if let issue = sync.issue {
@@ -121,12 +131,12 @@ struct BangumiSyncSettings: View {
             .fixedSize(horizontal: false, vertical: true)
         }
 
-        if sync.enabled && !sync.journal.conflicts.isEmpty {
+        if sync.enabled && sync.accountID == profile.id && !sync.journal.conflicts.isEmpty {
             Section {
                 ForEach(sync.journal.conflicts.keys.sorted(), id: \.self) { id in
                     if let conflict = sync.journal.conflicts[id] {
                         VStack(alignment: .leading, spacing: 7) {
-                            Text(app.library.entries[id]?.show.title ?? "Bangumi 条目 \(id)").font(.headline)
+                            Text(sync.displayTitle(for: id) ?? "Bangumi 条目 \(String(id))").font(.headline)
                             Text("本机  \(conflict.local?.title ?? "未追番")　·　线上  \(conflict.remote?.title ?? "未追番")")
                                 .foregroundStyle(.secondary)
                             if conflict.local == nil {
@@ -157,6 +167,129 @@ struct BangumiSyncSettings: View {
     @ViewBuilder private func choices(_ id: Int, _ conflict: TrackingJournal.Conflict) -> some View {
         Button("保留本机") { sync.resolve(id, conflict: conflict, useLocal: true) }
         Button("采用线上") { sync.resolve(id, conflict: conflict, useLocal: false) }
+    }
+}
+
+private extension TrackingJournal {
+    var pendingShows: Set<Int> { Set(pending.keys).union(changes.keys) }
+    var pendingSummary: String { "\(pendingCount) 项 · \(pendingShows.count) 部" }
+}
+
+private struct TrackingDetails: View {
+    let profile: BangumiProfile
+    let restoring: Bool
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    @State private var selection = Set<Int>()
+    private var sync: BangumiSync { app.tracking }
+    private var active: Bool {
+        sync.enabled && sync.accountID == profile.id && app.services.profile?.id == profile.id
+    }
+
+    var body: some View {
+        Form {
+            if active {
+                LabeledContent("Bangumi 账号", value: "\(profile.nickname) · \(String(profile.id))")
+                if restoring {
+                    hidden
+                } else {
+                    pending
+                }
+            } else {
+                Text("同步已关闭或账号已变更，请返回账号设置。")
+            }
+        }
+        .navigationTitle(restoring ? "恢复追番" : "待提交明细").inlineTitle()
+        .onChange(of: sync.journal.suppressed) { _, ids in selection.formIntersection(ids) }
+        .onChange(of: active) { _, valid in
+            if !valid { selection.removeAll() }
+        }
+    }
+
+    private func title(_ id: Int) -> String {
+        sync.displayTitle(for: id) ?? "Bangumi 条目 \(String(id))"
+    }
+
+    @ViewBuilder private var pending: some View {
+        let journal = sync.journal
+        if journal.pendingCount == 0 {
+            Text("暂无待提交的变更")
+        } else {
+            Section {
+                ForEach(journal.pendingShows.sorted(), id: \.self) { id in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(title(id)).font(.headline)
+                        if journal.conflicts[id] != nil {
+                            Label("请先返回账号设置处理状态冲突", systemImage: "exclamationmark.triangle")
+                                .font(.callout)
+                        }
+                        if let shelf = journal.pending[id] {
+                            Text("追番状态改为“\(shelf.title)”")
+                        }
+                        if let changes = journal.changes[id] {
+                            if changes.count > 5 {
+                                DisclosureGroup("普通分集 · \(changes.count) 项") { episodes(changes) }
+                            } else {
+                                episodes(changes)
+                            }
+                        }
+                    }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("bangumiPending-\(id)")
+                }
+            } header: {
+                Text("待提交 · \(journal.pendingSummary)")
+            }
+        }
+    }
+
+    private func episodes(_ changes: [Int: TrackingJournal.EpisodeChange]) -> some View {
+        ForEach(changes.keys.sorted(), id: \.self) { number in
+            if let change = changes[number] {
+                Text("第 \(number) 集 · \(change.watched ? "标为已看" : "取消已看")")
+                    .font(.callout)
+            }
+        }
+    }
+
+    @ViewBuilder private var hidden: some View {
+        let all = sync.journal.suppressed
+        let selected = selection.intersection(all)
+        if all.isEmpty {
+            Text("暂无仅在本机取消的追番")
+        } else {
+            Section {
+                Button("恢复所选 \(selected.count) 部") {
+                    guard active, app.canSyncLibrary, !sync.busy else { return }
+                    let current = selected.intersection(sync.journal.suppressed)
+                    guard !current.isEmpty else { return }
+                    sync.restoreHidden(current, accountID: profile.id)
+                    dismiss()
+                }
+                .disabled(selected.isEmpty || sync.busy || !app.canSyncLibrary)
+                .accessibilityIdentifier("bangumiRestoreSelected")
+            } footer: {
+                Text("下次同步时按线上最新状态恢复，线上已删除的收藏不会重建。本机取消或恢复都不会删除线上收藏，也不会将其改为抛弃。")
+            }
+            Section {
+                Button(selected == all ? "取消全选" : "全部选择") { selection = selected == all ? [] : all }
+                    .accessibilityIdentifier("bangumiSelectAllHidden")
+                ForEach(all.sorted(), id: \.self) { id in
+                    Toggle(
+                        isOn: Binding(
+                            get: { selection.contains(id) },
+                            set: { value in
+                                if value { selection.insert(id) } else { selection.remove(id) }
+                            })
+                    ) {
+                        Text(title(id)).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .accessibilityIdentifier("bangumiHidden-\(id)")
+                }
+            } header: {
+                Text("仅在本机取消 · \(all.count) 部")
+            }
+        }
     }
 }
 
