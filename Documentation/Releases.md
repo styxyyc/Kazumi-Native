@@ -6,6 +6,12 @@
 
 正式发版先核对候选提交的主线三端结果。若托管机排队满 15 分钟仍未分配，按[同一提交的本机标准验收](CI.md#发版前最多排队-15-分钟)放行并记录未执行项。真实编译或测试失败须先修复。
 
+## 0.5.0 · 构建 34
+
+[Apple 统一发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.5.0) · [打包源码 186b3382bd79](https://github.com/styxyyc/Kazumi-Native/tree/186b3382bd79d4c5890a8f98368c3a28a95e1589) · [附件校验清单](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.5.0/SHA256SUMS.txt)
+
+iPhone 和 iPad 共用未签名 IPA，Mac 使用临时签名的 DMG 或应用 ZIP。手机和平板可在播放选项中调节播放器相对音量，支持的音频输出还提供系统音量控件。三端可从指定集只播放本机副本，或在在线播放失败时手动接续当前集。仅限制本次视频队列，其他服务仍按原设置运行。
+
 ## 0.4.9 · 构建 33
 
 [Apple 统一发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.4.9) · [打包源码 648371e6fa2b](https://github.com/styxyyc/Kazumi-Native/tree/648371e6fa2b6b451a54d9e7d32381cb5ff26ee0) · [附件校验清单](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.4.9/SHA256SUMS.txt)
