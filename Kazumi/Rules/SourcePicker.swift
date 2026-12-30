@@ -378,11 +378,13 @@ struct SourcePicker: View {
 
 struct RuleSearchPage: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.dynamicTypeSize) private var typeSize
     let rules: [SourceRule]
     let request: PlayRequest?
     let choose: ((Playlist) -> Void)?
     @State private var input: String
     @State private var search = SourceSearch()
+    @State private var sourceID: String?
     @State private var verificationRule: SourceRule?
     @State private var editingTitle: SourceSearch.Result?
     @State private var expanded = false
@@ -398,24 +400,29 @@ struct RuleSearchPage: View {
     }
 
     var body: some View {
+        let matches = search.matches
+        let selected = sourceID.flatMap { id in matches.first { $0.id == id } }
         List {
             Section {
                 HStack {
                     TextField("输入搜索词", text: $input)
                         .submitLabel(.search).onSubmit { submit() }.autocorrectionDisabled()
                         .focused($typing).accessibilityIdentifier("providerKeyword")
-                    Button("搜索") { submit() }
+                        .accessibilityHint("提交时会将片名发送到全部 \(rules.count) 个来源。", isEnabled: rules.count > 1)
+                    Button(rules.count > 1 ? "搜索全部" : "搜索") { submit() }
                         .disabled(input.trimmed.isEmpty || (search.running && input.trimmed == search.query))
                 }
             } footer: {
                 if request == nil { Text("测试会请求所选规则的搜索地址，选中结果后继续测试分集解析。") }
             }
             if !search.results.isEmpty {
-                if search.running || !search.pending.isEmpty || search.query != input.trimmed { progress }
+                if search.running || !search.pending.isEmpty || search.query != input.trimmed || matches.count > 1 {
+                    progress(matches)
+                }
                 if !app.discovery.offline, search.offersProxySettings(for: app.network.route) {
                     CatalogProxyRecoveryLink().disabled(search.running)
                 }
-                ForEach(search.matches) { group in
+                ForEach(selected.map { [$0] } ?? matches) { group in
                     Section(sourceLabel(group)) {
                         ForEach(group.hits) { hit in
                             NavigationLink {
@@ -433,7 +440,7 @@ struct RuleSearchPage: View {
                                 search.retry(transport: app.ruleTransport)
                             }.accessibilityIdentifier("retrySourceSearch")
                         }
-                        if search.matches.isEmpty && !search.running {
+                        if matches.isEmpty && !search.running {
                             failures
                         } else {
                             DisclosureGroup(isExpanded: $expanded) {
@@ -467,7 +474,27 @@ struct RuleSearchPage: View {
         item.keyword == search.query ? item.provider.name : "\(item.provider.name) · 搜索“\(item.keyword)”"
     }
 
-    @ViewBuilder private var progress: some View {
+    @ViewBuilder private func sourceFilter(_ matches: [SourceSearch.Result]) -> some View {
+        let picker = Picker("显示来源", selection: $sourceID) {
+            Text("全部").tag(String?.none)
+            ForEach(matches) { item in
+                Text(item.provider.name).tag(Optional(item.id))
+            }
+        }
+        .accessibilityIdentifier("matchedSourceFilter")
+        #if os(iOS)
+        ViewThatFits(in: .horizontal) {
+            if matches.count <= 3 && !typeSize.isAccessibilitySize {
+                picker.pickerStyle(.segmented)
+            }
+            picker.pickerStyle(.menu)
+        }
+        #else
+        picker.pickerStyle(.menu)
+        #endif
+    }
+
+    @ViewBuilder private func progress(_ matches: [SourceSearch.Result]) -> some View {
         let count = search.results.count
         let remaining = search.pending
         let pending = remaining.count
@@ -484,12 +511,13 @@ struct RuleSearchPage: View {
                     search.resume(transport: app.ruleTransport)
                 }.accessibilityIdentifier("resumeSourceSearch")
             }
+            if matches.count > 1 { sourceFilter(matches) }
         } header: {
             if let item = remaining.first, pending == 1, item.keyword != search.query {
                 Text(sourceLabel(item))
             } else if remaining.contains(where: { $0.keyword != search.query }) {
                 Text("按各来源的片名搜索")
-            } else {
+            } else if search.running || pending > 0 || search.query != input.trimmed {
                 Text("搜索“\(search.query)”")
             }
         }
@@ -531,6 +559,7 @@ struct RuleSearchPage: View {
         guard let text = input.nonEmpty else { return }
         typing = false
         expanded = false
+        sourceID = nil
         search.search(text, providers: rules, transport: app.ruleTransport)
     }
 }
@@ -596,6 +625,7 @@ private struct RoadPicker: View {
     let choose: ((Playlist) -> Void)?
     @State private var roads: [SourceRoad] = []
     @State private var selection = 0
+    @State private var query = ""
     @State private var loading = true
     @State private var issue: String?
     @State private var failure: String?
@@ -615,12 +645,14 @@ private struct RoadPicker: View {
             } else if loading {
                 ProgressView("正在读取线路")
             } else if roads.indices.contains(selection) {
-                let road = roads[selection]
-                let suggested = request.flatMap { request in
+                let roadIndex = selection
+                let road = roads[roadIndex]
+                let matches = road.matchingEpisodeIndices(for: query)
+                let suggested = matches == nil ? request.flatMap { request in
                     SourceLineup.suggestion(
                         for: request.number, catalog: request.show.id > 0 ? request.episodes : [],
                         roads: roads, candidate: candidate, saved: app.library.entries[request.show.id]?.binding)
-                }
+                } : nil
                 List {
                     Section {
                         Picker("播放线路", selection: $selection) {
@@ -640,7 +672,7 @@ private struct RoadPicker: View {
                                         ? "选择下载集数"
                                         : (request.download ? "下载" : "播放") + request.episodeLabel(request.number),
                                     systemImage: request.download ? "arrow.down.circle" : "play.fill"
-                                ) { play(index, request, saved: suggested.saved) }
+                                ) { play(index, request, on: roadIndex, saved: suggested.saved) }
                                 .accessibilityIdentifier("playMatchedEpisode")
                                 if request.action != .chooseDownloads, road.episodes.count > 1 {
                                     NavigationLink {
@@ -656,43 +688,52 @@ private struct RoadPicker: View {
                                     }
                                     .accessibilityIdentifier("downloadFromSource")
                                 }
-                            } else {
+                            } else if matches == nil {
                                 Label(
                                     "没有找到唯一的\(request.episodeLabel(request.number))，请在下面手动选择。",
                                     systemImage: "info.circle"
                                 )
                                 .font(.subheadline)
                             }
-                            Text(
-                                request.download
-                                    ? "请核对分集。仅下载你有权保存的视频，下载进度在媒体库中查看。"
-                                    : "选择的条目会关联到《\(request.show.title)》\(request.episodeLabel(request.number))。可辨认的后续集数自动对应，重复集号和特别篇需单独确认。"
-                            )
-                            .font(.footnote).foregroundStyle(.secondary)
-                        }
-                    }
-                    Section("来源条目 · \(road.episodes.count) 项") {
-                        ForEach(road.episodes.indices, id: \.self) { idx in
-                            let ep = road.episodes[idx]
-                            if let request {
-                                Button {
-                                    play(idx, request)
-                                } label: {
-                                    HStack {
-                                        Text(ep.name).foregroundStyle(.primary)
-                                        Spacer()
-                                        if suggested?.index == idx {
-                                            Image(
-                                                systemName: request.download
-                                                    ? "arrow.down.circle.fill" : "play.circle.fill"
-                                            ).font(.title2)
-                                        }
-                                    }.contentShape(Rectangle())
-                                }.accessibilityIdentifier("sourceEpisode-\(idx)")
-                            } else {
-                                LabeledContent(ep.name, value: ep.url.host() ?? "未识别地址")
+                            if request.download || matches == nil {
+                                Text(
+                                    request.download
+                                        ? "请核对分集。仅下载你有权保存的视频，下载进度在媒体库中查看。"
+                                        : "选择的条目会关联到《\(request.show.title)》\(request.episodeLabel(request.number))。可辨认的后续集数自动对应，重复集号和特别篇需单独确认。"
+                                )
+                                .font(.footnote).foregroundStyle(.secondary)
                             }
                         }
+                    }
+                    Section("来源条目 · \(matches?.count ?? road.episodes.count) 项") {
+                        if let matches {
+                            if matches.isEmpty {
+                                Text("当前线路没有匹配的条目。请换个集号、名称或线路。")
+                                Button("清除查找") { query = "" }
+                            }
+                            ForEach(matches, id: \.self) { index in
+                                row(road.episodes[index], at: index, on: roadIndex, suggested: false)
+                            }
+                        } else {
+                            ForEach(road.episodes.indices, id: \.self) { index in
+                                row(
+                                    road.episodes[index], at: index, on: roadIndex,
+                                    suggested: suggested?.index == index)
+                            }
+                        }
+                    }
+                    .id(roadIndex)
+                }
+                .searchable(text: $query, prompt: "按集号或名称查找来源条目")
+                .autocorrectionDisabled()
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    if matches != nil, let request {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("选中条目将关联\(associationLabel(for: request))").font(.subheadline.weight(.medium))
+                            Text(verbatim: request.show.title).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal).padding(.vertical, 8).background(.bar)
                     }
                 }
             }
@@ -721,6 +762,37 @@ private struct RoadPicker: View {
         .statusMessage($issue)
     }
 
+    private func associationLabel(for request: PlayRequest) -> String {
+        if query.nonEmpty != nil, let episode = request.episode(request.number), episode.seasonPosition != nil {
+            return episode.labelWithSeason
+        }
+        return "本季第 \(request.number) 集"
+    }
+
+    @ViewBuilder private func row(
+        _ episode: SourceEpisode, at index: Int, on road: Int, suggested: Bool
+    ) -> some View {
+        if let request {
+            Button {
+                play(index, request, on: road)
+            } label: {
+                HStack {
+                    Text(episode.selectionTitle).foregroundStyle(.primary)
+                    Spacer()
+                    Text("原列表第 \(index + 1) 项").font(.caption).foregroundStyle(Color.primary)
+                    if suggested {
+                        Image(systemName: request.download ? "arrow.down.circle.fill" : "play.circle.fill")
+                            .font(.title2)
+                    }
+                }.contentShape(Rectangle())
+            }
+            .accessibilityIdentifier("sourceEpisode-\(index)")
+            .accessibilityHint("关联到《\(request.show.title)》\(associationLabel(for: request))")
+        } else {
+            LabeledContent(episode.selectionTitle, value: episode.url.host() ?? "未识别地址")
+        }
+    }
+
     private var candidate: RuleBinding {
         RuleBinding(ruleID: rule.id, source: hit.source, title: hit.title, road: selection)
     }
@@ -730,7 +802,8 @@ private struct RoadPicker: View {
             request, rule: rule, match: saved ?? candidate, roads: roads, chooseIndex: saved == nil ? index : nil)
     }
 
-    private func play(_ index: Int, _ request: PlayRequest, saved: RuleBinding? = nil) {
+    private func play(_ index: Int, _ request: PlayRequest, on road: Int, saved: RuleBinding? = nil) {
+        guard selection == road else { return }
         do { choose?(try matched(index, request, saved: saved)) } catch { issue = readableError(error) }
     }
 }

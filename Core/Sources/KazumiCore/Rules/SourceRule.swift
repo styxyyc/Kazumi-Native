@@ -11,6 +11,7 @@ public struct SourceEpisode: Codable, Hashable, Identifiable, Sendable {
     public var name: String
     public var url: URL
     private var generatedName: Bool?
+    public var selectionTitle: String { generatedName == true ? "未命名条目" : name }
     public var id: String { url.absoluteString }
     public init(name: String, url: URL) { self.name = name; self.url = url }
     init(label: String, index: Int, url: URL) {
@@ -43,6 +44,7 @@ public struct SourceEpisode: Codable, Hashable, Identifiable, Sendable {
     }
 
     public var number: Int? {
+        guard generatedName != true else { return nil }
         let text = name.trimmed.folding(options: .widthInsensitive, locale: nil).lowercased()
         if let number = Self.writtenOrdinal(text) { return number }
         let prefix = text.replacingOccurrences(
@@ -71,6 +73,15 @@ public struct SourceRoad: Codable, Hashable, Sendable {
     /// Explicit episode numbers win over array order. Never treat an absent numbered episode as another one.
     public func index(for number: Int) -> Int? {
         EpisodeNumbering(episodes).index(for: number)
+    }
+
+    /// Manual lookup preserves every original position, including duplicates. Nil means no filter.
+    public func matchingEpisodeIndices(for query: String) -> [Int]? {
+        guard let keyword = query.nonEmpty else { return nil }
+        if let number = SourceEpisode.bareNumber(in: keyword) {
+            return episodes.indices.filter { episodes[$0].number == number }
+        }
+        return episodes.indices.filter { episodes[$0].selectionTitle.localizedStandardContains(keyword) }
     }
 }
 

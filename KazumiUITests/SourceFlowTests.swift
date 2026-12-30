@@ -16,9 +16,22 @@ final class SourceFlowTests: XCTestCase {
             XCTAssertTrue(button.waitForExistence(timeout: 10), "未找到 \(name)")
             button.tap()
         }
+        func picture(_ name: String) {
+            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            image.name = name
+            image.lifetime = .keepAlways
+            add(image)
+        }
 
         tap("searchAllSources")
-        XCTAssertTrue(app.buttons["暮色湖畔 · 甲"].firstMatch.waitForExistence(timeout: 8))
+        let first = app.buttons["暮色湖畔 · 甲"].firstMatch
+        let third = app.buttons["暮色湖畔 · 丙"].firstMatch
+        let sources = app.segmentedControls.buttons
+        XCTAssertTrue(first.waitForExistence(timeout: 8))
+        XCTAssertTrue(sources["丙"].firstMatch.waitForExistence(timeout: 5))
+        sources["丙"].firstMatch.tap()
+        XCTAssertTrue(third.exists)
+        XCTAssertFalse(first.exists)
         let missing = app.descendants(matching: .any).matching(
             NSPredicate(format: "label BEGINSWITH %@", "未匹配的来源")).firstMatch
         XCTAssertTrue(missing.waitForExistence(timeout: 5))
@@ -34,9 +47,40 @@ final class SourceFlowTests: XCTestCase {
         XCTAssertEqual(field.value as? String, "Dusk")
         tap("submitSourceTitle")
         let result = app.buttons["Dusk · 乙"].firstMatch
+        XCTAssertTrue(sources["乙"].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertEqual(sources.allElementsBoundByIndex.map(\.label), ["全部", "甲", "乙", "丙"])
+        XCTAssertTrue(third.exists)
+        XCTAssertFalse(result.exists)
+        sources["乙"].firstMatch.tap()
         XCTAssertTrue(result.waitForExistence(timeout: 8))
-        XCTAssertTrue(app.buttons["暮色湖畔 · 甲"].firstMatch.exists)
-        XCTAssertTrue(app.buttons["暮色湖畔 · 丙"].firstMatch.exists)
+        XCTAssertFalse(third.exists)
+        picture("M15-Phone-Source")
+        result.tap()
+        XCTAssertTrue(app.buttons["playMatchedEpisode"].firstMatch.waitForExistence(timeout: 8))
+        let sixth = app.buttons["sourceEpisode-0"].firstMatch
+        let seventh = app.buttons["sourceEpisode-1"].firstMatch
+        XCTAssertTrue(sixth.exists && seventh.exists)
+        let lookup = app.searchFields.firstMatch
+        XCTAssertTrue(lookup.waitForExistence(timeout: 5))
+        lookup.tap()
+        lookup.typeText("7\n")
+        XCTAssertTrue(app.staticTexts["选中条目将关联本季第 7 集"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["暮色湖畔"].firstMatch.exists)
+        XCTAssertFalse(sixth.exists)
+        XCTAssertTrue(seventh.isHittable)
+        XCTAssertTrue(seventh.label.contains("第 7 集"))
+        XCTAssertTrue(seventh.label.contains("原列表第 2 项"))
+        XCTAssertFalse(app.buttons["playMatchedEpisode"].firstMatch.exists)
+        picture("M15-Phone-Episode")
+        let closeSearch = app.toolbars.buttons["关闭"].firstMatch
+        if closeSearch.exists && closeSearch.isHittable { closeSearch.tap() }
+        let back = app.navigationBars["Dusk · 乙"].buttons.firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        back.tap()
+        XCTAssertTrue(result.waitForExistence(timeout: 8))
+        XCTAssertFalse(first.exists || third.exists)
+        sources["全部"].firstMatch.tap()
+        XCTAssertTrue(first.exists && third.exists)
         XCTAssertEqual(app.textFields["providerKeyword"].firstMatch.value as? String, "暮色湖畔")
         result.tap()
         let suggested = app.buttons["playMatchedEpisode"].firstMatch
