@@ -28,12 +28,32 @@ struct RuleCatalogPage: View {
     @State private var ownedPlan: UUID?
     @State private var confirmation: CatalogPlan?
     @State private var selected: CatalogRule?
+    @State private var picking: Selection?
     @State private var ticket = UUID()
     @State private var invalidCount = 0
 
-    private var filtered: [CatalogRule] {
-        query.trimmed.isEmpty ? index : index.filter { $0.name.localizedCaseInsensitiveContains(query.trimmed) }
+    private struct Selection {
+        let kind: CatalogPlan.Kind
+        var ids = Set<String>()
+        var reviewing = false
     }
+
+    private func plan(_ kind: CatalogPlan.Kind) -> CatalogPlan? {
+        guard let repository, !loading, !index.isEmpty else { return nil }
+        if let picking, kind != picking.kind { return nil }
+        return CatalogPlan(kind, from: index, base: repository.base, installed: store.rules)
+    }
+
+    private func filteredRules(install: CatalogPlan?, update: CatalogPlan?) -> [CatalogRule] {
+        var items = index
+        if let picking {
+            items = (picking.kind == .install ? install : update)?.items ?? []
+            if picking.reviewing { items = items.filter { picking.ids.contains($0.id) } }
+        }
+        let term = query.trimmed
+        return term.isEmpty ? items : items.filter { $0.name.localizedCaseInsensitiveContains(term) }
+    }
+
     private var store: RuleStore { app.ruleStore }
     private var usesDefault: Bool {
         #if DEBUG && (targetEnvironment(simulator) || os(macOS))
@@ -61,7 +81,9 @@ struct RuleCatalogPage: View {
             #endif
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if let setupRequest, !installer.busy {
+            if let picking, let repository, !installer.busy {
+                selectionBar(picking, repository: repository)
+            } else if let setupRequest, !installer.busy {
                 SourceSetupPlayback(request: setupRequest, inCatalog: true)
             }
         }
@@ -71,7 +93,7 @@ struct RuleCatalogPage: View {
                     Button("取消") { installer.cancel() }
                         .disabled(installer.cancelling).accessibilityIdentifier("cancelCatalog")
                 }
-            } else if returnToSource && !store.enabled.isEmpty {
+            } else if picking == nil && returnToSource && !store.enabled.isEmpty {
                 ToolbarItem(placement: .appAction) {
                     Button("返回选源") { dismiss() }
                         .accessibilityIdentifier("catalogReturnToSource")
@@ -81,7 +103,8 @@ struct RuleCatalogPage: View {
     }
 
     private var catalog: some View {
-        List {
+        let install = plan(.install), update = plan(.update)
+        return List {
             Section {
                 Button { config = true } label: {
                     LabeledContent("当前仓库", value: repositoryName)
@@ -102,8 +125,8 @@ struct RuleCatalogPage: View {
                         Button("刷新规则索引") { reloadIndex() }.disabled(installer.busy)
                     }
                 }
-                if !loading, let repository, !index.isEmpty {
-                    batchControls(repository)
+                if picking == nil, let install, let update {
+                    batchControls(add: install, update: update)
                 }
             } footer: {
                 if let problem = store.loadError {
@@ -129,23 +152,23 @@ struct RuleCatalogPage: View {
                     .accessibilityIdentifier("browseBundledRules")
                 #endif
             } else if let repository {
-                if let result = installer.result, result.displaySummary {
+                if picking == nil, let result = installer.result, result.displaySummary {
                     report(result, repository: repository)
                 }
                 if invalidCount > 0 {
                     Label("索引有 \(invalidCount) 项无效或版本冲突，已跳过。", systemImage: "exclamationmark.triangle")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
-                let rows = filtered
+                let rows = filteredRules(install: install, update: update)
                 let origin = RuleOrigin(repository: repository.base)
-                Section(query.trimmed.isEmpty ? "可用规则 · \(rows.count)" : "搜索结果 · \(rows.count)") {
+                Section {
                     if rows.isEmpty {
                         Text(index.isEmpty ? "仓库暂无可用规则" : "没有匹配的规则").foregroundStyle(.secondary)
                     }
                     ForEach(rows) { item in
                         CatalogRow(
                             item: item, origin: origin, existing: store.rules.first { $0.id == item.id },
-                            installer: installer,
+                            installer: installer, checked: check(item.id),
                             show: { selected = item },
                             apply: { kind in
                                 let plan = CatalogPlan(
@@ -155,6 +178,8 @@ struct RuleCatalogPage: View {
                         )
                         .disabled(store.loadError != nil)
                     }
+                } header: {
+                    rulesHeader(count: rows.count, install: install, update: update)
                 }
             }
         }
@@ -188,9 +213,11 @@ struct RuleCatalogPage: View {
             forceRefresh = true; await load()
         }
         .onChange(of: installer.busy) { _, busy in
+            if busy { picking = nil }
             if !busy && repository == nil && loading { revision = UUID() }
         }
         .onDisappear {
+            if selected == nil { picking = nil }
             if let ownedPlan, installer.active?.id == ownedPlan { installer.cancel() }
         }
         .sheet(isPresented: $config) {
@@ -205,13 +232,83 @@ struct RuleCatalogPage: View {
                 if let repository { start(plan, repository: repository) }
             }
         } message: { plan in
-            Text(plan.preview(repository: repositoryName, mode: app.network.ruleMode))
+            let summary = picking == nil ? "" : "已选 \(plan.items.count) 条。"
+            Text(summary + plan.preview(repository: repositoryName, mode: app.network.ruleMode))
         }
         .statusMessage($error)
     }
 
+    private func rulesHeader(count: Int, install: CatalogPlan?, update: CatalogPlan?) -> some View {
+        let canAdd = (install?.items.count ?? 0) > 1
+        let canUpdate = (update?.items.count ?? 0) > 1
+        let scope = picking.map { $0.reviewing ? "已选规则" : "可" + $0.kind.rawValue } ?? "可用规则"
+        return HStack {
+            Text((query.trimmed.isEmpty ? scope : "搜索结果") + " · \(count)")
+            Spacer(minLength: 4)
+            if picking == nil, !installer.busy, store.loadError == nil {
+                if canAdd && canUpdate {
+                    Menu("挑选规则", systemImage: "checklist") {
+                        pickButton(.install)
+                        pickButton(.update)
+                    }
+                } else if canAdd || canUpdate {
+                    pickButton(canAdd ? .install : .update)
+                }
+            }
+        }.buttonStyle(.borderless).textCase(nil)
+    }
+
+    private func pickButton(_ kind: CatalogPlan.Kind) -> some View {
+        Button("挑选" + kind.rawValue) { picking = Selection(kind: kind) }
+            .accessibilityIdentifier(kind == .install ? "catalogPickInstall" : "catalogPickUpdate")
+    }
+
+    private func check(_ id: String) -> Binding<Bool>? {
+        guard picking != nil else { return nil }
+        return Binding(
+            get: { picking?.ids.contains(id) == true },
+            set: { checked in
+                if checked { picking?.ids.insert(id) } else { picking?.ids.remove(id) }
+            })
+    }
+
+    private func selectionBar(_ choice: Selection, repository: any RuleCatalogProviding) -> some View {
+        // Searching changes only the visible rows. Preview and install the same ordered plan.
+        let plan = CatalogPlan(
+            choice.kind, from: index, base: repository.base, installed: store.rules, selectedIDs: choice.ids)
+        let exit = Button("退出选择") { picking = nil }
+        let review = Button(choice.reviewing ? "显示全部" : "只看已选") {
+            query = ""
+            picking?.reviewing.toggle()
+        }
+        .disabled(!choice.reviewing && plan.items.isEmpty)
+        .accessibilityIdentifier("catalogReviewPicked")
+        let apply = Button("\(choice.kind.rawValue)所选（\(plan.items.count)）") { confirmation = plan }
+            .buttonStyle(.borderedProminent)
+            .disabled(plan.items.isEmpty || store.loadError != nil)
+            .accessibilityIdentifier("catalogApplyPicked")
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 16) {
+                exit
+                Spacer(minLength: 0)
+                review
+                apply
+            }
+            VStack(spacing: 12) {
+                HStack { exit; Spacer(); review }
+                apply
+            }
+        }
+        .padding(.horizontal).padding(.vertical, 10)
+        .frame(maxWidth: .infinity)
+        .background(.bar)
+        #if os(macOS)
+        .disabled(app.ruleSetup.busy)
+        #endif
+    }
+
     @ViewBuilder
-    private func batchControls(_ repository: any RuleCatalogProviding) -> some View {
+    private func batchControls(add: CatalogPlan, update: CatalogPlan) -> some View {
         if let plan = installer.active, !plan.single {
             VStack(alignment: .leading, spacing: 9) {
                 HStack {
@@ -223,8 +320,6 @@ struct RuleCatalogPage: View {
                 ProgressView(value: Double(installer.processed), total: Double(plan.items.count))
             }.accessibilityElement(children: .combine).accessibilityIdentifier("catalogProgress")
         } else if query.trimmed.isEmpty {
-            let add = CatalogPlan(.install, from: index, base: repository.base, installed: store.rules)
-            let update = CatalogPlan(.update, from: index, base: repository.base, installed: store.rules)
             if !update.items.isEmpty {
                 batchButton("一键更新全部", symbol: "arrow.triangle.2.circlepath", id: "catalogUpdateAll", plan: update)
             }
@@ -290,6 +385,7 @@ struct RuleCatalogPage: View {
         guard !app.ruleSetup.busy else { return }
         #endif
         if installer.run(plan, repository: repository, store: store) != nil {
+            if picking != nil { picking = nil; query = "" }
             ownedPlan = plan.id
         } else {
             error = "未能开始安装，请检查仓库或稍后重试。"
@@ -297,6 +393,7 @@ struct RuleCatalogPage: View {
     }
 
     private func reloadIndex() {
+        picking = nil
         loading = true
         ticket = UUID()
         repository = nil
@@ -308,6 +405,7 @@ struct RuleCatalogPage: View {
 
     private func load() async {
         guard !installer.busy, confirmation == nil else { return }
+        picking = nil
         let request = UUID()
         ticket = request
         loadError = nil
@@ -355,6 +453,7 @@ private struct CatalogRow: View {
     let origin: RuleOrigin
     let existing: InstalledRule?
     let installer: CatalogInstaller
+    let checked: Binding<Bool>?
     let show: () -> Void
     let apply: (CatalogPlan.Kind) -> Void
 
@@ -377,7 +476,7 @@ private struct CatalogRow: View {
             Button(action: show) {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
-                        Text(item.name).font(.headline).lineLimit(2)
+                        Text(item.name).font(.headline).lineLimit(checked == nil ? 2 : nil)
                         Image(systemName: "chevron.right").font(.caption2.weight(.bold)).foregroundStyle(.tertiary)
                     }
                     Text(version + (item.antiCrawlerEnabled == true ? " · 可能要求网站验证" : ""))
@@ -403,6 +502,21 @@ private struct CatalogRow: View {
 
             if pending {
                 ProgressView().accessibilityLabel("正在下载 " + item.name).frame(minWidth: 70, minHeight: 44)
+            } else if let checked {
+                #if os(macOS)
+                Toggle("选择 " + item.name, isOn: checked)
+                    .toggleStyle(.checkbox).labelsHidden()
+                    .accessibilityIdentifier("catalogPick-\(item.id)")
+                #else
+                Button { checked.wrappedValue.toggle() } label: {
+                    Image(systemName: checked.wrappedValue ? "checkmark.circle.fill" : "circle")
+                        .font(.title2).frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("选择 " + item.name)
+                .accessibilityAddTraits(checked.wrappedValue ? .isSelected : [])
+                .accessibilityIdentifier("catalogPick-\(item.id)")
+                #endif
             } else if action == .review {
                 Button("核对来源", action: show)
                     .buttonStyle(.bordered).buttonBorderShape(.capsule)
