@@ -6,6 +6,14 @@
 
 正式发版先核对候选提交的主线三端结果。若托管机排队满 15 分钟仍未分配，按[同一提交的本机标准验收](CI.md#发版前最多排队-15-分钟)放行并记录未执行项。真实编译或测试失败须先修复。
 
+## 0.5.5 · 构建 39
+
+[Apple 统一发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.5.5) · [打包源码 8d65f0d02173](https://github.com/styxyyc/Kazumi-Native/tree/8d65f0d0217348a78c29942f5828a40b6c35a986) · [附件校验清单](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.5.5/SHA256SUMS.txt)
+
+iPhone 和 iPad 共用未签名 IPA，Mac 使用临时签名的 DMG 或应用 ZIP。可从官方 Kazumi 2.5.2 的文件或同一 HTTPS WebDAV 目录主动读取历史快照。快照可能落后于当前进度，需手填本季集号，逐条确认后只保存到本机。
+
+系统离线包挂载前先选择已存轨道，不提供离线包预览。本机点播拖动相差至少 10 秒时可短暂返回原位置。追番查找与单来源改词可使用已有别名，自动匹配范围不变。
+
 ## 0.5.4 · 构建 38
 
 [Apple 统一发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.5.4) · [打包源码 6e977bdca981](https://github.com/styxyyc/Kazumi-Native/tree/6e977bdca98142b18258022990d6bf36d96355fd) · [附件校验清单](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.5.4/SHA256SUMS.txt)
