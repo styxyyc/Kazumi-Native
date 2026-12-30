@@ -16,11 +16,11 @@
   <a href="Documentation/Brand/AppleDevices.svg"><img src="Documentation/Brand/AppleDevices.svg" width="100%" alt="Kazumi Native 在 iPhone、iPad 和 Mac 上的界面"></a>
 </p>
 
-<!-- release ios button 0.4.5.29 -->
-<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.4.5"><img src="Documentation/Brand/DownloadMobile.svg" width="210" alt="iPhone / iPad 0.4.5 · 构建 29 · IPA 发布页"></a>
+<!-- release ios button 0.4.6.30 -->
+<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.4.6"><img src="Documentation/Brand/DownloadMobile.svg" width="210" alt="iPhone / iPad 0.4.6 · 构建 30 · IPA 发布页"></a>
 <!-- /release -->
-<!-- release macos button 0.4.5.29 -->
-<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.4.5"><img src="Documentation/Brand/DownloadMac.svg" width="210" alt="Mac 0.4.5 · 构建 29 · DMG 发布页"></a>
+<!-- release macos button 0.4.6.30 -->
+<a href="https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.4.6"><img src="Documentation/Brand/DownloadMac.svg" width="210" alt="Mac 0.4.6 · 构建 30 · DMG 发布页"></a>
 <!-- /release -->
 
 <p align="center">
@@ -56,12 +56,12 @@
 
 ## 安装到设备
 
-<!-- release ios links 0.4.5.29 -->
-[iPhone / iPad 0.4.5 · 构建 29](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.4.5) · [IPA](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.4.5/Kazumi-iOS-iPadOS-0.4.5-build29-0e54ebd5b1b7-Unsigned.ipa) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.4.5/SHA256SUMS.txt)
+<!-- release ios links 0.4.6.30 -->
+[iPhone / iPad 0.4.6 · 构建 30](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.4.6) · [IPA](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.4.6/Kazumi-iOS-iPadOS-0.4.6-build30-4b2d4d987fd3-Unsigned.ipa) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.4.6/SHA256SUMS.txt)
 <!-- /release -->
 
-<!-- release macos links 0.4.5.29 -->
-[Mac 0.4.5 · 构建 29](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.4.5) · [DMG](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.4.5/Kazumi-macOS-arm64-0.4.5-build29-0e54ebd5b1b7-AdHoc.dmg) · [ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.4.5/Kazumi-macOS-arm64-0.4.5-build29-0e54ebd5b1b7-AdHoc.zip) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.4.5/SHA256SUMS.txt)
+<!-- release macos links 0.4.6.30 -->
+[Mac 0.4.6 · 构建 30](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.4.6) · [DMG](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.4.6/Kazumi-macOS-arm64-0.4.6-build30-4b2d4d987fd3-AdHoc.dmg) · [ZIP](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.4.6/Kazumi-macOS-arm64-0.4.6-build30-4b2d4d987fd3-AdHoc.zip) · [SHA-256](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.4.6/SHA256SUMS.txt)
 <!-- /release -->
 
 [其他平台与预览版](Documentation/OtherPlatforms.md) · [全部发布](https://github.com/styxyyc/Kazumi-Native/releases)
