@@ -1,6 +1,6 @@
 import Foundation
 
-/// A user-selected HTTPS directory plus a fixed application-owned filename.
+/// A user-selected HTTPS directory with fixed paths for the library and official history.
 public struct WebDAVLogin: Codable, Sendable {
     public static let filename = "Kazumi-Library-v1.json"
     public let folder: URL
@@ -135,6 +135,19 @@ public struct WebDAVStore: Sendable {
             }
             return WebDAVSnapshot(
                 library: data, exists: true, tag: Self.strongTag(response.tag), endpoint: login.endpoint)
+        default: throw Self.failure(response.code)
+        }
+    }
+
+    public func readOfficialHistory() async throws -> OfficialHistorySnapshot {
+        var request = try login.request()
+        request.url = login.folder.appending(path: "kazumiSync/history/snapshot.json", directoryHint: .notDirectory)
+        try Task.checkCancellation()
+        let response = try await fetch(request)
+        try Task.checkCancellation()
+        switch response.code {
+        case 200: return try OfficialHistorySnapshot(data: response.data)
+        case 404: throw MediaError.message("当前 WebDAV 目录中未找到官方 Kazumi 历史快照。")
         default: throw Self.failure(response.code)
         }
     }

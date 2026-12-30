@@ -428,6 +428,8 @@ private struct CacheSection: View {
 struct BackupView: View {
     @Environment(AppModel.self) private var app
     @State private var importing = false
+    @State private var choosingHistory = false
+    @State private var historyFile: OfficialHistoryReview.File?
     @State private var exporting = false
     @State private var backup: BackupDocument?
     @State private var proposed: LibraryComparison?
@@ -441,9 +443,21 @@ struct BackupView: View {
                         backup = BackupDocument(data: try app.library.export()); exporting = true
                     } catch { notice = readableError(error) }
                 }
-                Button("导入并合并", systemImage: "square.and.arrow.down") { importing = true }
+                Button("导入并合并", systemImage: "square.and.arrow.down") {
+                    choosingHistory = false
+                    importing = true
+                }
             } footer: {
                 Text("JSON 备份含追番、喜爱、片单、剧集进度和片头片尾设置。不包含账号、搜索记录、视频、播放网址和来源绑定。可将备份文件传到另一台设备。")
+            }
+            Section {
+                Button("从官方 Kazumi 导入观看位置", systemImage: "clock.arrow.circlepath") {
+                    choosingHistory = true
+                    importing = true
+                }
+                .accessibilityIdentifier("importOfficialHistory")
+            } footer: {
+                Text("请选择从官方 Kazumi 的 WebDAV 取出的 kazumiSync/history/snapshot.json。只读取快照当时的在线记录，不含之后的变更。核对集号后逐条保存到本机，不修改原文件。")
             }
         }
         .navigationTitle("导入与导出")
@@ -455,9 +469,16 @@ struct BackupView: View {
         .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
             do {
                 let url = try result.get()
+                if choosingHistory {
+                    historyFile = .init(url: url)
+                    return
+                }
                 let data = try LocalFiles.read(url, limit: 32 << 20)
                 proposed = try LibraryComparison(local: app.library, incoming: MediaLibrary.importBackup(data))
             } catch { notice = readableError(error) }
+        }
+        .sheet(item: $historyFile) { file in
+            OfficialHistoryReview(file: file).privacySensitive()
         }
         .sheet(item: $proposed) { plan in
             LibraryReview(plan: plan, snapshot: nil)

@@ -189,6 +189,39 @@ private func example(_ path: String = "https://dav.example.org/path/a") throws -
     } catch { #expect(error.localizedDescription.contains("另一台设备")) }
 }
 
+@Test func webDAVReadsOfficialHistoryOnlyInTheSelectedFolder() async throws {
+    let folder = "https://dav.example.org/users/space%20A/season%231"
+    let login = try example(folder)
+    #expect(login.endpoint.absoluteString == folder + "/Kazumi-Library-v1.json")
+    let data = Data("""
+        {"schemaVersion":1,"histories":[
+          {"bangumiItem":{"id":42,"type":2,"nameCn":"星海"},"entryKind":"online","adapterName":"甲",
+           "lastWatchEpisode":13,"lastWatchTime":1700000000000,"lastWatchEpisodeName":"第 2 集",
+           "progresses":{"13":{"episode":13,"progressMs":17250}}}
+        ]}
+        """.utf8)
+    for code in [200, 404] {
+        try await confirmation("每次操作只读一次固定路径") { received in
+            let store = WebDAVStore(login: login) { request in
+                received()
+                #expect(request.httpMethod == "GET" && request.httpBody == nil)
+                #expect(request.url?.absoluteString == folder + "/kazumiSync/history/snapshot.json")
+                #expect(request.value(forHTTPHeaderField: "Authorization")?.hasPrefix("Basic ") == true)
+                return .init(code: code, data: data, tag: nil)
+            }
+            if code == 200 {
+                let snapshot = try await store.readOfficialHistory()
+                let entry = try #require(snapshot.entries.first)
+                #expect(entry.sourcePosition == 13 && entry.elapsed == 17.25)
+            } else {
+                await #expect(throws: MediaError.message("当前 WebDAV 目录中未找到官方 Kazumi 历史快照。")) {
+                    try await store.readOfficialHistory()
+                }
+            }
+        }
+    }
+}
+
 @Test func webDAVCannotBlindlyReplace() async throws {
     let first = WebDAVStore(login: try example()) { request in
         if request.httpMethod == "PUT" {

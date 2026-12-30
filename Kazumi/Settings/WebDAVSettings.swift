@@ -8,10 +8,18 @@ struct WebDAVSettings: View {
     @State private var password = ""
     @State private var problem: String?
     @State private var disconnect = false
+    @State private var history: OfficialHistoryReview.File?
+    @Environment(\.redactionReasons) private var redaction
 
     var body: some View {
         WebDAVComparison(connect: connect, content: settings)
             .onDisappear { password = "" }
+            .sheet(item: $history) { file in
+                if file.isCurrent(in: app) {
+                    OfficialHistoryReview(file: file).privacySensitive()
+                }
+            }
+            .onChange(of: app.services.davConnectionID) { _, _ in history = nil }
     }
 
     private func settings(compare: @escaping @MainActor () -> Void) -> some View {
@@ -23,6 +31,17 @@ struct WebDAVSettings: View {
                     Button("读取并对照媒体库", systemImage: "arrow.triangle.2.circlepath", action: compare)
                 } footer: {
                     Text("每次同步都由你发起。上传前会再次确认。")
+                }
+                if let connection = app.services.davConnectionID, !app.services.restoring {
+                    Section {
+                        Button("读取官方 Kazumi 观看快照", systemImage: "clock.arrow.circlepath") {
+                            guard !redaction.contains(.privacy), connection == app.services.davConnectionID else { return }
+                            history = .webDAV(connection)
+                        }
+                        .accessibilityIdentifier("readOfficialHistory")
+                    } footer: {
+                        Text("仅当官方 Kazumi 使用同一目录时可用。只读取当前目录下的 kazumiSync/history/snapshot.json，不含快照生成后的变更。核对集号后可逐条保存到本机，不会写回官方目录。")
+                    }
                 }
                 Section {
                     Button("断开并移除本机凭据", role: .destructive) { disconnect = true }
