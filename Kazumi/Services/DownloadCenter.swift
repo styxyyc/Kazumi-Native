@@ -18,6 +18,10 @@ struct DownloadJob: Identifiable, Codable {
     var stagedFile: String?
     var failure: String?
     var title: String { show.title + (show.episodeCount == 1 ? "" : " · 第 " + String(number) + " 集") }
+    var canPause: Bool {
+        stagedFile == nil && (state == .queued || state == .connecting || state == .transferring)
+    }
+    var canResume: Bool { stagedFile == nil && state == .paused }
 }
 
 /// URLSession manages transfers. This queue stores metadata and local destinations, never the source URL or headers.
@@ -91,10 +95,15 @@ final class DownloadCenter {
             let active = await direct.allTasks + video.allTasks
             for task in active {
                 guard CatalogRouting.shared.route == .system else { task.cancel(); continue }
-                guard let id = task.downloadID, pending.contains(id), let job = job(id), job.state != .failed
-                else { continue }
+                guard let id = task.downloadID, pending.contains(id) else { continue }
+                // The user may have cancelled this job while allTasks was suspended.
+                guard let job = job(id), job.state != .failed else { task.cancel(); continue }
                 tasks[id] = task
-                if job.state != .paused && task.state == .suspended { task.resume() }
+                if job.state == .paused {
+                    if task.state == .running { task.suspend() }
+                } else if task.state == .suspended {
+                    task.resume()
+                }
             }
             enforceRoute()
             monitor()
@@ -266,34 +275,59 @@ final class DownloadCenter {
         return WebAddress.allowed(url)
     }
 
+    private var hasTransfers: Bool {
+        jobs.contains { $0.state == .transferring && tasks[$0.id] != nil }
+    }
+
     private func monitor() {
-        guard ticker == nil, !tasks.isEmpty else { return }
+        guard hasTransfers else {
+            ticker?.cancel()
+            ticker = nil
+            return
+        }
+        guard ticker == nil else { return }
         ticker = Task {
-            defer { ticker = nil }
-            while !Task.isCancelled && !tasks.isEmpty {
-                for (id, task) in tasks {
+            while !Task.isCancelled && hasTransfers {
+                for index in jobs.indices where jobs[index].state == .transferring {
+                    guard let task = tasks[jobs[index].id] else { continue }
                     let value = task.progress.fractionCompleted
-                    if value.isFinite, let idx = jobs.firstIndex(where: { $0.id == id }),
-                        jobs[idx].fraction != value
-                    {
-                        jobs[idx].fraction = max(0, min(1, value))
+                    if value.isFinite, jobs[index].fraction != value {
+                        jobs[index].fraction = max(0, min(1, value))
                     }
                 }
                 try? await Task.sleep(for: .milliseconds(450))
             }
+            if !Task.isCancelled { ticker = nil }
         }
     }
 
     func toggle(_ id: UUID) {
+        guard let item = job(id) else { return }
+        setPaused(!item.canResume) { $0.id == id }
+    }
+
+    func setPaused(_ paused: Bool, showID: Int) {
+        setPaused(paused) { $0.show.id == showID }
+    }
+
+    private func setPaused(_ paused: Bool, matching: (DownloadJob) -> Bool) {
         guard CatalogRouting.shared.route == .system else { enforceRoute(); return }
-        guard let task = tasks[id], let job = job(id) else { return }
-        if job.state == .paused {
-            task.resume()
-            update(id) { $0.state = .transferring }
-        } else if job.state == .transferring {
-            task.suspend()
-            update(id) { $0.state = .paused }
+        let indices = jobs.indices.filter {
+            let job = jobs[$0]
+            return matching(job) && (paused ? job.canPause : job.canResume)
         }
+        guard !indices.isEmpty else { return }
+        let preparing = preparation.setPaused(paused, ids: Set(indices.map { jobs[$0].id }))
+        for index in indices {
+            let id = jobs[index].id
+            let task = tasks[id]
+            if paused { task?.suspend() } else { task?.resume() }
+            // Persist the latest intent even before attach has the system task.
+            let queued = task == nil && preparing.contains(id)
+            jobs[index].state = paused ? .paused : (queued ? .queued : .transferring)
+        }
+        save()
+        monitor()
     }
 
     func cancel(_ id: UUID) {
