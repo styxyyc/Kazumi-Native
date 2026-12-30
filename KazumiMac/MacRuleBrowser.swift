@@ -95,7 +95,7 @@ private struct MacRulePickList: View {
             .onDisappear { probe.stop() }
             .navigationDestination(item: $selected) { id in
                 if let pick = picks.first(where: { $0.id == id }) {
-                    MacRulePickDetail(pick: pick)
+                    BundledRuleDetail(pick: pick)
                 }
             }
             .statusMessage($error)
@@ -165,32 +165,5 @@ struct MacRulePickRow: View {
             }
         }
         .padding(.vertical, 5)
-    }
-}
-
-private struct MacRulePickDetail: View {
-    let pick: MacRulePick
-
-    var body: some View {
-        List {
-            Section {
-                LabeledContent("版本", value: pick.rule.version)
-                LabeledContent("目标站点", value: pick.rule.targets.joined(separator: "、"))
-                LabeledContent("搜索与分集", value: pick.rule.mode)
-                if let origin = pick.origin {
-                    Link("GitHub · " + pick.upstream, destination: origin)
-                }
-                LabeledContent("许可", value: "MIT")
-            } header: {
-                Text("规则信息")
-            } footer: {
-                Text("第三方社区规则。请只使用有权访问的来源。安装后可在“视频源规则”停用或移除。")
-            }
-            Section {
-                DisclosureGroup("查看 JSON") {
-                    Text(pick.rule.json).font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
-                }
-            }
-        }.navigationTitle(pick.rule.name)
     }
 }

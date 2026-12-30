@@ -28,7 +28,7 @@ final class HomePlaybackFlowTests: XCTestCase {
         XCTAssertFalse(button("playPause").exists)
     }
 
-    func testFirstInstallationOffersDirectPlayback() {
+    private func launchFirstInstallation() -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = [
@@ -36,6 +36,38 @@ final class HomePlaybackFlowTests: XCTestCase {
             "-fixtureCatalog", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN",
         ]
         app.launchInPortrait()
+        return app
+    }
+
+    func testBundledInstallationKeepsOriginalEpisode() {
+        let app = launchFirstInstallation()
+        defer { app.terminate() }
+        func button(_ id: String) -> XCUIElement { app.buttons[id].firstMatch }
+        XCTAssertTrue(button("heroPlay").waitForExistence(timeout: 15))
+        button("heroPlay").tap()
+        let title = app.staticTexts["sourceShowTitle"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        let originalTitle = title.label
+        XCTAssertTrue(button("browseSourceCatalog").exists)
+        button("browseBundledRules").tap()
+        let install = button("pickInstall-fqdm")
+        XCTAssertTrue(install.waitForExistence(timeout: 5))
+        let direct = button("catalogPlayAfterSetup")
+        XCTAssertFalse(direct.exists)
+        XCTAssertFalse(button("catalogInstallAll").exists)
+        install.tap()
+        XCTAssertTrue(direct.waitForExistence(timeout: 5))
+        XCTAssertTrue(direct.label.contains("第 1 集"))
+        XCTAssertTrue(button("pickInstall-blbl").exists)
+        XCTAssertFalse(button("playPause").exists)
+        button("catalogReturnToSource").tap()
+        XCTAssertTrue(button("playAfterSourceSetup").waitForExistence(timeout: 5))
+        XCTAssertEqual(title.label, originalTitle)
+        XCTAssertFalse(button("searchAllSources").exists)
+    }
+
+    func testFirstInstallationOffersDirectPlayback() {
+        let app = launchFirstInstallation()
         defer { app.terminate() }
         func tap(_ id: String) {
             let button = app.buttons[id].firstMatch

@@ -4,6 +4,9 @@ import SwiftUI
 struct RuleCatalogPage: View {
     var returnToSource = false
     var setupRequest: PlayRequest? = nil
+    #if os(iOS)
+    @State var showingPicks = false
+    #endif
     @Environment(\.dismiss) private var dismiss
     @Environment(AppModel.self) private var app
     @AppStorage("ruleRepository") private var source = ""
@@ -46,6 +49,38 @@ struct RuleCatalogPage: View {
     }
 
     var body: some View {
+        Group {
+            #if os(iOS)
+            if showingPicks {
+                BundledRulesList()
+            } else {
+                catalog
+            }
+            #else
+            catalog
+            #endif
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let setupRequest, !installer.busy {
+                SourceSetupPlayback(request: setupRequest, inCatalog: true)
+            }
+        }
+        .toolbar {
+            if installer.busy {
+                ToolbarItem(placement: .appAction) {
+                    Button("取消") { installer.cancel() }
+                        .disabled(installer.cancelling).accessibilityIdentifier("cancelCatalog")
+                }
+            } else if returnToSource && !store.enabled.isEmpty {
+                ToolbarItem(placement: .appAction) {
+                    Button("返回选源") { dismiss() }
+                        .accessibilityIdentifier("catalogReturnToSource")
+                }
+            }
+        }
+    }
+
+    private var catalog: some View {
         List {
             Section {
                 Button { config = true } label: {
@@ -85,6 +120,10 @@ struct RuleCatalogPage: View {
             } else if let loadError {
                 Text(loadError).foregroundStyle(.secondary)
                 Button("重试") { reloadIndex() }
+                #if os(iOS)
+                Button { showingPicks = true } label: { BundledRulesLabel() }
+                    .accessibilityIdentifier("browseBundledRules")
+                #endif
             } else if let repository {
                 if let result = installer.result, result.displaySummary {
                     report(result, repository: repository)
@@ -119,11 +158,6 @@ struct RuleCatalogPage: View {
         .disabled(app.ruleSetup.busy)
         #endif
         .searchable(text: $query, prompt: "搜索规则名称")
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if let setupRequest, !installer.busy {
-                SourceSetupPlayback(request: setupRequest, inCatalog: true)
-            }
-        }
         .navigationTitle("规则仓库")
         .inlineTitle()
         .navigationDestination(item: $selected) { item in
@@ -151,19 +185,6 @@ struct RuleCatalogPage: View {
         }
         .onDisappear {
             if let ownedPlan, installer.active?.id == ownedPlan { installer.cancel() }
-        }
-        .toolbar {
-            if installer.busy {
-                ToolbarItem(placement: .appAction) {
-                    Button("取消") { installer.cancel() }
-                        .disabled(installer.cancelling).accessibilityIdentifier("cancelCatalog")
-                }
-            } else if returnToSource && !store.enabled.isEmpty {
-                ToolbarItem(placement: .appAction) {
-                    Button("返回选源") { dismiss() }
-                        .accessibilityIdentifier("catalogReturnToSource")
-                }
-            }
         }
         .sheet(isPresented: $config) {
             RuleBookmarkSheet(bookmarks: store.bookmarks, source: source)

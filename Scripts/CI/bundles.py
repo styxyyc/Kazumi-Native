@@ -11,7 +11,6 @@ from release_policy import PLATFORMS, digest, validate_zip
 
 MAC_RESOURCES = (
     "Kazumi.icns", "LICENSE", "NOTICE.md", "KazumiRules-MIT.txt", "THIRD_PARTY_LICENSES.md",
-    "MacRulePicks.json", "MacRulePicks-MIT.txt",
     *(f"Mac{color}{mode}.png" for color in ("Amber", "Ocean", "Teal", "Indigo") for mode in ("Default", "Dark")),
 )
 
@@ -92,7 +91,9 @@ def check_app(plan, platform, app, source):
     if not binary.is_file() or not os.access(binary, os.X_OK):
         raise ValueError("应用缺少可执行程序或执行权限")
     plan.validate_info(platform, plistlib.loads((contents / "Info.plist").read_bytes()))
-    required = ("Assets.car", "Dusk.mp4", "PrivacyInfo.xcprivacy") + (MAC_RESOURCES if mac else ())
+    required = (
+        "Assets.car", "Dusk.mp4", "PrivacyInfo.xcprivacy", "MacRulePicks.json", "MacRulePicks-MIT.txt",
+    ) + (MAC_RESOURCES if mac else ())
     for name in required:
         if not (resources / name).is_file() or not (resources / name).stat().st_size:
             raise ValueError(f"应用缺少必要资源 {name}")
