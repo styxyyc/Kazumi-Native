@@ -1,24 +1,51 @@
+import KazumiCore
 import SwiftUI
+
+extension Episode {
+    var seasonPosition: String? {
+        guard !ordinal.isEmpty, ordinal != String(number) else { return nil }
+        return "本季第 \(number) 集"
+    }
+
+    var labelWithSeason: String {
+        guard let seasonPosition else { return "第 \(number) 集" }
+        return "\(label)（\(seasonPosition)）"
+    }
+
+    var captionWithSeason: String {
+        [labelWithSeason, title.nonEmpty].compactMap { $0 }.joined(separator: "  ")
+    }
+}
 
 extension PlayRequest {
     /// Use the catalog's display number while keeping the season index for source matching.
     func episodeLabel(_ index: Int) -> String {
-        #if os(macOS)
-        if index > 0, !episodes.isEmpty {
-            let episode =
-                index <= episodes.count && episodes[index - 1].number == index
-                ? episodes[index - 1] : episodes.first { $0.number == index }
-            if let episode, !episode.ordinal.isEmpty, episode.ordinal != String(index) {
-                return "\(episode.label)（本季第 \(index) 集）"
-            }
+        episode(index)?.labelWithSeason ?? "第 \(index) 集"
+    }
+
+    func episodeRangeLabel(from first: Int, to last: Int) -> String {
+        if first == last { return episodeLabel(first) }
+        let range = "第 \(first)–\(last) 集"
+        guard let start = episode(first), let end = episode(last),
+            !start.ordinal.isEmpty, !end.ordinal.isEmpty,
+            start.seasonPosition != nil || end.seasonPosition != nil
+        else { return range }
+        return "第 \(start.ordinal)–\(end.ordinal) 集（本季\(range)）"
+    }
+
+    func episodeTitle(_ track: PlayTrack) -> String? {
+        // A provider can supply the catalogue number itself as the title.
+        if let item = episode(track.number), item.seasonPosition != nil,
+            let ordinal = Int(item.ordinal), SourceEpisode.bareNumber(in: track.name) == ordinal
+        {
+            return nil
         }
-        #endif
-        return "第 \(index) 集"
+        return track.episodeTitle
     }
 
     func episodeCaption(_ track: PlayTrack) -> String {
         let label = episodeLabel(track.number)
-        guard let title = track.episodeTitle else { return label }
+        guard let title = episodeTitle(track) else { return label }
         return label + "  " + title
     }
 }

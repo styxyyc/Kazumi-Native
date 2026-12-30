@@ -8,15 +8,27 @@ struct EpisodeSection: Identifiable {
     var gap: EpisodeGap?
     var id: Int { positions.first ?? -1 }
 
-    static func make(_ tracks: [PlayTrack], files: [Int: SavedFile], query: String) -> [Self] {
+    static func make(
+        _ tracks: [PlayTrack], files: [Int: SavedFile], episodes: [Episode] = [], query: String
+    ) -> [Self] {
         let keyword = query.folding(options: .widthInsensitive, locale: nil).trimmingCharacters(
             in: .whitespacesAndNewlines)
         if !keyword.isEmpty {
-            let ordinal = keyword.lowercased().wholeMatch(of: /(?:第\s*|ep?\s*)?([0-9]+)\s*(?:集|话|話|回)?/)
-                .flatMap { Int($0.1) }
+            let ordinal = keyword.lowercased().wholeMatch(
+                of: /(?:第\s*|ep?\s*)?([0-9]+(?:\.[0-9]+)?)\s*(?:集|话|話|回)?/
+            ).map { String($0.1) }
+            let number = ordinal.flatMap { Int($0) }
+            // Prefer the number shown in the list. Keep the original positions for selection.
+            if let ordinal, !episodes.isEmpty {
+                let matches = Set(episodes.lazy.filter {
+                    $0.ordinal == ordinal || (number != nil && Int($0.ordinal) == number)
+                }.map(\.number))
+                let positions = tracks.indices.filter { matches.contains(tracks[$0].number) }
+                if !positions.isEmpty { return [Self(positions: positions)] }
+            }
             let results = tracks.indices.filter { index in
                 let track = tracks[index]
-                if let ordinal { return track.number == ordinal }
+                if let number { return track.number == number }
                 return track.name.localizedStandardContains(keyword)
                     || files[track.number]?.displayName.localizedStandardContains(keyword) == true
             }
@@ -44,7 +56,8 @@ struct EpisodeSwitcher: View {
     var body: some View {
         let tracks = session.queue.tracks
         let entry = app.library.entries[session.show.id]
-        let sections = EpisodeSection.make(tracks, files: entry?.files ?? [:], query: query)
+        let sections = EpisodeSection.make(
+            tracks, files: entry?.files ?? [:], episodes: session.queue.request.episodes, query: query)
         ScrollViewReader { proxy in
             Group {
                 if tracks.count > 7 {
@@ -96,7 +109,9 @@ struct EpisodeSwitcher: View {
                     }
                 } footer: {
                     if let gap = section.gap {
-                        Text("列表中没有\(gap.label)，连播会在这里停下。")
+                        let label = session.queue.request.episodeRangeLabel(
+                            from: gap.range.lowerBound, to: gap.range.upperBound)
+                        Text("列表中没有\(label)，连播会在这里停下。")
                             .accessibilityIdentifier("episodeGap-\(gap.range.lowerBound)")
                     }
                 }

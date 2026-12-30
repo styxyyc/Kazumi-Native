@@ -35,7 +35,7 @@ struct EpisodeRows: View {
     private func revealPreferred() {
         if let index = episodes.firstIndex(where: { $0.number == preferred }) {
             page = (reversed ? episodes.count - 1 - index : index) / pageSize
-        } else {
+        } else if page >= ranges {
             page = 0
         }
     }
@@ -147,14 +147,21 @@ struct EpisodeRows: View {
         }
         .onAppear(perform: revealPreferred)
         .onChange(of: grid) { _, _ in revealPreferred() }
-        .onChange(of: episodes.count) { _, _ in revealPreferred() }
+        .onChange(of: preferred) { _, number in
+            if !visible.contains(where: { $0.number == number }) { revealPreferred() }
+        }
+        .onChange(of: episodes.count) { previous, count in
+            if previous == 0 || page >= ranges || (previous < preferred && preferred <= count) {
+                revealPreferred()
+            }
+        }
         .sheet(item: $synopsis) { episode in
             NavigationStack {
                 ScrollView {
                     Text(episode.synopsis).lineSpacing(5).textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading).padding()
                 }
-                .navigationTitle(episode.caption).inlineTitle().toolbar {
+                .navigationTitle(episode.captionWithSeason).inlineTitle().toolbar {
                     CloseButton()
                     ToolbarItem(placement: .appAction) {
                         Button("翻译简介", systemImage: "translate") { translating = true }
@@ -184,7 +191,7 @@ struct EpisodeRows: View {
             #if os(macOS)
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
             #endif
-            .accessibilityLabel("第 \(episode.ordinal) 集操作")
+            .accessibilityLabel(episode.labelWithSeason + "操作")
             .accessibilityIdentifier("episodeActions-\(episode.number)")
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -196,7 +203,7 @@ struct EpisodeRows: View {
             content()
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(episode.caption)
+        .accessibilityLabel(episode.captionWithSeason)
         .accessibilityValue(
             entry?.progress[episode.number]?.completed == true ? "已看" : episode.number == preferred ? "当前集" : ""
         )
@@ -224,6 +231,7 @@ struct EpisodeRows: View {
         let file = entry?.files[episode.number]
         let still = stills[episode.number]
         let info = [
+            typeSize.isAccessibilitySize ? nil : episode.seasonPosition,
             episode.date.nonEmpty, episode.duration.flatMap { $0 > 0 ? "\($0/60) 分钟" : nil },
             mark?.completed == true ? "已看" : nil,
         ].compactMap { $0 }.joined(separator: "  ·  ")
@@ -233,7 +241,7 @@ struct EpisodeRows: View {
             : AnyLayout(HStackLayout(alignment: .center, spacing: 13))
         return layout {
             if typeSize.isAccessibilitySize {
-                Text("第 \(episode.ordinal) 集")
+                Text(episode.labelWithSeason)
                     .font(.caption.bold().monospacedDigit())
                     .foregroundStyle(episode.number == preferred ? theme : .secondary)
             } else {

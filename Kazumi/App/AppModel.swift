@@ -38,9 +38,13 @@ struct PlayRequest: Identifiable {
         self.show = show; self.number = number; self.episodes = episodes; self.explanation = explanation;
         self.action = action
     }
-    func title(_ n: Int) -> String {
-        episodes.first { $0.number == n }?.title.nonEmpty ?? ""
+    func episode(_ index: Int) -> Episode? {
+        guard index > 0, !episodes.isEmpty else { return nil }
+        if index <= episodes.count, episodes[index - 1].number == index { return episodes[index - 1] }
+        return episodes.first { $0.number == index }
     }
+
+    func title(_ n: Int) -> String { episode(n)?.title.nonEmpty ?? "" }
 }
 
 struct PlayTrack: Identifiable, Hashable, Sendable {

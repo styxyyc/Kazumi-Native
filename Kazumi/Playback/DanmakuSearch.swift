@@ -47,7 +47,7 @@ struct DanmakuSearch: View {
                         .accessibilityIdentifier("submitCommentQuery")
                 }
             } header: {
-                Text("为第 \(session.track.number) 集查找弹幕")
+                Text("为\(session.currentEpisodeLabel)查找弹幕")
             } footer: {
                 Text("点搜索后把片名发给弹弹play。选中作品后可以核对具体集数。")
             }
@@ -170,7 +170,7 @@ private struct DanmakuEpisodes: View {
         }
         .onDisappear { transfer?.cancel() }
         .confirmationDialog(
-            "为当前第 \(session.track.number) 集加载弹幕？",
+            "为当前\(session.currentEpisodeLabel)加载弹幕？",
             isPresented: Binding(
                 get: { choice != nil }, set: { if !$0 { choice = nil } }
             ), titleVisibility: .visible, presenting: choice

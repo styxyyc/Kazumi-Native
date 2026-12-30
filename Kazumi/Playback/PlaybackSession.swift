@@ -79,19 +79,15 @@ final class PlaybackSession {
     var nextNumber: Int? { hasNext ? queue.tracks[index + 1].number : nil }
     var nextIsAdjacent: Bool { hasNext && queue.tracks[index + 1].number == track.number + 1 }
     var hasPrevious: Bool { index > 0 }
+    var currentEpisodeLabel: String { queue.request.episodeLabel(track.number) }
     var chapter: String {
         if queue.isTest || (show.isPersonal && show.episodeCount == 1) { return track.name }
-        #if os(macOS)
         return queue.request.episodeCaption(track)
-        #else
-        guard let title = track.episodeTitle else { return track.episodeLabel }
-        return track.episodeLabel + "  " + title
-        #endif
     }
     var issue: String? {
         if pendingMP4 != nil {
             guard mp4ToConfirm != nil else { return "来源或网络已变更，请重新选择视频源。" }
-            return "《\(show.title)》\(track.episodeLabel) · \(track.provider)（MP4）"
+            return "《\(show.title)》\(currentEpisodeLabel) · \(track.provider)（MP4）"
         }
         guard let text = problem ?? engine.problem else { return nil }
         guard requiresMP4Proxy, let failure else { return text }

@@ -28,7 +28,7 @@ struct DownloadSelection: View {
 
     private func title(_ index: Int) -> String {
         guard let first = group(index).first, let last = group(index).last else { return "" }
-        return first.number == last.number ? "第 \(first.number) 集" : "第 \(first.number) – \(last.number) 集"
+        return queue.request.episodeRangeLabel(from: first.number, to: last.number)
     }
 
     var body: some View {
@@ -121,7 +121,7 @@ struct DownloadSelection: View {
                     .foregroundStyle(picked ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                 VStack(alignment: .leading, spacing: 4) {
                     Text(queue.request.episodeLabel(track.number)).foregroundStyle(.primary)
-                    if let name = track.episodeTitle {
+                    if let name = queue.request.episodeTitle(track) {
                         Text(name).lineLimit(2).foregroundStyle(.secondary).font(.caption)
                     }
                 }

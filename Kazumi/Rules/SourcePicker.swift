@@ -603,7 +603,11 @@ private struct RoadPicker: View {
                 ProgressView("正在读取线路")
             } else if roads.indices.contains(selection) {
                 let road = roads[selection]
-                let suggested = request.flatMap { road.index(for: $0.number) }
+                let suggested = request.flatMap { request in
+                    SourceLineup.suggestion(
+                        for: request.number, catalog: request.show.id > 0 ? request.episodes : [],
+                        roads: roads, candidate: candidate, saved: app.library.entries[request.show.id]?.binding)
+                }
                 List {
                     Section {
                         Picker("播放线路", selection: $selection) {
@@ -612,17 +616,22 @@ private struct RoadPicker: View {
                             }
                         }.accessibilityIdentifier("sourceRoad")
                         if let request {
-                            if let index = suggested {
+                            if let suggested {
+                                let index = suggested.index
+                                if let label = road.episodes[index].number, label != request.number {
+                                    Text("来源第 \(label) 集对应本季第 \(request.number) 集。")
+                                        .font(.subheadline)
+                                }
                                 Button(
                                     request.action == .chooseDownloads
                                         ? "选择下载集数"
                                         : (request.download ? "下载" : "播放") + request.episodeLabel(request.number),
                                     systemImage: request.download ? "arrow.down.circle" : "play.fill"
-                                ) { play(index, request) }
+                                ) { play(index, request, saved: suggested.saved) }
                                 .accessibilityIdentifier("playMatchedEpisode")
                                 if request.action != .chooseDownloads, road.episodes.count > 1 {
                                     NavigationLink {
-                                        if let queue = try? matched(index, request) {
+                                        if let queue = try? matched(index, request, saved: suggested.saved) {
                                             DownloadSelection(queue: queue)
                                         } else {
                                             ContentUnavailableView(
@@ -659,7 +668,7 @@ private struct RoadPicker: View {
                                     HStack {
                                         Text(ep.name).foregroundStyle(.primary)
                                         Spacer()
-                                        if suggested == idx {
+                                        if suggested?.index == idx {
                                             Image(
                                                 systemName: request.download
                                                     ? "arrow.down.circle.fill" : "play.circle.fill"
@@ -699,12 +708,16 @@ private struct RoadPicker: View {
         .statusMessage($issue)
     }
 
-    private func matched(_ index: Int, _ request: PlayRequest) throws -> Playlist {
-        let binding = RuleBinding(ruleID: rule.id, source: hit.source, title: hit.title, road: selection)
-        return try Playlist.provider(request, rule: rule, match: binding, roads: roads, chooseIndex: index)
+    private var candidate: RuleBinding {
+        RuleBinding(ruleID: rule.id, source: hit.source, title: hit.title, road: selection)
     }
 
-    private func play(_ index: Int, _ request: PlayRequest) {
-        do { choose?(try matched(index, request)) } catch { issue = readableError(error) }
+    private func matched(_ index: Int, _ request: PlayRequest, saved: RuleBinding? = nil) throws -> Playlist {
+        return try Playlist.provider(
+            request, rule: rule, match: saved ?? candidate, roads: roads, chooseIndex: saved == nil ? index : nil)
+    }
+
+    private func play(_ index: Int, _ request: PlayRequest, saved: RuleBinding? = nil) {
+        do { choose?(try matched(index, request, saved: saved)) } catch { issue = readableError(error) }
     }
 }
