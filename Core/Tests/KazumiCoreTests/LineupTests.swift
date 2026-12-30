@@ -64,6 +64,31 @@ private let secondSeason = [
     Episode(id: 31, number: 1, ordinal: "13"), Episode(id: 32, number: 2, ordinal: "14"),
 ]
 
+@Test func automaticLineupSkipsConflictingCatalogNumbers() throws {
+    let hit = RuleHit(title: source.title, source: source.source)
+    let both = try road(["EP1", "EP13"])
+    let later = try road(["EP1", "EP2", "EP14", "EP3"], "B")
+    func match(_ roads: [SourceRoad]) -> RuleBinding? {
+        AutomaticSourceMatch.binding(ruleID: source.ruleID, hit: hit, roads: roads, episode: 1, catalog: secondSeason)
+    }
+    #expect(SourceLineup.suggestion(for: 1, catalog: secondSeason, roads: [both], candidate: source) == nil)
+    #expect(match([both]) == nil)
+    #expect(try match([road(["EP13"])]) == nil)
+    let fallback = try #require(match([both, later]))
+    #expect(fallback.road == 1)
+    let queue = try SourceLineup(roads: [both, later], binding: fallback, episode: 1, catalog: secondSeason)
+    #expect(queue.episodes.prefix(2).map(\.number) == [1, 3])
+
+    let saved = try #require(match([try road(["EP1"])]))
+    #expect(throws: MediaError.self) {
+        try SourceLineup(roads: [both], binding: saved, episode: 1, catalog: secondSeason)
+    }
+    let chosen = try SourceLineup(roads: [both], binding: saved, episode: 1, catalog: secondSeason, selecting: 1)
+    #expect(chosen.binding.offset == 12)
+    let resumed = try SourceLineup(roads: [both], binding: chosen.binding, episode: 1, catalog: secondSeason)
+    #expect(resumed.episodes[resumed.initial].source == both.episodes[1])
+}
+
 @Test func manualContinuousNumbersKeepSeasonProgress() throws {
     let reversed = try road(["第14集", "第13集"])
     let suggestion = try #require(SourceLineup.suggestion(

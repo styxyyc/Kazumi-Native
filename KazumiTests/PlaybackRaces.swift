@@ -118,7 +118,17 @@ extension PlaybackLab {
         for reason in [NetworkFailure(.offline), .http(403), .http(407)] {
             session.failOpening(.init(.segment, reason))
             try Self.check(session.recoveryRoad == nil, "离线或无访问权限时仍提示换线")
+            try Self.check(
+                session.offersProxySettings(for: .system) == (reason.status == 407),
+                "应仅为代理认证失败提供设置入口")
         }
+        let failedToken = session.playbackToken
+        session.modal(true)
+        session.modal(false)
+        try Self.check(
+            session.accepts(failedToken) && session.track.number == 2 && session.viewingState.paused
+                && abs(session.recoveryPosition - 12) < 0.3 && session.failure?.reason.status == 407,
+            "关闭设置后应保留原集、暂停、位置和错误")
         // The only different URL belongs to episode one.
         var duplicate = session.queue
         duplicate.roads[0] = SourceRoad(name: "重复线路", episodes: [

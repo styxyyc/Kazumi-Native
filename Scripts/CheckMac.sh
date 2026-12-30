@@ -6,7 +6,11 @@ if [[ $# -gt 1 ]]; then
     echo 'Usage: bash Scripts/CheckMac.sh [path/to/Kazumi.app]' >&2
     exit 2
 fi
-if [[ $# -eq 1 && ! -d "$1/Contents" ]]; then
+mac_only=false
+if [[ "${1:-}" == --mac-only ]]; then
+    mac_only=true
+    shift
+elif [[ $# -eq 1 && ! -d "$1/Contents" ]]; then
     echo "找不到 Mac 应用包 $1" >&2
     exit 2
 fi
@@ -14,10 +18,12 @@ fi
 work="$PWD/.builds/mac-background"
 mkdir -p "$work"
 unset KAZUMI_NETWORK_TESTS
-if [[ -z "${KAZUMI_RULES_DIR:-}" && -d .reference/KazumiRules ]]; then
-    export KAZUMI_RULES_DIR="$PWD/.reference/KazumiRules"
+if [[ "$mac_only" == false ]]; then
+    if [[ -z "${KAZUMI_RULES_DIR:-}" && -d .reference/KazumiRules ]]; then
+        export KAZUMI_RULES_DIR="$PWD/.reference/KazumiRules"
+    fi
+    nice -n 15 xcrun swift test --package-path Core --scratch-path "$work/Core" --jobs 2
 fi
-nice -n 15 xcrun swift test --package-path Core --scratch-path "$work/Core" --jobs 2
 
 # Keep UI automation out of the normal Test action even if the schemes change.
 python3 - <<'PY'

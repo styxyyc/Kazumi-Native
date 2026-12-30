@@ -11,7 +11,7 @@ final class SourceSearch {
         let keyword: String
         var hits: [RuleHit] = []
         var issue: String?
-        var verification = false
+        var failure: NetworkFailure?
         var completed = false
         var id: String { provider.id }
     }
@@ -25,6 +25,10 @@ final class SourceSearch {
     var missing: [Result] { results.filter { $0.completed && $0.hits.isEmpty } }
     var failed: [Result] { results.filter { $0.issue != nil } }
     var pending: [Result] { results.filter { !$0.completed } }
+
+    func offersProxySettings(for route: CatalogRoute) -> Bool {
+        results.contains { $0.failure?.offersProxySettings(for: route) == true }
+    }
 
     func open(_ text: String, providers: [SourceRule], transport: any RuleTransport) {
         guard results.isEmpty else { return }
@@ -91,8 +95,9 @@ final class SourceSearch {
                         do {
                             result.hits = try await item.provider.search(item.keyword, using: transport)
                         } catch {
-                            result.verification = NetworkFailure.classify(error).kind == .verify
-                            result.issue = readableError(error)
+                            let failure = NetworkFailure.classify(error)
+                            result.failure = failure
+                            result.issue = failure.status == 407 ? failure.localizedDescription : readableError(error)
                         }
                         result.completed = true
                         return result

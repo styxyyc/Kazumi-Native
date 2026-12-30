@@ -147,6 +147,31 @@ final class CatalogNetwork {
     }
 }
 
+extension NetworkFailure {
+    func offersProxySettings(for route: CatalogRoute) -> Bool {
+        // HTTP 5xx is also classified as .connect. The server already responded.
+        if let status { return status == 407 }
+        return kind == .dns || kind == .connect || (kind == .policy && proxy && route == .invalid)
+    }
+}
+
+struct CatalogProxyRecoveryLink: View {
+    @Environment(AppModel.self) private var app
+    var open: (() -> Void)? = nil
+
+    var body: some View {
+        if let open {
+            Button("公开内容代理 · \(app.network.label)", systemImage: "network", action: open)
+        } else {
+            NavigationLink {
+                CatalogProxySettings()
+            } label: {
+                LabeledContent("公开内容代理", value: app.network.label)
+            }
+        }
+    }
+}
+
 struct CatalogProxySettings: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss

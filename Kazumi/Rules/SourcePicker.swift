@@ -412,6 +412,9 @@ struct RuleSearchPage: View {
             }
             if !search.results.isEmpty {
                 if search.running || !search.pending.isEmpty || search.query != input.trimmed { progress }
+                if !app.discovery.offline, search.offersProxySettings(for: app.network.route) {
+                    CatalogProxyRecoveryLink().disabled(search.running)
+                }
                 ForEach(search.matches) { group in
                     Section(sourceLabel(group)) {
                         ForEach(group.hits) { hit in
@@ -511,7 +514,7 @@ struct RuleSearchPage: View {
                 }
                 if item.issue != nil {
                     Spacer(minLength: 0)
-                    if item.verification {
+                    if item.failure?.kind == .verify {
                         Button("原站验证") { verificationRule = item.provider }
                             .buttonStyle(.borderless).disabled(search.running)
                     }

@@ -31,7 +31,11 @@ import Testing
 
 @Test func authenticatedRequestsDoNotFollowCatalogProxy() async throws {
     let router = CatalogRouting()
-    let normal = HTTPClient(routing: router)
+    let recorder = RecordedHTTP()
+    let normal = HTTPClient(routing: router) { _, snapshot in
+        await recorder.record(snapshot)
+        throw URLError(.cannotConnectToHost)
+    }
     let account = HTTPClient(privateSession: true, routing: router)
     let rule = HTTPClient(temporaryCookies: true, routing: router)
     var publicRequest = URLRequest(url: try WebAddress.checked("https://catalog.example.org/"))
@@ -45,7 +49,10 @@ import Testing
     #expect(normal.route(for: publicRequest) == .system)
     publicRequest.setValue(nil, forHTTPHeaderField: "Authorization")
     router.select(.invalid)
-    await #expect(throws: MediaError.self) { try await normal.data(for: publicRequest, retry: false) }
+    await #expect(throws: NetworkFailure(.policy, proxy: true)) {
+        try await normal.data(for: publicRequest, retry: false)
+    }
+    #expect(await recorder.routes.isEmpty)
     router.select(.system)
     #expect(rule.route(for: publicRequest) == .system)
 }

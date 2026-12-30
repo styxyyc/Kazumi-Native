@@ -25,7 +25,7 @@ final class PlaybackLookup {
         let hit: RuleHit
     }
 
-    private let request: PlayRequest
+    private var request: PlayRequest
     private let saved: RuleBinding?
     private let store: RuleStore
     private let transport: any RuleTransport
@@ -158,6 +158,14 @@ final class PlaybackLookup {
     /// its actual resume point before committing an automatic selection.
     func next() async throws -> Playlist? {
         defer { if Task.isCancelled { cancelPending() } }
+        // Resume shortcuts can lack the detail page's catalog. Look it up locally
+        // once before the first batch, keeping the original request for manual confirmation.
+        if hasNext, currentRule == nil, request.action == .play, request.show.id > 0, request.episodes.isEmpty {
+            try Task.checkCancellation()
+            let cached = await CatalogCache.shared.detail(request.show.id)
+            try Task.checkCancellation()
+            request.episodes = cached?.episodes ?? []
+        }
         let canTransfer = request.action == .play && request.show.id > 0 && store.automaticMatching && count > 1
         while let first = remaining.popFirst() {
             synchronizeEpoch()
@@ -296,7 +304,7 @@ final class PlaybackLookup {
                 guard allowed() else { return nil }
                 guard
                     let confirmed = AutomaticSourceMatch.binding(
-                        ruleID: rule.id, hit: hit, roads: roads, episode: request.number)
+                        ruleID: rule.id, hit: hit, roads: roads, episode: request.number, catalog: request.episodes)
                 else {
                     failure = "无法确认第 \(request.number) 集，请核对分集和线路。"
                     return nil

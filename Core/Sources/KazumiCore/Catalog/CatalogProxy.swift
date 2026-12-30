@@ -64,7 +64,7 @@ public enum CatalogRoute: Equatable, Sendable {
         switch self {
         case .system: break
         case .proxy(let proxy): configuration.proxyConfigurations = [try proxy.configuration()]
-        case .invalid: throw MediaError.message("代理设置无法读取。请在“网络与缓存”中重新保存或选择“跟随系统”。")
+        case .invalid: throw NetworkFailure(.policy, proxy: true)
         }
     }
 }

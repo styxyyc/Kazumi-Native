@@ -24,11 +24,11 @@ public enum AutomaticSourceMatch {
     }
 
     public static func binding(
-        ruleID: String, hit: RuleHit, roads: [SourceRoad], episode: Int
+        ruleID: String, hit: RuleHit, roads: [SourceRoad], episode: Int, catalog: [Episode] = []
     ) -> RuleBinding? {
         guard (1...100_000).contains(episode) else { return nil }
         for (index, road) in roads.enumerated() {
-            let numbering = EpisodeNumbering(road.episodes)
+            let numbering = EpisodeNumbering(road.episodes, automaticCatalog: catalog)
             guard let position = numbering.uniqueLabels[episode],
                 road.episodes[position].explicitlyNumbered
             else { continue }
