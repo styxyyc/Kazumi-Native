@@ -316,6 +316,9 @@ private struct RuleEditor: View {
                         Text("表单").tag(true)
                         Text("JSON").tag(false)
                     }.pickerStyle(.segmented).padding(.horizontal)
+                    #if os(macOS)
+                    .columnSwipe(mode, in: [true, false], feedback: false)
+                    #endif
                     if structured {
                         RuleForm(document: $document, editorMode: mode)
                     } else {
@@ -354,6 +357,9 @@ private struct RuleEditor: View {
                 PasteButton(payloadType: String.self) { values in text = values.joined(separator: "\n") }
                     .controlSize(.small)
             }
+            #if os(macOS)
+            .columnSwipe(mode, in: [true, false], feedback: false)
+            #endif
             TextEditor(text: $text).font(.system(.footnote, design: .monospaced))
                 .scrollContentBackground(.hidden)
                 .autocorrectionDisabled().preserveCase()

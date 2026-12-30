@@ -20,6 +20,7 @@ struct ScheduleView: View {
     @State private var request = UUID()
     @State private var loaded: (season: Season, revision: Int)?
     private let labels = ["一", "二", "三", "四", "五", "六", "日"]
+    private var days: [Int] { season == nil ? Array(1...7) : [] }
 
     init(watchingOnly: Bool = false) {
         _filter = State(initialValue: watchingOnly ? .watching : .all)
@@ -62,6 +63,9 @@ struct ScheduleView: View {
                     .accessibilityLabel("时间表筛选").accessibilityValue(filter.rawValue)
                     .accessibilityIdentifier("scheduleFilter")
                 }.padding(.horizontal, inset)
+                #if os(macOS)
+                .columnSwipe($day, in: days)
+                #endif
                 if season == nil, let date = app.discovery.items.oldestStaleDate([.calendar]) {
                     Label(
                         "缓存时间表 · 更新于 \(date.formatted(date: .abbreviated, time: .shortened))", systemImage: "clock"
@@ -76,35 +80,40 @@ struct ScheduleView: View {
                     Button("未能更新，点按重试", systemImage: "arrow.clockwise") { revision += 1 }
                         .font(.subheadline)
                 }
-                if loading && base.isEmpty {
-                    ProgressView().frame(maxWidth: .infinity).padding(.top, 60)
-                } else if let error = issue, base.isEmpty {
-                    LoadProblem(message: error) { revision += 1 }
-                } else if base.isEmpty {
-                    ContentUnavailableView(
-                        "暂无放送信息", systemImage: "calendar", description: Text("尝试其他日期或季度。"))
-                } else if shows.isEmpty {
-                    ContentUnavailableView {
-                        Label(
-                            partial ? "已加载的作品中暂无匹配" : (filter == .watching ? "没有在看的作品" : "没有已收藏的作品"),
-                            systemImage: "calendar")
-                    } description: {
-                        if partial {
-                            Text(limited ? "可稍后刷新季度时间表。" : "继续加载可查找本季度的其他作品。")
-                        } else {
-                            Text(filter == .watching ? "可在作品详情里将追番状态设为“在看”。" : "可在作品详情里追番、标为喜爱或加入片单。")
+                Group {
+                    if loading && base.isEmpty {
+                        ProgressView().frame(maxWidth: .infinity).padding(.top, 60)
+                    } else if let error = issue, base.isEmpty {
+                        LoadProblem(message: error) { revision += 1 }
+                    } else if base.isEmpty {
+                        ContentUnavailableView(
+                            "暂无放送信息", systemImage: "calendar", description: Text("尝试其他日期或季度。"))
+                    } else if shows.isEmpty {
+                        ContentUnavailableView {
+                            Label(
+                                partial ? "已加载的作品中暂无匹配" : (filter == .watching ? "没有在看的作品" : "没有已收藏的作品"),
+                                systemImage: "calendar")
+                        } description: {
+                            if partial {
+                                Text(limited ? "可稍后刷新季度时间表。" : "继续加载可查找本季度的其他作品。")
+                            } else {
+                                Text(filter == .watching ? "可在作品详情里将追番状态设为“在看”。" : "可在作品详情里追番、标为喜爱或加入片单。")
+                            }
+                        } actions: {
+                            Button("查看全部") { filter = .all }
                         }
-                    } actions: {
-                        Button("查看全部") { filter = .all }
+                    } else if filter == .watching {
+                        watching(shows)
+                            .padding(.horizontal, inset)
+                            .transaction(value: day) { $0.animation = nil }
+                    } else {
+                        PosterWall(shows: shows) { $0.date.nonEmpty }
+                            .transaction(value: day) { $0.animation = nil }
                     }
-                } else if filter == .watching {
-                    watching(shows)
-                        .padding(.horizontal, inset)
-                        .transaction(value: day) { $0.animation = nil }
-                } else {
-                    PosterWall(shows: shows) { $0.date.nonEmpty }
-                        .transaction(value: day) { $0.animation = nil }
                 }
+                #if os(macOS)
+                .columnSwipe($day, in: days)
+                #endif
                 if current, let next {
                     pageFooter(next).padding(.horizontal, inset).frame(maxWidth: .infinity)
                 }
@@ -112,7 +121,7 @@ struct ScheduleView: View {
         }
         .id(season)
         #if os(iOS)
-        .columnSwipe($day, in: season == nil ? Array(1...7) : [])
+        .columnSwipe($day, in: days)
         #endif
         .onChange(of: app.discovery.epoch) { _, _ in
             if season != nil && (fetching || failure != nil) { revision += 1 }
@@ -221,6 +230,9 @@ struct ScheduleView: View {
     private var weekdays: some View {
         ViewThatFits(in: .horizontal) {
             dayStrip
+                #if os(macOS)
+                .columnSwipe($day, in: days)
+                #endif
             ScrollViewReader { proxy in
                 ScrollView(.horizontal) { dayStrip }
                     .scrollIndicators(.hidden)

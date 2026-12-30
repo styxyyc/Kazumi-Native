@@ -100,7 +100,6 @@ struct RuleForm: View {
 
     // Each non-editing surface belongs to one picker. No parent pan competes with the form rows.
     @ViewBuilder private func swipeArea<Content: View>(_ content: Content, key: String = "") -> some View {
-        #if os(iOS)
         let area = content.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
         if key.hasPrefix("search") {
             area.columnSwipe(string("searchMode", default: "xpath"), in: ["xpath", "api"], feedback: false)
@@ -109,9 +108,6 @@ struct RuleForm: View {
         } else {
             area.columnSwipe(editorMode, in: [true, false], feedback: false)
         }
-        #else
-        content
-        #endif
     }
 
     private func mode(_ key: String) -> some View {
@@ -121,6 +117,9 @@ struct RuleForm: View {
         }
         .pickerStyle(.segmented)
         .accessibilityIdentifier(key)
+        #if os(macOS)
+        .columnSwipe(string(key, default: "xpath"), in: ["xpath", "api"], feedback: false)
+        #endif
     }
 
     @ViewBuilder private func endpoint(_ section: String) -> some View {

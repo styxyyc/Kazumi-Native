@@ -144,14 +144,12 @@ struct LibraryView: View {
                                 }
                             }
                         }.scrollIndicators(.hidden).contentMargins(.horizontal, inset, for: .scrollContent)
-                        #if os(iOS)
                         .onAppear { proxy.scrollTo(filter, anchor: .center) }
                         .onChange(of: filter) { _, value in
                             withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
                                 proxy.scrollTo(value, anchor: .center)
                             }
                         }
-                        #endif
                     }
                 }
                 if visible.isEmpty {
@@ -177,6 +175,7 @@ struct LibraryView: View {
                     }
                     #if os(macOS)
                     .frame(maxWidth: .infinity)
+                    .columnSwipe($filter, in: filters)
                     #endif
                     .padding(.top, 30)
                 } else {
@@ -185,6 +184,9 @@ struct LibraryView: View {
                         return e?.latest.map { $0.completed ? "已看第 \($0.episode) 集" : "看到第 \($0.episode) 集" } ?? e?
                             .shelf?.title ?? "已收藏"
                     }
+                    #if os(macOS)
+                    .columnSwipe($filter, in: filters)
+                    #endif
                 }
             }.padding(.top, 8).padding(.bottom, 30)
         }
