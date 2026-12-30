@@ -82,6 +82,14 @@ struct Playlist: Identifiable {
     var isTest = false
     var show: Show { request.show }
 
+    static func localCopies(_ entry: LibraryEntry, request: PlayRequest) -> Playlist? {
+        guard entry.id == request.show.id, entry.files[request.number] != nil else { return nil }
+        // Filter the value passed to the existing queue builder, never the stored library.
+        var copies = entry
+        copies.links = [:]
+        return local(copies, request: request, selected: .file)
+    }
+
     static func local(_ item: LibraryEntry, request: PlayRequest, selected: SourceChoice? = nil) -> Playlist? {
         let keys = Set(item.files.keys).union(item.links.keys).sorted()
         let tracks = keys.compactMap { n -> PlayTrack? in

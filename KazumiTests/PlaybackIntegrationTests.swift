@@ -344,6 +344,50 @@ final class PlaybackIntegrationTests: XCTestCase {
 
     #endif
 
+    func testLocalRecoveryKeepsCurrentEpisodeAndPause() async throws {
+        let app = AppModel(store: path)
+        let file = try await LocalFiles.importMovie(movie)
+        defer { clean([file]) }
+        let link = try XCTUnwrap(URL(string: "https://video.example.invalid/episode.mp4"))
+        app.edit(show) {
+            $0.links = [1: link, 2: link, 3: link]
+            $0.files[2] = file
+            $0.remember(.link, episode: 2)
+        }
+        app.resolveTrack = { track in
+            guard track.url.isFileURL else { throw NetworkFailure(.offline) }
+            return track.url
+        }
+        let entry = try XCTUnwrap(app.library.entries[show.id])
+        let queue = try XCTUnwrap(Playlist.local(entry, request: PlayRequest(show)))
+        let session = PlaybackSession(queue: queue)
+        defer { session.stop() }
+        session.engine.player.isMuted = true
+        session.start(app)
+        let first = session.playbackToken
+        session.open(1, resume: 12, startPlaying: false)
+        try await waitFor { session.failure != nil }
+        let failed = session.playbackToken
+        let copy = try XCTUnwrap(session.recoveryFile(in: app.library))
+        XCTAssertFalse(session.resumeLocalCopy(copy, for: first, in: app.library))
+        // The entry can still exist after the file disappears from disk.
+        let location = try XCTUnwrap(LocalFiles.location(copy))
+        let moved = location.appendingPathExtension("moved")
+        try FileManager.default.moveItem(at: location, to: moved)
+        XCTAssertFalse(session.resumeLocalCopy(copy, for: failed, in: app.library))
+        try FileManager.default.moveItem(at: moved, to: location)
+        XCTAssertTrue(session.resumeLocalCopy(copy, for: failed, in: app.library))
+        try await waitFor { session.engine.ready && !session.engine.isSeeking }
+        XCTAssertEqual(session.queue.request.number, 2)
+        XCTAssertEqual(session.queue.tracks.map(\.number), [2])
+        XCTAssertEqual(session.track.url, location)
+        XCTAssertEqual(session.engine.position, 12, accuracy: 0.3)
+        XCTAssertFalse(session.engine.intendsPlayback)
+        XCTAssertEqual(app.library.entries[show.id]?.links, entry.links)
+        session.failOpening(.init(.preparing, .init(.invalidData)))
+        XCTAssertNil(session.recoveryFile(in: app.library))
+    }
+
     func testInterruptedPlaybackScrubAndSpeedReset() async throws {
         let app = AppModel(store: path)
         let session = PlaybackSession(queue: try XCTUnwrap(Playlist.diagnostic()))
