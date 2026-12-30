@@ -18,8 +18,8 @@ final class SourceSearch {
     private(set) var query = ""
     private(set) var results: [Result] = []
     private(set) var running = false
-    @ObservationIgnored private var generation = UUID()
-    @ObservationIgnored private var operation: Task<Void, Never>?
+    @ObservationIgnored private var waiting: [(item: Result, transport: any RuleTransport, priority: Bool)] = []
+    @ObservationIgnored private var active: [String: Task<Void, Never>] = [:]
 
     var matches: [Result] { results.filter { !$0.hits.isEmpty } }
     var missing: [Result] { results.filter { $0.completed && $0.hits.isEmpty } }
@@ -37,23 +37,25 @@ final class SourceSearch {
 
     func search(_ text: String, providers: [SourceRule], transport: any RuleTransport) {
         guard let keyword = text.nonEmpty, !providers.isEmpty else { return }
+        var seen = Set<String>()
+        let sources = providers.filter { seen.insert($0.id).inserted }
+        guard !running || keyword != query || sources != results.map(\.provider) else { return }
         cancel()
         query = keyword
-        var seen = Set<String>()
-        results = providers.filter { seen.insert($0.id).inserted }.map { Result(provider: $0, keyword: keyword) }
-        run(pending, transport: transport)
+        results = sources.map { Result(provider: $0, keyword: keyword) }
+        run(results, transport: transport)
     }
 
     /// Keep the alternate title on this page and send it only to the selected source.
     func search(_ text: String, only id: String, transport: any RuleTransport) {
-        guard !running, results.count > 1, let keyword = text.nonEmpty,
+        guard results.count > 1, let keyword = text.nonEmpty,
             let index = results.firstIndex(where: { $0.id == id })
         else { return }
         let current = results[index]
         guard current.completed, current.issue == nil, current.hits.isEmpty, keyword != current.keyword else { return }
         let next = Result(provider: current.provider, keyword: keyword)
         results[index] = next
-        run([next], transport: transport)
+        run([next], transport: transport, priority: true)
     }
 
     func resume(transport: any RuleTransport) {
@@ -62,7 +64,7 @@ final class SourceSearch {
     }
 
     func retry(only id: String? = nil, transport: any RuleTransport) {
-        guard !running else { return }
+        guard id != nil || !running else { return }
         var selected: [Result] = []
         for index in results.indices {
             let item = results[index]
@@ -71,57 +73,46 @@ final class SourceSearch {
             results[index] = next
             selected.append(next)
         }
-        run(selected, transport: transport)
+        run(selected, transport: transport, priority: id != nil)
     }
 
     func cancel() {
-        generation = UUID()
-        operation?.cancel()
-        operation = nil
+        waiting.removeAll()
+        for task in active.values { task.cancel() }
         running = false
     }
 
-    private func run(_ selected: [Result], transport: any RuleTransport) {
+    private func run(_ selected: [Result], transport: any RuleTransport, priority: Bool = false) {
         guard !selected.isEmpty else { return }
-        let key = UUID()
-        generation = key
-        running = true
-        operation = Task { [weak self] in
-            await withTaskGroup(of: Result.self) { group in
-                var iterator = selected.makeIterator()
-                func add(_ item: Result) {
-                    group.addTask {
-                        var result = item
-                        do {
-                            result.hits = try await item.provider.search(item.keyword, using: transport)
-                        } catch {
-                            let failure = NetworkFailure.classify(error)
-                            result.failure = failure
-                            result.issue = failure.status == 407 ? failure.localizedDescription : readableError(error)
-                        }
-                        result.completed = true
-                        return result
-                    }
-                }
-                for _ in 0..<3 {
-                    if let item = iterator.next() { add(item) }
-                }
-                for await next in group {
-                    guard !Task.isCancelled, let self, self.generation == key else {
-                        group.cancelAll()
-                        return
-                    }
-                    if let index = self.results.firstIndex(where: { $0.id == next.id }) {
-                        self.results[index] = next
-                    }
-                    if let item = iterator.next() { add(item) }
-                }
-            }
-            guard let self, self.generation == key else { return }
-            self.operation = nil
-            self.running = false
-        }
+        let firstRegular = priority ? waiting.firstIndex { !$0.priority } : nil
+        waiting.insert(contentsOf: selected.map { ($0, transport, priority) }, at: firstRegular ?? waiting.endIndex)
+        drain()
     }
 
-    deinit { operation?.cancel() }
+    private func drain() {
+        // Even a cancelled request owns its slot and source until its transport returns.
+        while active.count < 3, let index = waiting.firstIndex(where: { active[$0.item.id] == nil }) {
+            let (item, transport, _) = waiting.remove(at: index)
+            active[item.id] = Task { [weak self] in
+                var result = item
+                do {
+                    result.hits = try await item.provider.search(item.keyword, using: transport)
+                } catch {
+                    let failure = NetworkFailure.classify(error)
+                    result.failure = failure
+                    result.issue = failure.status == 407 ? failure.localizedDescription : readableError(error)
+                }
+                guard let self else { return }
+                self.active[item.id] = nil
+                if !Task.isCancelled, let index = self.results.firstIndex(where: { $0.id == item.id }) {
+                    result.completed = true
+                    self.results[index] = result
+                }
+                self.drain()
+            }
+        }
+        running = !waiting.isEmpty || active.values.contains { !$0.isCancelled }
+    }
+
+    deinit { for task in active.values { task.cancel() } }
 }

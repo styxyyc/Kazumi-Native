@@ -399,6 +399,15 @@ struct RuleSearchPage: View {
         _input = State(initialValue: keyword)
     }
 
+    private var isMultiSourcePlayback: Bool {
+        request?.action == .play && search.results.count > 1
+    }
+
+    private var submittableKeyword: String? {
+        guard let text = input.nonEmpty, !search.running || text != search.query else { return nil }
+        return text
+    }
+
     var body: some View {
         let matches = search.matches
         let selected = sourceID.flatMap { id in matches.first { $0.id == id } }
@@ -410,7 +419,7 @@ struct RuleSearchPage: View {
                         .focused($typing).accessibilityIdentifier("providerKeyword")
                         .accessibilityHint("提交时会将片名发送到全部 \(rules.count) 个来源。", isEnabled: rules.count > 1)
                     Button(rules.count > 1 ? "搜索全部" : "搜索") { submit() }
-                        .disabled(input.trimmed.isEmpty || (search.running && input.trimmed == search.query))
+                        .disabled(submittableKeyword == nil)
                 }
             } footer: {
                 if request == nil { Text("测试会请求所选规则的搜索地址，选中结果后继续测试分集解析。") }
@@ -530,12 +539,12 @@ struct RuleSearchPage: View {
                     Text(sourceLabel(item))
                     Text(item.issue ?? "未找到匹配条目，请尝试其他片名。")
                         .font(.subheadline).foregroundStyle(.secondary)
-                    if item.issue == nil, request?.action == .play, search.results.count > 1 {
+                    if item.issue == nil, isMultiSourcePlayback {
                         Button("换片名搜索") {
                             typing = false
                             editingTitle = item
                         }
-                        .buttonStyle(.borderless).disabled(search.running)
+                        .buttonStyle(.borderless)
                         .accessibilityLabel("在\(item.provider.name)换片名搜索")
                         .accessibilityIdentifier("changeSourceTitle-\(item.id)")
                     }
@@ -547,7 +556,7 @@ struct RuleSearchPage: View {
                             .buttonStyle(.borderless).disabled(search.running)
                     }
                     Button("重试") { search.retry(only: item.id, transport: app.ruleTransport) }
-                        .buttonStyle(.borderless).disabled(search.running)
+                        .buttonStyle(.borderless).disabled(search.running && !isMultiSourcePlayback)
                         .accessibilityLabel("重试" + item.provider.name)
                         .accessibilityIdentifier("retryProvider-\(item.id)")
                 }
@@ -556,7 +565,7 @@ struct RuleSearchPage: View {
     }
 
     private func submit() {
-        guard let text = input.nonEmpty else { return }
+        guard let text = submittableKeyword else { return }
         typing = false
         expanded = false
         sourceID = nil
@@ -626,24 +635,26 @@ private struct RoadPicker: View {
     @State private var roads: [SourceRoad] = []
     @State private var selection = 0
     @State private var query = ""
-    @State private var loading = true
     @State private var issue: String?
-    @State private var failure: String?
-    @State private var revision = 0
-    @State private var requiresVerification = false
+    @State private var failure: (message: String, reason: NetworkFailure)?
     @State private var verifying = false
 
     var body: some View {
         Group {
             if let failure {
                 VStack {
-                    LoadProblem(message: failure) { revision += 1 }
-                    if requiresVerification {
+                    LoadProblem(message: failure.message) { self.failure = nil }
+                    if failure.reason.kind == .verify {
                         Button("原站验证") { verifying = true }.padding()
+                    } else if request?.action == .play, !app.discovery.offline,
+                        failure.reason.offersProxySettings(for: app.network.route)
+                    {
+                        CatalogProxyRecoveryLink().padding()
                     }
                 }
-            } else if loading {
-                ProgressView("正在读取线路")
+            } else if roads.isEmpty {
+                // Returning from settings keeps the failure visible until an explicit retry.
+                ProgressView("正在读取线路").task { await loadRoads() }
             } else if roads.indices.contains(selection) {
                 let roadIndex = selection
                 let road = roads[roadIndex]
@@ -740,24 +751,8 @@ private struct RoadPicker: View {
         }
         .navigationTitle(hit.title)
         .inlineTitle()
-        .task(id: revision) {
-            if !roads.isEmpty { return }
-            loading = true
-            failure = nil
-            requiresVerification = false
-            do {
-                let results = try await rule.roads(source: hit.source, using: app.ruleTransport)
-                guard !Task.isCancelled else { return }
-                roads = results
-            } catch {
-                guard !Task.isCancelled else { return }
-                failure = readableError(error)
-                requiresVerification = NetworkFailure.classify(error).kind == .verify
-            }
-            loading = false
-        }
         .sheet(isPresented: $verifying) {
-            ProviderVerification(rule: rule) { revision += 1 }
+            ProviderVerification(rule: rule) { failure = nil }
         }
         .statusMessage($issue)
     }
@@ -767,6 +762,20 @@ private struct RoadPicker: View {
             return episode.labelWithSeason
         }
         return "本季第 \(request.number) 集"
+    }
+
+    private func loadRoads() async {
+        do {
+            let results = try await rule.roads(source: hit.source, using: app.ruleTransport)
+            guard !Task.isCancelled else { return }
+            roads = results
+        } catch {
+            guard !Task.isCancelled else { return }
+            let reason = NetworkFailure.classify(error)
+            let message = request?.action == .play && reason.status == 407
+                ? reason.localizedDescription : readableError(error)
+            failure = (message, reason)
+        }
     }
 
     @ViewBuilder private func row(
