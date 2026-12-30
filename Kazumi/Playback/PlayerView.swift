@@ -437,6 +437,11 @@ private struct PlaybackDeck: View {
                             .contentShape(Rectangle())
                     }
                     .accessibilityLabel(engine.intendsPlayback ? "暂停" : "播放").accessibilityIdentifier("playPause")
+                    #if DEBUG && targetEnvironment(simulator)
+                    .accessibilityValue(
+                        Text(verbatim: session.observations?.firstDisplayedTimeForUITest.map(MediaTime.string) ?? ""),
+                        isEnabled: session.observations?.firstDisplayedTimeForUITest != nil)
+                    #endif
                     icon("前进 \(skip) 秒", "goforward.\(skip)") { session.jump(Double(skip)) }
                         .accessibilityIdentifier("forward")
                     if wide && session.queue.tracks.count > 1 {
