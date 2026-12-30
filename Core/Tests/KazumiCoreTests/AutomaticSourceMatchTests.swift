@@ -11,6 +11,8 @@ import Testing
         RuleHit(title: "夏日来信！ 第二季 剧场版", source: "5"),
     ]
     #expect(AutomaticSourceMatch.uniqueHit(for: show, in: other + [exact]) == exact)
+    #expect(AutomaticSourceMatch.uniqueHit(matching: [show.title], in: other + [exact, exact]) == exact)
+    #expect(AutomaticSourceMatch.uniqueHit(matching: [show.title], in: other + [original]) == nil)
     #expect(AutomaticSourceMatch.uniqueHit(for: show, in: [original]) == original)
     #expect(AutomaticSourceMatch.uniqueHit(for: show, in: [original, exact]) == nil)
     #expect(AutomaticSourceMatch.uniqueHit(for: show, in: other) == nil)

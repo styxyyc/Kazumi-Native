@@ -40,6 +40,16 @@ enum RuleTextEncoding {
 }
 
 extension SourceRule {
+    func validateSelectors(_ keys: [String]) throws {
+        for key in keys {
+            // Limit the supplied bytes before expanding the selector to XPath 1.0.
+            let input = raw[key].text.utf8
+            guard input.count <= 2048, !input.contains(0), kz_valid(selector(key)) != 0 else {
+                throw MediaError.message("XPath 表达式无效，请检查规则。")
+            }
+        }
+    }
+
     var textEncoding: RuleTextEncoding {
         let name =
             raw["searchEncoding"].text.nonEmpty ?? raw["charset"].text.nonEmpty
@@ -83,12 +93,6 @@ final class HTMLDocument {
 
     deinit { kz_close(doc) }
 
-    static func validate(_ expression: String) throws {
-        guard !expression.isEmpty, expression.utf8.count <= 2048, !expression.contains("\u{0}"),
-            kz_valid(expression) != 0
-        else { throw MediaError.message("XPath 表达式无效，请检查规则。") }
-    }
-
     func query(_ expression: String, in node: OpaquePointer? = nil, limit: Int = 3000) throws -> [OpaquePointer] {
         // Kazumi's leading // is relative inside each search hit or road, including both sides of a union.
         let path =
@@ -102,8 +106,9 @@ final class HTMLDocument {
     }
 
     private func scoped(_ expression: String) -> String {
-        expression.replacingOccurrences(
-            of: #"(^|[|(,])\s*//"#, with: "$1.//", options: .regularExpression)
+        expression.replacing(#/'[^']*'|"[^"]*"|(^|[|(,])\s*///#) { match in
+            match.1.map { "\($0).//" } ?? String(match.0)
+        }
     }
 
     func value(_ expression: String, in node: OpaquePointer, attribute: String? = nil) throws -> String {

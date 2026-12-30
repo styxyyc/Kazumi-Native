@@ -72,7 +72,7 @@ struct RuleCatalogPage: View {
         Group {
             #if os(iOS)
             if showingPicks {
-                BundledRulesList()
+                BundledRulesList(installer: installer)
             } else {
                 catalog
             }
