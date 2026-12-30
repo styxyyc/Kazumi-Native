@@ -1,3 +1,4 @@
+import AVFoundation
 import KazumiCore
 import SwiftUI
 
@@ -6,6 +7,7 @@ struct PlaybackRecovery: View {
     let session: PlaybackSession
     @Binding var sheet: PlayerSheet?
     @Environment(AppModel.self) private var app
+    @State private var availableCopy: SavedFile?
 
     private var message: String {
         if session.recoveringSource { return "正在当前进度试播备用源，原视频恢复后会停止切换。" }
@@ -46,6 +48,10 @@ struct PlaybackRecovery: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             .defaultScrollAnchor(.center, for: .alignment)
+        }
+        // Check just this file when the offer changes, never the whole queue on a progress update.
+        .onChange(of: session.recoveryFile(in: app.library), initial: true) { _, file in
+            availableCopy = file.flatMap { LocalFiles.location($0) == nil ? nil : $0 }
         }
     }
 
@@ -89,6 +95,16 @@ struct PlaybackRecovery: View {
         }
         .tint(.white).foregroundStyle(.black).buttonStyle(.glassProminent)
         if !session.queue.isTest {
+            if let file = availableCopy, file == session.recoveryFile(in: app.library) {
+                let token = session.playbackToken
+                Button("用本地副本续播") {
+                    if !session.resumeLocalCopy(file, for: token, in: app.library), session.accepts(token) {
+                        availableCopy = nil
+                    }
+                }
+                .accessibilityHint("从当前集继续，本次队列只播放本地副本")
+                .accessibilityIdentifier("resumeLocalCopy")
+            }
             if !app.discovery.offline, session.recoveryRoad != nil {
                 let token = session.playbackToken
                 Button("换线路") { session.changeRecoveryRoad(for: token) }
@@ -110,6 +126,22 @@ struct PlaybackRecovery: View {
 }
 
 extension PlaybackSession {
+    func recoveryFile(in library: MediaLibrary) -> SavedFile? {
+        guard !queue.isTest, !track.url.isFileURL, !resolving, !recoveringSource,
+            failure != nil, issue != nil, mp4ToConfirm == nil,
+            !renderer.active, !renderer.preparing, !engine.player.isExternalPlaybackActive
+        else { return nil }
+        return library.entries[show.id]?.files[track.number]
+    }
+
+    func resumeLocalCopy(_ file: SavedFile, for token: PlaybackToken, in library: MediaLibrary) -> Bool {
+        guard accepts(token), recoveryFile(in: library) == file, let entry = library.entries[show.id],
+            let local = Playlist.localCopies(entry, request: request)
+        else { return false }
+        replace(local)
+        return true
+    }
+
     func offersProxySettings(for route: CatalogRoute) -> Bool {
         guard !queue.isTest, !track.url.isFileURL, !resolving, !recoveringSource,
             mp4ToConfirm == nil, issue != nil, let failure,

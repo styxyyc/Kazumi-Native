@@ -53,6 +53,29 @@ import XCTest
         try? fm.removeItem(at: folder)
     }
 
+    func testLocalCopiesIgnorePreferredLinksAndKeepEpisodeGaps() async throws {
+        let (app, items) = try await prepare()
+        defer { clean(items) }
+        var entry = try XCTUnwrap(app.library.entries[show.id])
+        let link = try XCTUnwrap(URL(string: "https://video.example.invalid/episode.mp4"))
+        entry.links = [2: link, 3: link]
+        entry.remember(.link, episode: 2)
+        let request = PlayRequest(show)
+        let mixed = try XCTUnwrap(Playlist.local(entry, request: request, selected: .file))
+        XCTAssertEqual(mixed.tracks.first(where: { $0.number == 2 })?.url, link)
+        let copies = try XCTUnwrap(Playlist.localCopies(entry, request: request))
+        XCTAssertEqual(copies.tracks.map(\.number), [1, 2])
+        XCTAssertTrue(copies.tracks.allSatisfy { $0.url.isFileURL })
+        XCTAssertNil(Playlist.localCopies(entry, request: PlayRequest(show, number: 3)))
+
+        entry.files[4] = entry.files[2]
+        entry.files[2] = SavedFile(name: UUID().uuidString, displayName: "已移除", bytes: 0, downloaded: false)
+        XCTAssertNil(Playlist.localCopies(entry, request: PlayRequest(show, number: 2)))
+        let gap = try XCTUnwrap(Playlist.localCopies(entry, request: PlayRequest(show, number: 4)))
+        XCTAssertEqual(gap.tracks.map(\.number), [1, 4])
+        XCTAssertEqual(gap.initial, 1)
+    }
+
     func testWriteFailureDoesNotRemoveAnyCopy() async throws {
         let (app, items) = try await prepare()
         defer { clean(items) }

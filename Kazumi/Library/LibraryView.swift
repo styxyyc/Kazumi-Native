@@ -469,6 +469,9 @@ struct MediaStorageView: View {
                 }
             } footer: {
                 Text("在详情的更多菜单或播放选项中选择“选集下载”，也可以从分集菜单下载单集。移除文件仅删除应用副本，播放进度会保留。")
+                if entries.contains(where: { !$0.files.isEmpty && !$0.links.isEmpty }) {
+                    Text("“只播本地副本”仅将本作可用的本机文件加入本次队列，按原集号播放，缺集时停止连播。账号、字幕和弹幕等服务仍按原设置运行。")
+                }
             }
             #if DEBUG && targetEnvironment(simulator)
             if ProcessInfo.processInfo.arguments.contains("-fixtureDownloads"),
@@ -479,7 +482,11 @@ struct MediaStorageView: View {
             #endif
             ForEach(entries) { entry in
                 Section {
-                    ForEach(entry.files.keys.sorted(), id: \.self) { number in
+                    let numbers = entry.files.keys.sorted()
+                    if !numbers.isEmpty && !entry.links.isEmpty {
+                        localCopiesMenu(entry, numbers: numbers)
+                    }
+                    ForEach(numbers, id: \.self) { number in
                         if let file = entry.files[number] {
                             Button {
                                 if let queue = Playlist.local(
@@ -566,6 +573,28 @@ struct MediaStorageView: View {
             Text(item.file.displayName + "。原始文件和观看进度会保留。")
         }
         .statusMessage($error)
+    }
+
+    private func localCopiesMenu(_ entry: LibraryEntry, numbers: [Int]) -> some View {
+        Menu {
+            ForEach(numbers, id: \.self) { number in
+                Button("从第 \(number) 集开始") {
+                    guard let current = app.library.entries[entry.id],
+                        current.files[number] == entry.files[number],
+                        let queue = Playlist.localCopies(current, request: PlayRequest(current.show, number: number))
+                    else {
+                        error = "第 \(number) 集的本地副本不可用，请重新导入或下载。"
+                        return
+                    }
+                    app.start(queue)
+                }
+            }
+        } label: {
+            Label("只播本地副本", systemImage: "internaldrive")
+        }
+        .accessibilityLabel("只播本地副本，\(entry.show.title)")
+        .accessibilityHint("选择起播集，本次队列不使用保存的播放网址")
+        .accessibilityIdentifier("localCopies-\(entry.id)")
     }
 
     private func downloadHeader(_ group: DownloadGroup) -> some View {

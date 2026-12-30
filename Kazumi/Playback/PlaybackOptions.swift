@@ -1,6 +1,10 @@
 import KazumiCore
 import SwiftUI
 import UniformTypeIdentifiers
+#if os(iOS)
+import AVFoundation
+import MediaPlayer
+#endif
 
 enum PlayerSheet: String, Identifiable {
     case settings, episodes, sources, comments, together, proxy
@@ -39,6 +43,58 @@ struct OnlinePictureLabel: View {
     }
 }
 
+#if os(iOS)
+private struct PlaybackVolume: View {
+    let player: AVPlayer
+    @State private var level: Float
+
+    init(player: AVPlayer) {
+        self.player = player
+        _level = State(initialValue: player.volume)
+    }
+
+    private var percentage: String {
+        level == 0 ? "静音" : "\(max(1, Int((level * 100).rounded())))%"
+    }
+
+    var body: some View {
+        DisclosureGroup {
+            Slider(
+                value: Binding(
+                    get: { level },
+                    set: { value in
+                        player.volume = value
+                        level = player.volume
+                    }),
+                in: 0...1
+            ) {
+                Text("播放器音量")
+            }
+            .accessibilityValue(percentage)
+            .accessibilityIdentifier("playerVolumeSlider")
+            VStack(alignment: .leading, spacing: 4) {
+                Text("系统音量")
+                SystemVolumeControl()
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                Text("播放器音量是系统音量的相对值。播放器静音时，请先调高上方滑块。")
+                    .font(.footnote).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        } label: {
+            LabeledContent("播放器音量", value: percentage)
+                .monospacedDigit()
+                .accessibilityIdentifier("playerVolume")
+        }
+        .onReceive(player.publisher(for: \.volume).receive(on: DispatchQueue.main)) { level = $0 }
+    }
+}
+
+private struct SystemVolumeControl: UIViewRepresentable {
+    func makeUIView(context: Context) -> MPVolumeView { MPVolumeView(frame: .zero) }
+    func updateUIView(_ view: MPVolumeView, context: Context) {}
+}
+#endif
+
 struct PlaybackOptions: View {
     @Bindable var session: PlaybackSession
     let expand: () -> Void
@@ -61,6 +117,10 @@ struct PlaybackOptions: View {
         Form {
             Section {
                 LabeledContent("当前来源", value: session.track.provider).accessibilityIdentifier("currentSource")
+                #if os(iOS)
+                PlaybackVolume(player: engine.player)
+                    .id(ObjectIdentifier(engine.player))
+                #endif
                 #if os(macOS)
                 if app.ruleStore.automaticMatching && session.canAutoSelect {
                     @Bindable var rules = app.ruleStore
