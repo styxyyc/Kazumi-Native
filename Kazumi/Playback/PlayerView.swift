@@ -38,7 +38,8 @@ struct PlayerView: View {
                 Color.black.ignoresSafeArea()
                 VideoSurface(
                     player: session.engine.player, video: session.engine.surface, fill: session.fill,
-                    picture: session.picture, enhanceOnline: !recovery && session.enhanceOnlineVideo,
+                    picture: session.picture, resolution: session.engine.resolution,
+                    enhanceOnline: !recovery && session.enhanceOnlineVideo,
                     rotation: rotation,
                     handleKey: acceptKeys ? handleKey : nil,
                     hasPrevious: episodeKeys && session.hasPrevious,
@@ -283,6 +284,7 @@ struct PlayerView: View {
                 .lineLimit(2).minimumScaleFactor(0.78)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityIdentifier("playingChapter")
+            OnlinePictureLabel(session: session)
         }
         .fixedSize(horizontal: false, vertical: true)
         .shadow(color: .black.opacity(0.9), radius: 4)

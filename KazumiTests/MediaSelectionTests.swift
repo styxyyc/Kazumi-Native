@@ -30,7 +30,8 @@ final class MediaSelectionTests: XCTestCase {
         func surface() -> VideoSurface {
             VideoSurface(
                 player: engine.player, video: engine.surface, fill: session.fill, picture: session.picture,
-                enhanceOnline: session.enhanceOnlineVideo, rotation: rotation, handleKey: nil)
+                resolution: engine.resolution, enhanceOnline: session.enhanceOnlineVideo,
+                rotation: rotation, handleKey: nil)
         }
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let window = try XCTUnwrap(scenes.compactMap(\.keyWindow).first)
@@ -51,6 +52,7 @@ final class MediaSelectionTests: XCTestCase {
         func extraOutputs() -> Int { item.outputs.filter { $0 is AVPlayerItemVideoOutput }.count }
         let before = extraOutputs()
         XCTAssertFalse(engine.resolution.enhanceOnline)
+        XCTAssertEqual(engine.resolution.onlineDisplay, .original)
         XCTAssertFalse(session.enhanceOnlineVideo)
         XCTAssertFalse(view.subviews.contains { $0 is SDRVideoSurface })
 
@@ -66,11 +68,35 @@ final class MediaSelectionTests: XCTestCase {
             try await PlaybackLab.wait("等待增强视图挂载") { !overlays().isEmpty }
             XCTAssertEqual(overlays().count, 1)
             XCTAssertLessThanOrEqual(extraOutputs(), before + 1)
+            let overlay = try XCTUnwrap(overlays().first)
+            let frame = host.view.frame
+            host.view.frame.size = CGSize(width: 256, height: 144)
+            host.view.layoutIfNeeded()
+            try await PlaybackLab.wait("小窗口未报告无需放大") { engine.resolution.onlineDisplay == .noScale }
+            XCTAssertEqual(overlay.alpha, 0)
+            XCTAssertEqual(extraOutputs(), before)
+            XCTAssertTrue(engine.resolution.enhanceOnline)
+
+            host.view.frame = frame
+            host.view.layoutIfNeeded()
+            try await PlaybackLab.wait("恢复画幅后显示状态与增强层不符") {
+                switch engine.resolution.onlineDisplay {
+                case .noScale: false
+                case .enhanced: overlay.alpha == 1
+                default: overlay.alpha == 0
+                }
+            }
+            if case let .enhanced(source, surface) = engine.resolution.onlineDisplay {
+                XCTAssertEqual(source, item.presentationSize)
+                XCTAssertEqual(surface, overlay.drawableSize)
+            }
         } else {
             XCTAssertTrue(overlays().isEmpty)
             XCTAssertEqual(extraOutputs(), before)
+            XCTAssertEqual(engine.resolution.onlineDisplay, .original)
         }
-        print("HLS 统一内存", unified, "增强视图", overlays().count, "取帧输出增量", extraOutputs() - before)
+        print("HLS 统一内存", unified, "增强视图", overlays().count, "取帧输出增量", extraOutputs() - before,
+              "实际显示", engine.resolution.onlineDisplay)
         XCTAssertTrue(engine.player.currentItem === item)
         XCTAssertNil(item.videoComposition)
 
@@ -81,6 +107,7 @@ final class MediaSelectionTests: XCTestCase {
         }
         XCTAssertTrue(layer.superlayer === parent)
         XCTAssertTrue(engine.player.currentItem === item)
+        XCTAssertEqual(engine.resolution.onlineDisplay, .original)
 
         engine.resolution.enhanceOnline = true
         host.rootView = surface()
@@ -92,6 +119,7 @@ final class MediaSelectionTests: XCTestCase {
         }
         XCTAssertFalse(session.enhanceOnlineVideo)
         XCTAssertTrue(engine.resolution.enhanceOnline)
+        XCTAssertEqual(engine.resolution.onlineDisplay, .original)
     }
 
     func testFirstFrameAndMeasuredRateAtResumePoint() async throws {

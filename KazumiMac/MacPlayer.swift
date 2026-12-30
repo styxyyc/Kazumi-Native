@@ -193,6 +193,7 @@ private struct MacPlayer: View {
                     Text(session.chapter).font(.subheadline).foregroundStyle(.white.opacity(0.85))
                         .lineLimit(1).accessibilityIdentifier("playingChapter")
                 }
+                OnlinePictureLabel(session: session)
             }
             .shadow(radius: 4)
             Spacer()

@@ -13,18 +13,29 @@ public enum AutomaticSourceMatch {
     }
 
     public static func uniqueHit(for show: Show, in hits: [RuleHit]) -> RuleHit? {
-        guard show.id > 0 else { return nil }
-        return uniqueHit(matching: [show.title, show.original], in: hits)
+        titleMatches(for: show, in: hits).unique
     }
 
     public static func uniqueHit(matching titles: [String], in hits: [RuleHit]) -> RuleHit? {
+        titleMatches(matching: titles, in: hits).unique
+    }
+
+    /// Keep every distinct exact result in source order for manual confirmation.
+    public static func titleMatches(for show: Show, in hits: [RuleHit]) -> (exact: [RuleHit], unique: RuleHit?) {
+        guard show.id > 0 else { return ([], nil) }
+        return titleMatches(matching: [show.title, show.original], in: hits)
+    }
+
+    private static func titleMatches(
+        matching titles: [String], in hits: [RuleHit]
+    ) -> (exact: [RuleHit], unique: RuleHit?) {
         func key(_ value: String) -> String {
             value.folding(options: [.caseInsensitive, .widthInsensitive], locale: nil)
                 .filter { !$0.isWhitespace }
         }
         let names = Set(titles.map(key)).subtracting([""])
         let exact = hits.filter { names.contains(key($0.title)) }.unique()
-        return exact.count == 1 ? exact.first : nil
+        return (exact, exact.count == 1 ? exact.first : nil)
     }
 
     public static func binding(

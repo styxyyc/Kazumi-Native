@@ -7,6 +7,38 @@ enum PlayerSheet: String, Identifiable {
     var id: String { rawValue }
 }
 
+private extension SDRDisplayState {
+    var pictureDescription: String {
+        switch self {
+        case .original: "原画"
+        case .captions: "原画 · 内嵌字幕"
+        case .external: "原画 · 画中画或外部播放"
+        case .limited: "原画 · 功耗或温度限制"
+        case .noScale: "原画 · 当前尺寸无需或不适合放大"
+        case let .enhanced(source, surface):
+            "已增强 · 输入 \(Int(source.width))×\(Int(source.height)) 像素"
+                + " · 渲染画布 \(Int(surface.width))×\(Int(surface.height)) 像素"
+        }
+    }
+}
+
+// Opening the options normally pauses playback and restores native video.
+// Show the live result with the controls, without keeping a pre-pause snapshot.
+struct OnlinePictureLabel: View {
+    let session: PlaybackSession
+
+    var body: some View {
+        if session.enhanceOnlineVideo && session.engine.playing && !session.showingSheet {
+            let picture = session.engine.resolution.onlineDisplay.pictureDescription
+            Text(picture)
+                .font(.caption.monospacedDigit())
+                .lineLimit(2).minimumScaleFactor(0.8)
+                .accessibilityLabel("当前画面")
+                .accessibilityValue(picture)
+        }
+    }
+}
+
 struct PlaybackOptions: View {
     @Bindable var session: PlaybackSession
     let expand: () -> Void
@@ -15,6 +47,15 @@ struct PlaybackOptions: View {
     @AppStorage("autoNext") private var autoNext = true
     @State private var sendSubtitle = false
     private var engine: AppleEngine { session.engine }
+
+    private var currentPicture: String? {
+        let size = engine.videoSize
+        let dimensions = size.width > 0 ? "\(Int(size.width)) × \(Int(size.height))" : nil
+        guard engine.hasNetworkStream && engine.resolution.enhanceOnline else { return dimensions }
+        let display = engine.resolution.onlineDisplay
+        if case .enhanced = display { return display.pictureDescription }
+        return [display.pictureDescription, dimensions].compactMap { $0 }.joined(separator: " · ")
+    }
 
     var body: some View {
         Form {
@@ -139,16 +180,16 @@ struct PlaybackOptions: View {
                         QualityOptions()
                     }
                 }
-                if engine.videoSize.width > 0 {
-                    LabeledContent(
-                        "当前画面", value: "\(Int(engine.videoSize.width)) × \(Int(engine.videoSize.height))")
+                if let currentPicture {
+                    LabeledContent("当前画面", value: currentPicture)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 if engine.hasNetworkStream {
                     @Bindable var control = engine.resolution
                     Toggle(isOn: $control.enhanceOnline) {
                         VStack(alignment: .leading, spacing: 5) {
                             Text("低清画面增强")
-                            Text("仅本次播放。放大 720p 及以下的在线 SDR 视频时生效，可能增加耗电。画中画和内嵌字幕使用原画。")
+                            Text("仅本次播放。可放大 720p 及以下的在线 SDR 视频，可能增加耗电。暂停时显示原画，播放时可在控制栏查看效果。")
                                 .font(.caption).foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }.padding(.vertical, 4)

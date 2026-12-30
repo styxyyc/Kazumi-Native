@@ -98,6 +98,7 @@ struct MacVideoSurface: NSViewRepresentable {
         if let layer = view.layer, view.layers.display(video, player: player, in: layer, fill: session.fill) {
             session.picture.bind(to: video)
         }
+        if enhanceOnline { session.engine.resolution.observeDisplay(of: view.enhancement) }
         view.enhancement.display(
             in: view, video: video, source: enhanceOnline ? .hls : nil, picture: session.picture.controller)
         view.action = sliderFocused || session.showingSheet || session.notice != nil || session.renderer.active

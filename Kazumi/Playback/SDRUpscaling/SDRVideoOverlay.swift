@@ -8,6 +8,8 @@ import MetalKit
 @MainActor
 final class SDRVideoOverlay: NSObject, MTKViewDelegate {
     let view: SDRVideoSurface
+    var onDisplayChange: ((SDRDisplayState) -> Void)?
+    private var displayed: SDRDisplayState?
     var fill = false {
         didSet { if oldValue != fill { refreshSurface() } }
     }
@@ -55,7 +57,7 @@ final class SDRVideoOverlay: NSObject, MTKViewDelegate {
         #if os(iOS)
         view.isUserInteractionEnabled = false
         #endif
-        showEnhanced(false)
+        show(.original)
     }
 
     /// A successful binding is not a presented frame. Native video remains
@@ -77,7 +79,7 @@ final class SDRVideoOverlay: NSObject, MTKViewDelegate {
                 self.render(frame)
             } else if self.feed?.active == true {
                 self.revealOriginal()
-                if self.feed?.hasOutput == false {
+                if self.feed?.hasOutput == false, self.inputSize != nil {
                     self.inputSize = nil
                     CVMetalTextureCacheFlush(self.cache, 0)
                 }
@@ -100,7 +102,7 @@ final class SDRVideoOverlay: NSObject, MTKViewDelegate {
         }
         inputSize = frame.size
         guard let plan = SDRScalePlan(source: frame.size, viewport: viewport, fill: fill) else {
-            revealOriginal()
+            revealOriginal(.noScale)
             return
         }
         if view.drawableSize != plan.drawable { view.drawableSize = plan.drawable }
@@ -126,6 +128,8 @@ final class SDRVideoOverlay: NSObject, MTKViewDelegate {
             return
         }
         let key = generation
+        let source = frame.size
+        let surface = CGSize(width: drawable.texture.width, height: drawable.texture.height)
         inFlight = true
         command.addCompletedHandler { [weak self, frame] command in
             let success = command.status == .completed
@@ -134,7 +138,8 @@ final class SDRVideoOverlay: NSObject, MTKViewDelegate {
                 guard let self else { return }
                 self.inFlight = false
                 guard self.generation == key else { return }
-                if success { self.showEnhanced(true) } else { self.detach() }
+                guard success else { self.detach(); return }
+                self.show(.enhanced(source: source, surface: surface))
             }
         }
         command.present(drawable)
@@ -145,18 +150,22 @@ final class SDRVideoOverlay: NSObject, MTKViewDelegate {
         revealOriginal()
     }
 
-    private func showEnhanced(_ enabled: Bool) {
+    private func show(_ state: SDRDisplayState) {
+        guard displayed != state else { return }
+        displayed = state
+        let opacity: CGFloat = if case .enhanced = state { 1 } else { 0 }
         #if os(macOS)
-        view.alphaValue = enabled ? 1 : 0
+        view.alphaValue = opacity
         #else
-        view.alpha = enabled ? 1 : 0
+        view.alpha = opacity
         #endif
+        onDisplayChange?(state)
     }
 
-    private func revealOriginal() {
+    private func revealOriginal(_ reason: SDRDisplayState? = nil) {
         generation += 1
         pending = nil
-        showEnhanced(false)
+        show(reason ?? feed?.fallback ?? .original)
     }
 
     func detach() {
