@@ -1088,6 +1088,39 @@ final class KazumiUITests: XCTestCase {
         tap(button("closePlayer"), "关闭播放")
     }
 
+    func testPauseAndResumeOneDownloadGroup() async throws {
+        try await requireFixture()
+        let app = launch(["-fixtureDownloads", "-TestRunId", UUID().uuidString])
+        defer {
+            let cancel = app.buttons["取消下载"].firstMatch
+            for _ in 0..<3 where cancel.exists { cancel.tap() }
+            app.terminate()
+        }
+        openStorage(app)
+        tap(app.buttons["fixture-downloadGroup"].firstMatch, "交错加入两部作品")
+        let summary = app.staticTexts["downloadSummary--805"].firstMatch
+        let pause = app.buttons["pauseDownloads--805"].firstMatch
+        let resume = app.buttons["resumeDownloads--805"].firstMatch
+        XCTAssertTrue(summary.waitForExistence(timeout: 5))
+        XCTAssertEqual(summary.label, "可暂停 2 集 · 已暂停 0 集")
+        let titles = ["暮色湖畔 · 第 2 集", "暮色湖畔 · 第 1 集", "风过松林"]
+        let rows = app.staticTexts.matching(NSPredicate(format: "label IN %@", titles))
+        XCTAssertEqual(rows.allElementsBoundByIndex.map(\.label), titles)
+        XCTAssertFalse(app.buttons["pauseDownloads--806"].firstMatch.exists)
+
+        tap(app.buttons["暂停下载"].firstMatch, "单独暂停第 2 集")
+        XCTAssertEqual(summary.label, "可暂停 1 集 · 已暂停 1 集")
+        capture("M18-Phone-Downloads", after: 0)
+        tap(pause, "暂停本作其余分集")
+        XCTAssertEqual(summary.label, "可暂停 0 集 · 已暂停 2 集")
+        XCTAssertFalse(pause.exists)
+        XCTAssertEqual(app.staticTexts.matching(identifier: "transfer-paused").count, 2)
+        XCTAssertTrue(app.buttons["暂停下载"].firstMatch.exists)
+        tap(resume, "继续本作全部已暂停的分集")
+        XCTAssertEqual(summary.label, "可暂停 2 集 · 已暂停 0 集")
+        XCTAssertFalse(app.staticTexts["transfer-paused"].firstMatch.exists)
+    }
+
     func testDownloadControl() async throws {
         try await requireFixture()
         let app = launch(["-fixtureDownloads", "-TestRunId", UUID().uuidString])

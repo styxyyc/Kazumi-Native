@@ -40,25 +40,41 @@ struct OfflineEpisodes {
 @MainActor
 final class DownloadPreparation {
     typealias Operation = @MainActor () async -> Void
-    private var waiting: [(UUID, Operation)] = []
+    // Keep the operation in FIFO order until handoff, even across a pause.
+    private var pending: [(id: UUID, operation: Operation, paused: Bool)] = []
     private var running: [UUID: Task<Void, Never>] = [:]
     private let limit = 2
 
     func add(_ id: UUID, operation: @escaping Operation) {
-        waiting.append((id, operation))
+        pending.append((id, operation, false))
         drain()
     }
 
+    func setPaused(_ paused: Bool, ids: Set<UUID>) -> Set<UUID> {
+        var changed = Set<UUID>()
+        for index in pending.indices where ids.contains(pending[index].id) {
+            let id = pending[index].id
+            pending[index].paused = paused
+            changed.insert(id)
+            if paused { running[id]?.cancel() }
+        }
+        if !paused { drain() }
+        return changed
+    }
+
     func cancel(_ id: UUID) {
-        waiting.removeAll { $0.0 == id }
+        pending.removeAll { $0.id == id }
         running[id]?.cancel()
     }
 
     private func drain() {
-        while running.count < limit, !waiting.isEmpty {
-            let (id, operation) = waiting.removeFirst()
+        for (id, operation, paused) in pending {
+            guard running.count < limit else { break }
+            guard !paused, running[id] == nil else { continue }
             running[id] = Task { [weak self] in
                 if !Task.isCancelled { await operation() }
+                // A quick resume must wait for the cancelled resolver to leave its slot.
+                if !Task.isCancelled { self?.pending.removeAll { $0.id == id } }
                 self?.running[id] = nil
                 self?.drain()
             }

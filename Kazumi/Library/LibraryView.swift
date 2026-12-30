@@ -292,7 +292,29 @@ struct MediaStorageView: View {
     @State private var removing = false
     @State private var error: String?
 
+    private struct DownloadGroup: Identifiable {
+        let show: Show
+        let jobs: [DownloadJob]
+        let pausable: Int
+        let paused: Int
+        var id: Int { show.id }
+        var hasControls: Bool { pausable + paused > 1 }
+    }
+
+    private var downloadGroups: [DownloadGroup] {
+        let jobs = app.downloads.jobs
+        var groups = Dictionary(grouping: jobs, by: \.show.id)
+        // Emit each show at its first job, keeping the queue order within that show.
+        return jobs.compactMap { job in
+            guard let group = groups.removeValue(forKey: job.show.id) else { return nil }
+            return DownloadGroup(
+                show: job.show, jobs: group, pausable: group.count(where: \.canPause),
+                paused: group.count(where: \.canResume))
+        }
+    }
+
     var body: some View {
+        let downloads = downloadGroups
         let entries = app.library.entries.values.filter { !$0.files.isEmpty || !$0.links.isEmpty }.sorted {
             $0.updated > $1.updated
         }
@@ -300,8 +322,21 @@ struct MediaStorageView: View {
             if let issue = app.downloads.issue {
                 Label(issue, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
             }
-            if !app.downloads.jobs.isEmpty {
-                Section("下载任务") { ForEach(app.downloads.jobs) { job in DownloadRow(job: job) } }
+            if !downloads.isEmpty {
+                Section {
+                    ForEach(downloads) { group in
+                        if group.jobs.count > 1 { downloadHeader(group) }
+                        ForEach(group.jobs) { job in
+                            DownloadRow(job: job, grouped: group.jobs.count > 1)
+                        }
+                    }
+                } header: {
+                    Text("下载任务")
+                } footer: {
+                    if downloads.contains(where: \.hasControls) {
+                        Text("继续本作时，单独暂停的分集也会继续。暂停后，系统仍可能收到传输途中的数据。")
+                    }
+                }
             }
             Section {
                 Button("打开文件或网址", systemImage: "plus.circle") { app.sheet = .open }
@@ -411,6 +446,42 @@ struct MediaStorageView: View {
             Text(item.file.displayName + "。原始文件和观看进度会保留。")
         }
         .statusMessage($error)
+    }
+
+    private func downloadHeader(_ group: DownloadGroup) -> some View {
+        let title = VStack(alignment: .leading, spacing: 4) {
+            Text(group.show.title).font(.headline).accessibilityAddTraits(.isHeader)
+            if group.hasControls {
+                Text("可暂停 \(group.pausable) 集 · 已暂停 \(group.paused) 集")
+                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("downloadSummary-\(group.id)")
+            }
+        }
+        let actions = HStack(spacing: 10) {
+            if group.pausable > 0 {
+                Button("暂停本作") {
+                    app.downloads.setPaused(true, showID: group.id)
+                }.accessibilityLabel("暂停《\(group.show.title)》的 \(group.pausable) 集")
+                    .accessibilityIdentifier("pauseDownloads-\(group.id)")
+            }
+            if group.paused > 0 {
+                Button("继续本作已暂停的 \(group.paused) 集") {
+                    app.downloads.setPaused(false, showID: group.id)
+                }.accessibilityLabel("继续《\(group.show.title)》全部已暂停的 \(group.paused) 集")
+                    .accessibilityIdentifier("resumeDownloads-\(group.id)")
+            }
+        }.buttonStyle(.bordered)
+        return ViewThatFits(in: .horizontal) {
+            HStack {
+                title
+                Spacer()
+                if group.hasControls { actions }
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                title
+                if group.hasControls { actions }
+            }
+        }
     }
 }
 

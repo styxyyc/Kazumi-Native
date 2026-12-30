@@ -43,8 +43,70 @@ final class DownloadPreparationTests: XCTestCase {
         XCTAssertEqual(snapshot.availability(track(7)), .available)
         let inputs = (1...7).map { track($0) } + [track(7), track(8, URL(filePath: "/local.mp4")), track(0)]
         XCTAssertEqual(snapshot.eligible(inputs).map(\.number), [5, 7])
+        XCTAssertEqual(jobs.filter(\.canPause).map(\.number), [2, 3, 7])
+        XCTAssertEqual(jobs.filter(\.canResume).map(\.number), [6])
         XCTAssertFalse(String(decoding: try JSONEncoder().encode(jobs), as: UTF8.self).contains("temporary"))
     }
+
+    #if DEBUG && targetEnvironment(simulator)
+    func testPauseShowAcrossPreparationAndSystemTransfer() async throws {
+        let root = try XCTUnwrap(URL(string: "http://127.0.0.1:18374/"))
+        let request = URLRequest(url: root.appending(path: "ready"), timeoutInterval: 2)
+        let ready = try? await URLSession.shared.data(for: request).0
+        try XCTSkipUnless(ready == Data("kazumi-local-v1".utf8), "需要本机 OfflineFixture 服务")
+        let app = AppModel()
+        let center = app.downloads
+        let other = Show(id: 9124, title: "另一部作品", episodeCount: 1)
+        defer {
+            for job in app.downloads.jobs where job.show.id == show.id || job.show.id == other.id {
+                center.cancel(job.id)
+            }
+        }
+        let gate = Gate()
+        var resolutions = [Int]()
+        app.resolveTrack = { track in
+            resolutions.append(track.number)
+            while (2...3).contains(track.number) && !gate.isOpen && !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+            return track.url  // A cancelled resolver can still deliver its result.
+        }
+        func states(_ series: Show) -> [DownloadJob.State] {
+            center.jobs.filter { $0.show.id == series.id }.map(\.state)
+        }
+        func waitFor(_ condition: () -> Bool) async throws {
+            let deadline = ContinuousClock.now + .seconds(15)
+            while !condition() {
+                guard ContinuousClock.now < deadline else { throw MediaError.message("下载状态或进度未按预期变化") }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+        }
+        for (series, number) in [(show, 1), (show, 2), (show, 3), (show, 4), (other, 1)] {
+            let track = PlayTrack(
+                number: number, name: "", url: root.appending(path: "Slow.mp4"), rule: nil, provider: "本机样片")
+            try center.enqueue(track, show: series)
+        }
+        try await waitFor { states(show) == [.transferring, .connecting, .connecting, .queued] }
+        center.setPaused(true, showID: show.id)
+        try await waitFor { states(other) == [.transferring] }
+        XCTAssertEqual(states(show), [.paused, .paused, .paused, .paused])
+        XCTAssertFalse(resolutions.contains(4))
+
+        let first = try XCTUnwrap(center.job(showID: show.id, number: 1))
+        let second = try XCTUnwrap(center.job(showID: other.id, number: 1))
+        center.toggle(second.id)
+        gate.isOpen = true
+        center.setPaused(false, showID: show.id)
+        try await waitFor {
+            states(show) == [.transferring, .transferring, .transferring, .transferring]
+                && (center.job(showID: self.show.id, number: 1)?.fraction ?? 0) > first.fraction
+        }
+        XCTAssertEqual(states(other), [.paused])
+        XCTAssertEqual(resolutions.sorted(), [1, 1, 2, 2, 3, 3, 4])
+        center.setPaused(false, showID: other.id)
+        XCTAssertEqual(states(other), [.transferring])
+    }
+    #endif
 
     func testResolverLimitAndCancellation() async throws {
         let items = (1...7).map { _ in UUID() }
