@@ -53,6 +53,7 @@ final class SourceFlowTests: XCTestCase {
         XCTAssertFalse(result.exists)
         sources["乙"].firstMatch.tap()
         XCTAssertTrue(result.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["cancelSourceSearch"].firstMatch.isHittable, "乙改词命中时，丁应仍在搜索")
         XCTAssertFalse(third.exists)
         picture("M15-Phone-Source")
         result.tap()

@@ -6,9 +6,12 @@ import XCTest
 
 private actor CatalogQueryProbe: RuleTransport {
     let routing = CatalogRouting()
-    private var count = 0
+    private(set) var count = 0
     private var peak = 0
     private var calls = [String: [String]]()
+    private let gates: [String: AsyncStream<Void>]
+
+    init(holding gates: [String: AsyncStream<Void>] = [:]) { self.gates = gates }
 
     func load(_ request: URLRequest, for rule: SourceRule) async throws -> Data {
         guard let url = request.url, url.host() == PlaybackFixture.host,
@@ -20,7 +23,11 @@ private actor CatalogQueryProbe: RuleTransport {
         peak = max(peak, count)
         calls[rule.id, default: []].append(word)
         let number = calls[rule.id]?.count
-        try await Task.sleep(for: .milliseconds(word == "旧词" ? 800 : 105))
+        if number == 1, let gate = gates[rule.id] {
+            for await _ in gate {}
+        } else if gates.isEmpty {
+            try await Task.sleep(for: .milliseconds(word == "旧词" ? 800 : 105))
+        }
         if rule.name == "失败源" && routing.route == .system { throw URLError(.cannotConnectToHost) }
         if rule.name == "无匹配" || (rule.name == "乙" && word == "译名") {
             return Data("<html><body></body></html>".utf8)
@@ -40,10 +47,12 @@ private actor CatalogQueryProbe: RuleTransport {
 
 @MainActor
 final class SourceSearchTests: XCTestCase {
-    private func waitFor(_ check: () -> Bool) async throws {
+    private func waitFor(_ check: @MainActor () async -> Bool) async throws {
         let end = ContinuousClock.now.advanced(by: .seconds(10))
-        while !check() && ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(25)) }
-        guard check() else { throw MediaError.message("查询未完成") }
+        while !(await check()) {
+            guard ContinuousClock.now < end else { throw MediaError.message("查询未完成") }
+            try await Task.sleep(for: .milliseconds(25))
+        }
     }
 
     func testProxySettingsDistinguishConfigurationFromPolicyRejections() {
@@ -112,6 +121,56 @@ final class SourceSearchTests: XCTestCase {
         let updated = await probe.stats().1
         XCTAssertEqual(updated["乙"], ["译名", "原名", "新片名"])
         XCTAssertTrue(search.matches.allSatisfy { $0.keyword == "新片名" })
+    }
+
+    func testSingleSourceSearchUsesNextSlotWithoutRestartingOthers() async throws {
+        let gates = Dictionary(
+            uniqueKeysWithValues: ["甲", "丁", "戊", "无匹配"].map { ($0, AsyncStream<Void>.makeStream()) })
+        defer { for gate in gates.values { gate.continuation.finish() } }
+        let probe = CatalogQueryProbe(holding: gates.mapValues { $0.stream })
+        let providers = try ["甲", "乙", "丙", "失败源", "丁", "戊", "无匹配"].map(PlaybackFixture.makeRule)
+        let search = SourceSearch()
+        search.open("译名", providers: providers, transport: probe)
+        try await waitFor {
+            guard search.missing.map(\.id) == ["乙", "失败源"], search.matches.map(\.id) == ["丙"] else { return false }
+            return await probe.count == 3
+        }
+
+        // 只放行丁。若普通待查的“无匹配”抢到下一空位，乙就无法返回。
+        search.search("原名", only: "乙", transport: probe)
+        search.search("不应发送", only: "乙", transport: probe)
+        search.search("译名", providers: providers, transport: probe)
+        search.retry(transport: probe)
+        XCTAssertEqual(search.failed.map(\.id), ["失败源"])
+        gates["丁"]?.continuation.finish()
+        try await waitFor { search.matches.map(\.id) == ["乙", "丙", "丁"] }
+        XCTAssertEqual(search.matches.first?.hits.first?.title, "原名")
+
+        gates["戊"]?.continuation.finish()
+        gates["无匹配"]?.continuation.finish()
+        try await waitFor { search.pending.map(\.id) == ["甲"] }
+        probe.routing.select(.proxy(try CatalogProxy(kind: .http, host: "proxy.example.org", port: 8080)))
+        search.retry(only: "失败源", transport: probe)
+        search.retry(only: "失败源", transport: probe)
+        try await waitFor { search.matches.map(\.id) == ["乙", "丙", "失败源", "丁", "戊"] }
+        let active = await probe.count
+        XCTAssertEqual(active, 1)
+        XCTAssertTrue(search.running)
+        XCTAssertEqual(search.pending.map(\.id), ["甲"])
+
+        search.cancel()
+        search.search("别名", only: "无匹配", transport: probe)
+        try await waitFor { !search.running }
+        XCTAssertEqual(search.pending.map(\.id), ["甲"])
+        search.resume(transport: probe)
+        try await waitFor { !search.running }
+        XCTAssertEqual(search.matches.map(\.id), ["甲", "乙", "丙", "失败源", "丁", "戊"])
+        let (peak, calls) = await probe.stats()
+        XCTAssertEqual(peak, 3)
+        XCTAssertEqual(calls, [
+            "甲": ["译名", "译名"], "乙": ["译名", "原名"], "丙": ["译名"], "失败源": ["译名", "译名"],
+            "丁": ["译名"], "戊": ["译名"], "无匹配": ["译名", "别名"],
+        ])
     }
 
     func testChangedTitleSurvivesRetryAndResume() async throws {

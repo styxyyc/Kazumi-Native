@@ -99,7 +99,7 @@ struct PlaybackFixture: RuleTransport {
         do {
             let arguments = ProcessInfo.processInfo.arguments
             if arguments.contains("-fixtureSourceTitle") {
-                try app.ruleStore.install(["甲", "乙", "丙"].map(makeRule))
+                try app.ruleStore.install(["甲", "乙", "丙", "丁"].map(makeRule))
                 guard let file = Bundle.main.url(forResource: "Dusk", withExtension: "mp4") else {
                     throw MediaError.badAddress
                 }
@@ -241,6 +241,13 @@ struct PlaybackFixture: RuleTransport {
                     """.utf8)
             }
             guard url.path == "/search" else { throw MediaError.badAddress }
+            if rule.name == "丁" {
+                // Leave one request in flight until the source page is dismissed.
+                let pending = AsyncStream<Void>.makeStream()
+                defer { pending.continuation.finish() }
+                for await _ in pending.stream {}
+                throw CancellationError()
+            }
             let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
             let title = rule.name == "乙" ? "Dusk" : Self.title
             guard query?.first(where: { $0.name == "q" })?.value == title else {
