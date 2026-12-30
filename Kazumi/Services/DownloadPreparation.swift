@@ -33,6 +33,19 @@ struct OfflineEpisodes {
         var unique = Set<Int>()
         return tracks.filter { availability($0).canSelect && unique.insert($0.number).inserted }
     }
+
+    func retrySelection(in tracks: [PlayTrack]) -> (numbers: Set<Int>, firstIndex: Int)? {
+        guard !failures.isEmpty else { return nil }
+        var numbers = Set<Int>()
+        var firstIndex: Int?
+        for (index, track) in tracks.enumerated() where failures.contains(track.number) {
+            guard availability(track) == .retry else { continue }
+            if firstIndex == nil { firstIndex = index }
+            numbers.insert(track.number)
+            if numbers.count == failures.count { break }
+        }
+        return firstIndex.map { (numbers, $0) }
+    }
 }
 
 /// Resolving a source may start a WKWebView. Keep a small FIFO for this work.

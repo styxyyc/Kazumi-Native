@@ -11,7 +11,7 @@ struct SearchView: View {
     @State private var matches: [Show] = []
     @State private var searching = false
     @State private var next: Int?
-    @State private var failure: String?
+    @State private var failure: (offset: Int, message: String, reason: NetworkFailure)?
     @State private var limited = false
     @State private var localOnly = false
     @State private var cachedAt: Date?
@@ -145,7 +145,10 @@ struct SearchView: View {
             if !changed, scope == .catalog, let firstPageDate {
                 switch CatalogFreshness.state(firstPageDate, freshFor: 180, validUntil: firstPageExpiry) {
                 case .fresh: if displayed == current { return }
-                case .stale: cachedAt = firstPageDate
+                case .stale:
+                    cachedAt = firstPageDate
+                    // Returning from proxy settings is not a request to retry the failed page.
+                    if displayed == current, failure != nil { return }
                 case .expired: expired = true
                 }
             } else if displayed == current {
@@ -199,7 +202,7 @@ struct SearchView: View {
             guard !Task.isCancelled, current == key, token == request else { return }
             await load(current, offset: 0)
         }
-        .onChange(of: app.discovery.epoch) { _, _ in
+        .onChange(of: app.discovery.epoch, initial: true) { _, _ in
             if scope == .catalog, active, searching || failure != nil || localOnly, handover.consume() {
                 revision += 1
             }
@@ -312,7 +315,9 @@ struct SearchView: View {
             HStack {
                 Text(localOnly ? "精简结果 · 仅匹配本机已有的公开片名" : "精简结果 · 仅按片名匹配")
                 Spacer()
-                Button("重新搜索") { revision += 1 }.disabled(searching)
+                if failure == nil {
+                    Button("重新搜索") { revision += 1 }.disabled(searching)
+                }
             }.font(.footnote).foregroundStyle(.secondary).padding(.horizontal, inset)
         }
         if !matches.isEmpty {
@@ -328,23 +333,23 @@ struct SearchView: View {
                 .frame(maxWidth: .infinity).padding(.vertical, 12)
             }
         }
-        if !matches.isEmpty, let failure {
-            HStack {
-                Text((next == nil ? "当前显示上次的结果。" : "下一页未加载。") + failure).font(.footnote).foregroundStyle(.secondary)
-                Spacer()
-                Button("重试") {
-                    if let next {
-                        let current = key
-                        Task { await load(current, offset: next) }
-                    } else {
-                        revision += 1
-                    }
-                }
-            }.padding(.horizontal, inset)
-        } else if searching {
+        if searching {
             ProgressView("正在搜索").frame(maxWidth: .infinity).padding(.top, 50)
         } else if let failure {
-            LoadProblem(message: failure) { revision += 1 }
+            if matches.isEmpty {
+                LoadProblem(message: failure.message, retry: retry)
+            } else {
+                HStack {
+                    let prefix = failure.offset == 0 ? "当前显示上次的结果。" : "下一页未加载。"
+                    Text(localOnly ? failure.message : prefix + failure.message)
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("重试", action: retry).fixedSize()
+                }.padding(.horizontal, inset)
+            }
+            if !app.discovery.offline, failure.reason.offersProxySettings(for: app.network.route) {
+                CatalogProxyRecoveryLink().padding(.horizontal, inset)
+            }
         } else if matches.isEmpty {
             ContentUnavailableView {
                 Label("没有找到番剧", systemImage: "magnifyingglass")
@@ -428,6 +433,15 @@ struct SearchView: View {
         return (page.items, page.next, page.limited)
     }
 
+    private func retry() {
+        guard let failure, let current = displayed, current == key else { return }
+        if failure.offset == 0 {
+            revision += 1
+        } else {
+            Task { await load(current, offset: failure.offset) }
+        }
+    }
+
     private func load(_ current: SearchKey, offset: Int) async {
         guard current == key, scope == .catalog, offset == 0 || (!searching && offset == next) else { return }
         let token = UUID()
@@ -474,9 +488,14 @@ struct SearchView: View {
                     limited = true
                     localOnly = true
                     next = nil
+                    cachedAt = nil
+                    firstPageDate = nil
+                    firstPageExpiry = nil
                 }
             }
-            if !localOnly || reason.kind != .offline { failure = readableError(error) }
+            if !localOnly || reason.kind != .offline {
+                failure = (offset, reason.status == 407 ? reason.localizedDescription : readableError(error), reason)
+            }
         }
         displayed = current
     }

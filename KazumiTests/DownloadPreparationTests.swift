@@ -28,6 +28,7 @@ final class DownloadPreparationTests: XCTestCase {
         var media = MediaLibrary()
         media.edit(show) {
             $0.files[1] = SavedFile(name: "A.mp4", displayName: "A", bytes: 100, downloaded: false)
+            $0.files[9] = SavedFile(name: "B.mp4", displayName: "B", bytes: 100, downloaded: true)
         }
         let jobs = [
             DownloadJob(id: UUID(), show: show, number: 2, state: .queued),
@@ -46,6 +47,20 @@ final class DownloadPreparationTests: XCTestCase {
         XCTAssertEqual(jobs.filter(\.canPause).map(\.number), [2, 3, 7])
         XCTAssertEqual(jobs.filter(\.canResume).map(\.number), [6])
         XCTAssertFalse(String(decoding: try JSONEncoder().encode(jobs), as: UTF8.self).contains("temporary"))
+
+        let failed = [1, 2, 3, 4, 6, 8, 9, 50, 50, 75].map {
+            DownloadJob(id: UUID(), show: show, number: $0, state: .failed)
+        }
+        let other = DownloadJob(id: UUID(), show: Show(id: 9124, title: "另一部作品"), number: 7, state: .failed)
+        let current = OfflineEpisodes(showID: show.id, library: media, jobs: jobs + failed + [other])
+        let invalid = try XCTUnwrap(URL(string: "http://media.example.org/blocked"))
+        // Episode 5 failed, but is absent from this road. Episode 50 starts page two.
+        let firstPage = (1...25).filter { $0 != 5 }.map { track($0, $0 == 8 ? invalid : nil) }
+        XCTAssertNil(current.retrySelection(in: firstPage))
+        let tracks = firstPage + [track(50), track(50)] + (51...75).map { track($0) }
+        let retry = try XCTUnwrap(current.retrySelection(in: tracks))
+        XCTAssertEqual(retry.numbers, [50, 75])
+        XCTAssertEqual(retry.firstIndex, 24)
     }
 
     #if DEBUG && targetEnvironment(simulator)
