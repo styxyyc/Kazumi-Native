@@ -54,7 +54,7 @@ struct PlayerView: View {
                         Color.black.opacity(0.68).ignoresSafeArea()
                     } else {
                         PlayerOverlay(session: session)
-                        PlaybackGestures(session: session, skip: skip, motion: $swipe)
+                        PlaybackGestures(session: session, skip: skip, rotation: rotation, motion: $swipe)
                     }
                     if !recovery && (session.engine.buffering || session.resolving || session.recoveringSource) {
                         ProgressView(session.loadingText)
@@ -108,6 +108,8 @@ struct PlayerView: View {
                     }
                     if !recovery && session.seeking != nil {
                         SeekPreview(session: session, hint: swipe?.hint)
+                    } else if !recovery, case let .level(control, _, value) = swipe {
+                        PlaybackLevelHUD(control: control, value: value)
                     } else if let banner = session.banner, !recovery {
                         Text(banner).font(.headline.monospacedDigit())
                             .multilineTextAlignment(.center)
@@ -491,5 +493,27 @@ private struct PlaybackDeck: View {
             Image(systemName: symbol).font(.title3.weight(.medium)).frame(width: 44, height: 48).contentShape(
                 Rectangle())
         }.accessibilityLabel(label)
+    }
+}
+
+private struct PlaybackLevelHUD: View {
+    let control: PlaybackSwipe.Level
+    let value: CGFloat
+
+    private var symbol: String {
+        if control == .brightness { return "sun.max.fill" }
+        return value == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill"
+    }
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Image(systemName: symbol).font(.title2)
+            Text(control == .brightness ? "亮度" : "播放器音量").font(.subheadline)
+            Text("\(Int((value * 100).rounded()))%").font(.headline.monospacedDigit())
+        }
+        .padding(.vertical, 12).padding(.horizontal, 20)
+        .background(.black.opacity(0.75), in: .rect(cornerRadius: 18))
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }

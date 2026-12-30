@@ -770,7 +770,7 @@ final class KazumiUITests: XCTestCase {
         XCTAssertFalse(play.exists)
         unlock.tap()
         XCTAssertTrue(play.waitForExistence(timeout: 8))
-        let up = app.coordinate(withNormalizedOffset: CGVector(dx: 0.46, dy: 0.25))
+        let up = app.coordinate(withNormalizedOffset: CGVector(dx: 0.46, dy: 0.15))
         up.press(forDuration: 0.05, thenDragTo: center)
         XCTAssertTrue(app.buttons["openMedia"].firstMatch.waitForExistence(timeout: 8))
     }
