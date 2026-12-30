@@ -74,13 +74,22 @@ actor OverlayFiles {
         return (info, result)
     }
 
-    /// Folder import never replaces an existing track. The returned ID lets
-    /// the batch roll back just this copy if a later file fails to import.
-    func importSubtitle(_ url: URL, at key: OverlayKey) throws -> UUID {
-        guard key.kind == .subtitle, url.isFileURL else { throw MediaError.badAddress }
+    /// Keep only this episode's validated bytes while its video is copied.
+    struct PreparedSubtitle: Sendable {
+        let key: OverlayKey
+        fileprivate let data: Data
+        fileprivate let info: OverlayInfo
+    }
+
+    private func requireEmptySubtitle(_ key: OverlayKey) throws {
         guard try metadata(key) == nil else {
             throw MediaError.message("第 \(key.episode) 集已有字幕。请在导入列表中取消该集的字幕选择。")
         }
+    }
+
+    func prepareSubtitle(_ url: URL, at key: OverlayKey) throws -> PreparedSubtitle {
+        guard key.kind == .subtitle, url.isFileURL else { throw MediaError.badAddress }
+        try requireEmptySubtitle(key)
         let coordinator = NSFileCoordinator(filePresenter: nil)
         var error: NSError?
         var result: Result<Data, Error>?
@@ -96,14 +105,26 @@ actor OverlayFiles {
                 return try LocalFiles.read(location, limit: key.kind.limit)
             }
         }
-        if let error { throw error }
-        guard let result else { throw MediaError.unexpectedData }
-        let data = try result.get()
         do {
-            return try install(data, at: key, encoding: .automatic, remember: true).0.id
-        } catch let error as MediaError {
+            try Task.checkCancellation()
+            if let error { throw error }
+            guard let result else { throw MediaError.unexpectedData }
+            let data = try result.get()
+            let info = try install(data, at: key, encoding: .automatic, remember: false).0
+            return PreparedSubtitle(key: key, data: data, info: info)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
             throw MediaError.message("无法导入“\(url.lastPathComponent)”。\(readableError(error)) 可取消这份字幕后重试。")
         }
+    }
+
+    func importSubtitle(_ subtitle: PreparedSubtitle) throws -> UUID {
+        try Task.checkCancellation()
+        // Another import may have attached a track while the video was being copied.
+        try requireEmptySubtitle(subtitle.key)
+        try persist(subtitle.data, at: subtitle.key, info: subtitle.info, replacing: nil)
+        return subtitle.info.id
     }
 
     func install(
@@ -111,9 +132,16 @@ actor OverlayFiles {
     ) throws -> (OverlayInfo, ImportedText) {
         let track = try ImportedText(data, kind: key.kind, encoding: encoding)
         let next = OverlayInfo(id: UUID(), encoding: encoding, offset: 0, enabled: true)
-        guard remember else { return (next, track) }
-        try Task.checkCancellation()
-        let old = try? metadata(key)
+        if remember {
+            try Task.checkCancellation()
+            try persist(data, at: key, info: next, replacing: try? metadata(key))
+        }
+        return (next, track)
+    }
+
+    private func persist(
+        _ data: Data, at key: OverlayKey, info next: OverlayInfo, replacing old: OverlayInfo?
+    ) throws {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         var directory = root
         var settings = URLResourceValues()
@@ -123,7 +151,6 @@ actor OverlayFiles {
         try data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         do { try write(next, at: key) } catch { try? FileManager.default.removeItem(at: file); throw error }
         if let old { try? FileManager.default.removeItem(at: content(old)) }
-        return (next, track)
     }
 
     func update(_ info: OverlayInfo, at key: OverlayKey) throws {

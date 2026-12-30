@@ -242,8 +242,23 @@ final class PlaybackIntegrationTests: XCTestCase {
     func testPersonalMediaAndAppendingFiles() async throws {
         let app = AppModel(store: path)
         defer { clean(app.library.entries[show.id]?.files.values.map { $0 } ?? []) }
-        try await app.importFiles([movie, movie], to: show, from: 1)
+        var copies: [Progress] = []
+        try await app.importFiles(
+            [movie, movie], to: show, from: 1,
+            copying: { copy, matroska in
+                XCTAssertFalse(matroska)
+                XCTAssertTrue(copy.isIndeterminate)
+                XCTAssertEqual(copy.completedUnitCount, 0)
+                copies.append(copy)
+            })
         let initial = try XCTUnwrap(app.library.entries[show.id])
+        XCTAssertEqual(copies.count, 2)
+        XCTAssertEqual(Set(copies.map { ObjectIdentifier($0) }).count, 2)
+        for (index, copy) in copies.enumerated() {
+            let file = try XCTUnwrap(initial.files[index + 1])
+            XCTAssertEqual(copy.totalUnitCount, file.bytes)
+            XCTAssertEqual(copy.completedUnitCount, file.bytes)
+        }
         XCTAssertEqual(initial.appendNumber, 3)
         try await app.organize(show.id) { entry in
             try entry.rename("测试片归档")

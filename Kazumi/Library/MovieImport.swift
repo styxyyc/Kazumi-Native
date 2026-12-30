@@ -5,14 +5,18 @@ import SwiftUI
 /// save is allowed to finish. Cancelling before that point rolls the whole batch back.
 @MainActor @Observable
 final class MovieImport {
+    enum Phase {
+        case preparing
+        case copying(Progress, matroska: Bool)
+        case remuxing(Double)
+    }
+
     static let matroskaNote = "MKV 将生成 MP4 播放副本。会先检查设备和轨道，遇到无法保留的副轨会请你确认。文字字幕保留对白和时间。"
     private(set) var question: MatroskaInspection?
     @ObservationIgnored private var decision: CheckedContinuation<Set<Int>, Error>?
     private(set) var count = 0
     private(set) var completed = 0
-    private(set) var fraction = 0.0
-    private(set) var kinds: [String] = []
-    var preparingMatroska: Bool { kinds.indices.contains(completed) && kinds[completed] == "mkv" }
+    private(set) var phase: Phase = .preparing
     private(set) var cancelling = false
     private(set) var running = false
     var issue: String?
@@ -27,12 +31,11 @@ final class MovieImport {
         running = true
         cancelling = false
         count = files.count
-        kinds = files.sorted(by: MovieFolder.before).map { $0.pathExtension.lowercased() }
         completed = 0
-        fraction = 0
         issue = nil
         task = Task {
             defer {
+                phase = .preparing
                 running = false
                 cancelling = false
                 task = nil
@@ -42,9 +45,15 @@ final class MovieImport {
                     files, to: show, from: first, replacing: replacing, folder: folder,
                     confirmTracks: .init(choose: { try await self.confirm($0) }),
                     progress: {
-                        self.completed = $0; self.fraction = 0
+                        self.completed = $0
+                        self.phase = .preparing
                     },
-                    preparing: { self.fraction = max(self.fraction, $0) })
+                    copying: { copy, matroska in self.phase = .copying(copy, matroska: matroska) },
+                    preparing: { value in
+                        // A stalled writer may restart once. Only compare values within this remux.
+                        if case .remuxing(let previous) = self.phase, value <= previous { return }
+                        self.phase = .remuxing(value)
+                    })
                 if !Task.isCancelled { onSaved() }
             } catch {
                 if !Task.isCancelled { issue = readableError(error) }
@@ -71,6 +80,7 @@ final class MovieImport {
     func cancel() {
         guard running, completed < count, !cancelling else { return }
         cancelling = true
+        phase = .preparing
         task?.cancel()
         let pending = decision
         decision = nil
@@ -102,29 +112,12 @@ private struct MovieImportProgress: ViewModifier {
                         } else if process.completed == process.count {
                             ProgressView("正在保存到媒体库")
                         } else {
-                            if process.count > 1 || process.fraction > 0 {
-                                ProgressView(
-                                    value: Double(process.completed) + process.fraction,
-                                    total: Double(process.count)
-                                ) {
-                                    if process.count > 1 {
-                                        Text("正在导入 \(process.completed + 1) / \(process.count)")
-                                    } else {
-                                        Text("正在准备 MKV 播放副本")
-                                    }
-                                } currentValueLabel: {
-                                    if process.preparingMatroska {
-                                        HStack {
-                                            if process.count > 1 { Text("准备 MKV 播放副本") }
-                                            Spacer()
-                                            Text(process.fraction, format: .percent.precision(.fractionLength(0)))
-                                                .monospacedDigit()
-                                        }.foregroundStyle(.secondary)
-                                    }
-                                }.frame(maxWidth: 222)
-                            } else {
-                                ProgressView(process.preparingMatroska ? "正在准备 MKV 播放副本" : "正在导入视频")
+                            if process.count > 1 {
+                                Text("视频 \(process.completed + 1) / \(process.count)")
+                                    .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                                    .accessibilityLabel("第 \(process.completed + 1) 个视频，共 \(process.count) 个")
                             }
+                            fileProgress.frame(maxWidth: 222)
                             Button("取消导入", role: .cancel, action: process.cancel)
                                 .accessibilityIdentifier("cancelMovieImport")
                         }
@@ -133,6 +126,56 @@ private struct MovieImportProgress: ViewModifier {
             }
             .onDisappear { process.cancel() }
             .statusMessage($process.issue)
+    }
+
+    @ViewBuilder private var fileProgress: some View {
+        switch process.phase {
+        case .preparing:
+            ProgressView("正在准备视频文件")
+        case .copying(let copy, let matroska):
+            ProgressView(copy)
+                .progressViewStyle(MovieCopyStyle(matroska: matroska))
+                .id(ObjectIdentifier(copy))
+        case .remuxing(let value):
+            // MatroskaRemux reports 0.98 immediately before checking the finished tracks.
+            if value >= 0.98 {
+                ProgressView("正在检查播放副本")
+            } else {
+                MovieTransferBar(title: "正在将 MKV 转封装为 MP4", fraction: value)
+            }
+        }
+    }
+}
+
+private struct MovieCopyStyle: ProgressViewStyle {
+    let matroska: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        // A same-volume clone can finish without moving any bytes. Skip a flashing 0–100% bar.
+        if let value = configuration.fractionCompleted, value > 0 {
+            if value < 1 {
+                MovieTransferBar(title: matroska ? "正在暂存 MKV" : "正在复制视频", fraction: value)
+            } else {
+                ProgressView(matroska ? "正在准备转封装" : "正在检查视频").progressViewStyle(.circular)
+            }
+        } else {
+            ProgressView(matroska ? "正在准备 MKV 文件" : "正在准备视频文件").progressViewStyle(.circular)
+        }
+    }
+}
+
+private struct MovieTransferBar: View {
+    let title: String
+    let fraction: Double
+
+    var body: some View {
+        ProgressView(value: fraction) {
+            Text(title)
+        } currentValueLabel: {
+            Text(fraction, format: .percent.precision(.fractionLength(0)).rounded(rule: .down))
+                .monospacedDigit()
+        }
+        .progressViewStyle(.linear)
     }
 }
 
