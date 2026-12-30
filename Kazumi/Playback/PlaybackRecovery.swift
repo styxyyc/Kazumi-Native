@@ -105,9 +105,9 @@ struct PlaybackRecovery: View {
                 .accessibilityHint("从当前集继续，本次队列只播放本地副本")
                 .accessibilityIdentifier("resumeLocalCopy")
             }
-            if !app.discovery.offline, session.recoveryRoad != nil {
+            if !app.discovery.offline, let road = session.recoveryRoad?.binding?.road {
                 let token = session.playbackToken
-                Button("换线路") { session.changeRecoveryRoad(for: token) }
+                Button("换到线路 \(road + 1)") { session.changeRecoveryRoad(for: token) }
                     .accessibilityIdentifier("changeFailedRoad")
             }
             Button("换源") { sheet = .sources }.accessibilityIdentifier("changeFailedSource")
@@ -157,7 +157,8 @@ extension PlaybackSession {
     var recoveryRoad: Playlist? {
         guard let failure, !failure.blocksAutomaticRetry, !failure.reason.proxy,
             failure.stage != .matching, !recoveringSource, !resolving, !queue.isTest,
-            queue.roads.count > 1, let rule = track.rule, permitsRule(rule)
+            queue.roads.count > 1, let currentRoad, queue.roads.indices.contains(currentRoad),
+            let rule = track.rule, permitsRule(rule)
         else { return nil }
         let network = CatalogRouting.shared.snapshot
         guard network.route != .invalid, network.path?.status != .unsatisfied else { return nil }
@@ -165,16 +166,20 @@ extension PlaybackSession {
         // A different episode can be playing while queue.initial still points at the first one.
         let seed = Playlist(
             request: request, tracks: queue.tracks, initial: index, binding: queue.binding, roads: queue.roads)
-        return SourceSelection.alternatives(seed).first { other in
+        // A tap walks the original list once, independent of the five automatic trial slots.
+        for step in 1..<seed.roads.count {
+            let index = (currentRoad + step) % seed.roads.count
+            guard let other = SourceSelection.alternative(seed, on: index) else { continue }
             let next = other.tracks[other.initial]
-            guard next.number == track.number, next.url != resolvedURL, WebAddress.allowed(next.url) else {
-                return false
-            }
+            guard next.number == track.number, next.url != track.url, next.url != resolvedURL,
+                WebAddress.allowed(next.url)
+            else { continue }
             if case .proxy = network.route, !rule.useWebView || PageResolver.direct(next.url) {
-                return HLSGrant.hasPlaylistExtension(next.url)
+                guard HLSGrant.hasPlaylistExtension(next.url) else { continue }
             }
-            return true
+            return other
         }
+        return nil
     }
 
     func changeRecoveryRoad(for token: PlaybackToken) {

@@ -98,17 +98,21 @@ final class SourceSelection {
 
     /// Use exactly the same numbering checks for alternate roads as for a
     /// first match. Never infer an episode by its position in another list.
-    static func alternatives(_ seed: Playlist, blocked: Set<Route> = []) -> [Playlist] {
-        guard let binding = seed.binding, binding.requiresExplicitNumbers == true,
+    static func alternative(_ seed: Playlist, on index: Int) -> Playlist? {
+        guard var binding = seed.binding, binding.requiresExplicitNumbers == true, binding.road != index,
             let rule = seed.tracks[seed.initial].rule
-        else { return [] }
+        else { return nil }
+        binding.road = index
+        binding.roadName = nil
+        return try? Playlist.provider(seed.request, rule: rule, match: binding, roads: seed.roads)
+    }
+
+    static func alternatives(_ seed: Playlist, blocked: Set<Route> = []) -> [Playlist] {
+        guard seed.binding?.requiresExplicitNumbers == true else { return [] }
         var urls: Set<URL> = [seed.tracks[seed.initial].url]
         var results: [Playlist] = []
-        for index in seed.roads.indices where index != binding.road {
-            var copy = binding
-            copy.road = index
-            copy.roadName = nil
-            guard let next = try? Playlist.provider(seed.request, rule: rule, match: copy, roads: seed.roads),
+        for index in seed.roads.indices {
+            guard let next = alternative(seed, on: index),
                 let route = Route(next.binding), !blocked.contains(route),
                 urls.insert(next.tracks[next.initial].url).inserted
             else { continue }

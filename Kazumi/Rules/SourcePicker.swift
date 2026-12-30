@@ -425,6 +425,16 @@ struct RuleSearchPage: View {
         request?.action == .play && search.results.count > 1
     }
 
+    private var hasAdditionalResults: Bool {
+        request?.action == .play && search.results.count > rules.count
+    }
+
+    private var additionalSources: [SourceRule] {
+        guard request?.action == .play, search.results.contains(where: \.completed) else { return [] }
+        let used = Set(search.results.map(\.id))
+        return app.ruleStore.enabled.filter { !used.contains($0.id) }
+    }
+
     private var submittableKeyword: String? {
         guard let text = input.nonEmpty, !search.running || text != search.query else { return nil }
         return text
@@ -432,6 +442,7 @@ struct RuleSearchPage: View {
 
     var body: some View {
         let matches = search.matches
+        let available = additionalSources
         let selected = sourceID.flatMap { id in matches.first { $0.id == id } }
         List {
             Section {
@@ -443,11 +454,39 @@ struct RuleSearchPage: View {
                     Button(rules.count > 1 ? "搜索全部" : "搜索") { submit() }
                         .disabled(submittableKeyword == nil)
                 }
+                if !available.isEmpty {
+                    Menu {
+                        ForEach(available) { rule in
+                            Button(rule.name + " · " + (rule.base.host() ?? "")) {
+                                guard let keyword = input.nonEmpty, additionalSources.contains(rule) else { return }
+                                typing = false
+                                sourceID = nil
+                                search.append(rule, keyword: keyword, transport: app.ruleTransport)
+                            }
+                        }
+                    } label: {
+                        Label("再查一个来源", systemImage: "plus.magnifyingglass")
+                    }
+                    .disabled(input.nonEmpty == nil)
+                    .accessibilityIdentifier("appendSource")
+                }
             } footer: {
                 if request == nil { Text("测试会请求所选规则的搜索地址，选中结果后继续测试分集解析。") }
+                if !available.isEmpty, let keyword = input.nonEmpty {
+                    Text("追加时只向所选来源发送“\(keyword)”。")
+                }
+                if hasAdditionalResults {
+                    if rules.count == 1, let first = rules.first {
+                        Text("上方搜索和回车仍只查“\(first.name)”。")
+                    } else {
+                        Text("上方搜索和回车仍只查原选的 \(rules.count) 个来源。")
+                    }
+                }
             }
             if !search.results.isEmpty {
-                if search.running || !search.pending.isEmpty || search.query != input.trimmed || matches.count > 1 {
+                if search.running || !search.pending.isEmpty || matches.count > 1
+                    || (!hasAdditionalResults && search.query != input.trimmed)
+                {
                     progress(matches)
                 }
                 if !app.discovery.offline, search.offersProxySettings(for: app.network.route) {
@@ -506,7 +545,8 @@ struct RuleSearchPage: View {
     }
 
     private func sourceLabel(_ item: SourceSearch.Result) -> String {
-        item.keyword == search.query ? item.provider.name : "\(item.provider.name) · 搜索“\(item.keyword)”"
+        if item.keyword == search.query && !hasAdditionalResults { return item.provider.name }
+        return "\(item.provider.name) · 搜索“\(item.keyword)”"
     }
 
     @ViewBuilder private func sourceFilter(_ matches: [SourceSearch.Result]) -> some View {
@@ -548,11 +588,11 @@ struct RuleSearchPage: View {
             }
             if matches.count > 1 { sourceFilter(matches) }
         } header: {
-            if let item = remaining.first, pending == 1, item.keyword != search.query {
+            if let item = remaining.first, pending == 1, hasAdditionalResults || item.keyword != search.query {
                 Text(sourceLabel(item))
             } else if remaining.contains(where: { $0.keyword != search.query }) {
                 Text("按各来源的片名搜索")
-            } else if search.running || pending > 0 || search.query != input.trimmed {
+            } else if search.running || pending > 0 || (!hasAdditionalResults && search.query != input.trimmed) {
                 Text("搜索“\(search.query)”")
             }
         }
