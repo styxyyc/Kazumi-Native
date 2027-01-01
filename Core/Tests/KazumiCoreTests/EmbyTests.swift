@@ -50,8 +50,8 @@ private actor FixtureServer {
     let client = EmbyClient(routing: CatalogRouting()) { request, _ in try await server.serve(request) }
     let account = try await client.login(server: "https://media.example.org/proxy/", username: "demo", password: "")
     let views = try await client.list(account)
-    let rows = try await client.list(account, parent: views.first?.id)
-    let item = try await client.detail(account, id: try #require(rows.first?.id))
+    let rows = try await client.list(account, parent: views.items.first?.id)
+    let item = try await client.detail(account, id: try #require(rows.items.first?.id))
     #expect(item.seconds == 12)
     let play = try await client.negotiate(account, item: item, source: "b", audio: nil, subtitle: nil, compatible: false)
     #expect(play.direct)
@@ -65,11 +65,36 @@ private actor FixtureServer {
     try await client.report(play, event: .progress, seconds: 22, paused: false)
     try await client.report(play, event: .stop, seconds: 19, paused: true)
     let resume = try await client.list(account, resume: true)
-    #expect(resume.first?.seconds == 19)
+    #expect(resume.items.first?.seconds == 19)
     #expect(await server.events == ["Sessions/Playing","Sessions/Playing/Progress","Sessions/Playing/Stopped"])
     #expect(await server.methods == ["DirectStream","DirectStream","DirectStream"])
     var request = URLRequest(url: try #require(URL(string: "https://other.example.org/segment.ts")))
     #expect(throws: EmbyFailure.self) { try account.authorize(&request) }
     #expect(request.value(forHTTPHeaderField: "X-Emby-Token") == nil)
     try await client.logout(account)
+}
+
+@Test func embyResumePagination() async throws {
+    let account = EmbyAccount(root: try #require(URL(string: "https://media.example.org/emby")),
+                              device: UUID(), user: "u", secret: "fixture")
+    let client = EmbyClient(routing: CatalogRouting()) { request, _ in
+        let url = try #require(request.url)
+        let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+        let offset = try #require(query?.first { $0.name == "StartIndex" }?.value)
+        let start = try #require(Int(offset))
+        let rows = (start..<min(start + 50, 101)).map { i in
+            ["Id":String(i), "Name":"片段", "UserData":["PlaybackPositionTicks":i == 1 || i == 100 ? 10000000 : 0]] as [String:Any]
+        }
+        let data = try JSONSerialization.data(withJSONObject: ["Items":rows, "TotalRecordCount":101])
+        return HLSResponse(data: data, status: 200)
+    }
+    let first = try await client.list(account, resume: true)
+    #expect(first.items.map(\.id) == ["1"])
+    #expect(first.nextOffset == 50)
+    let second = try await client.list(account, resume: true, offset: try #require(first.nextOffset))
+    #expect(second.items.isEmpty)
+    #expect(second.nextOffset == 100)
+    let last = try await client.list(account, resume: true, offset: try #require(second.nextOffset))
+    #expect(last.nextOffset == nil)
+    #expect(last.merging(into: first.merging(into: first.items)).map(\.id) == ["1", "100"])
 }

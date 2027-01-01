@@ -114,9 +114,9 @@ struct EmbyRows: View {
     var parent: EmbyItem?
     var resume = false
     @State private var items: [EmbyItem] = []
-    @State private var page = 0
+    @State private var offset = 0
     @State private var revision = UUID()
-    @State private var more = false
+    @State private var nextOffset: Int?
     @State private var errorText: String?
     @State private var loading = false
 
@@ -139,9 +139,10 @@ struct EmbyRows: View {
             }
             if loading { ProgressView() }
             else if let errorText { Text(errorText) }
-            else if items.isEmpty { Text("暂无内容") }
-            else if more { Button("加载更多") { page += 1; revision = UUID() } }
-            Button("刷新") { page = 0; revision = UUID() }.disabled(loading)
+            else if let nextOffset {
+                Button("加载更多") { offset = nextOffset; revision = UUID() }
+            } else if items.isEmpty { Text("暂无内容") }
+            Button("刷新") { offset = 0; revision = UUID() }.disabled(loading)
         }
         .navigationTitle(parent?.Name ?? (resume ? "继续观看" : "媒体库"))
         .task(id: revision) {
@@ -149,12 +150,10 @@ struct EmbyRows: View {
             defer { loading = false }
             errorText = nil
             do {
-                let rows = try await client.list(account, parent: parent?.id, resume: resume, offset: page * 50)
-                if page == 0 { items = [] }
-                let known = Set(items.map(\.id))
-                let fresh = rows.filter { !known.contains($0.id) }
-                items += fresh
-                more = rows.count == 50 && !fresh.isEmpty
+                let page = try await client.list(account, parent: parent?.id, resume: resume, offset: offset)
+                try Task.checkCancellation()
+                items = page.merging(into: offset == 0 ? [] : items)
+                nextOffset = page.nextOffset
             } catch { if !Task.isCancelled { errorText = EmbyAccess.explain(error) } }
         }
     }
