@@ -205,8 +205,15 @@ final class AppModel {
     var resumeRequest: UUID?
     let shortcuts: ShortcutRequests
     let reminders = ReminderStore.shared
-    var sheet: AppSheet?
-    var playback: Playlist?
+    private let router = PlaybackRouter()
+    var sheet: AppSheet? {
+        get { router.sheet }
+        set { router.sheet = newValue }
+    }
+    var playback: Playlist? {
+        get { router.playback }
+        set { router.playback = newValue }
+    }
     var notice: String?
     var library = MediaLibrary() { didSet { editVersion &+= 1 } }
     private(set) var editVersion = 0
@@ -227,18 +234,11 @@ final class AppModel {
     #else
     let downloads = DownloadCenter.shared
     #endif
-    private(set) var sourceLookup: PlaybackLookup?
+    var sourceLookup: PlaybackLookup? { router.sourceLookup }
     var resolving: Bool { sourceLookup != nil }
-    private enum PendingPlayback {
-        case ready(Playlist)
-        case match(PlayRequest)
-    }
-    @ObservationIgnored private var pending: PendingPlayback?
     private(set) var receivedVideos: [IncomingMovie] = []
-    @ObservationIgnored private var lookup: Task<Void, Never>?
-    @ObservationIgnored private var revision = 0
-    @ObservationIgnored private let disk: LibraryDisk
-    @ObservationIgnored private var storageProblem = false
+    private let persistence: LibraryPersistence
+    private var storageProblem: Bool { persistence.blocked }
     var canSyncLibrary: Bool { !storageProblem }
     @ObservationIgnored private var ticket: (InfuseTicket, Show, Int)?
     #if os(iOS)
@@ -257,9 +257,11 @@ final class AppModel {
         self.discovery = discovery
         ruleStore = rules
         ruleTransport = transport
-        disk = LibraryDisk(file: store)
-        do { library = try LibraryDisk.load(store) } catch {
-            storageProblem = true
+        var loaded = MediaLibrary()
+        persistence = LibraryPersistence(file: store, library: &loaded)
+        if !storageProblem {
+            library = loaded
+        } else {
             notice = "媒体库暂时无法读取，已保留原文件。请确认设备已解锁后重新打开应用。"
         }
         services.accountChanged = { [weak self] account, profile in
@@ -278,30 +280,12 @@ final class AppModel {
         }
     }
     func persist() {
-        #if os(macOS)
-        if storageProblem { unwritableChanges = true }
-        #endif
-        guard !storageProblem else { notice = "媒体库读取异常，已暂停写入以保护原文件。"; return }
-        revision += 1
-        let value = library, number = revision
-        Task {
-            do { try await disk.save(value, revision: number) } catch { notice = "媒体库保存失败。\(readableError(error))" }
-        }
+        persistence.enqueue(library) { [weak self] in self?.notice = $0 }
     }
-    #if os(macOS)
-    @ObservationIgnored private var unwritableChanges = false
 
-    /// A desktop quit may arrive while the last periodic save is still queued.
-    /// Wait for the actor and never replace an unreadable library with an empty one.
+    #if os(macOS)
     func flushLibrary() async throws {
-        guard !unwritableChanges else { throw MediaError.message("无法读取原媒体库，已保留原文件。本次修改尚未保存。") }
-        guard !storageProblem, revision > 0 else { return }
-        while true {
-            revision += 1
-            let number = revision
-            try await disk.save(library, revision: number)
-            if number == revision { return }
-        }
+        try await persistence.flush { library }
     }
     #endif
     /// Stage the new library on disk before displaying success. If a download completes concurrently,
@@ -324,10 +308,9 @@ final class AppModel {
 
     func replaceLibrary(_ merged: MediaLibrary) async throws {
         guard !storageProblem else { throw MediaError.message("媒体库无法保存，请先恢复数据。") }
-        revision += 1
-        let number = revision
-        try await disk.save(merged, revision: number)
-        guard number == revision else {
+        let write = try persistence.prepare(merged)
+        try await write.save()
+        guard persistence.current(write) else {
             persist()
             throw MediaError.message("本机资料刚刚发生变化，请重新核对后保存。")
         }
@@ -345,7 +328,7 @@ final class AppModel {
     }
 
     func openReminderIfReady() {
-        guard let show = reminders.opened, playback == nil, sheet == nil, pending == nil, !resolving else { return }
+        guard let show = reminders.opened, playback == nil, sheet == nil, !router.hasPending, !resolving else { return }
         reminders.opened = nil
         let target =
             library.entries[show.id]?.show ?? discovery.items.days.lazy.flatMap(\.shows).first { $0.id == show.id }
@@ -355,7 +338,7 @@ final class AppModel {
     }
 
     func handleShortcut() {
-        guard let request = shortcuts.pending, sheet == nil, pending == nil, !resolving, notice == nil else {
+        guard let request = shortcuts.pending, sheet == nil, !router.hasPending, !resolving, notice == nil else {
             return
         }
         if playback != nil {
@@ -430,13 +413,9 @@ final class AppModel {
             sheet = .sources(request)
             return
         }
-        sourceLookup = search
         let started = ContinuousClock.now
-        lookup = Task { [weak self] in
-            let list = try? await search.next()
-            guard let self, !Task.isCancelled, self.sourceLookup === search else { return }
-            self.sourceLookup = nil
-            self.lookup = nil
+        router.resolve(search) { [weak self] list in
+            guard let self else { return }
             if action == .play {
                 self.network.recordLookup(since: started, playlist: list?.id, failure: search.lastFailure)
             }
@@ -448,49 +427,29 @@ final class AppModel {
         }
     }
 
-    func cancelLookup() { lookup?.cancel(); lookup = nil; sourceLookup = nil }
-
-    func chooseSourceInstead() {
-        guard let search = sourceLookup else { return }
-        cancelLookup()
-        sheet = .sources(search.manualRequest)
-    }
+    func cancelLookup() { router.cancelLookup() }
+    func chooseSourceInstead() { router.chooseSourceInstead() }
 
     func playAfterSetup(_ request: PlayRequest) {
         guard case .sources(let presented) = sheet, presented.id == request.id,
             request.action == .play, request.show.id > 0, ruleStore.automaticMatching, !ruleStore.enabled.isEmpty
         else { return }
-        pending = .match(request)
-        sheet = nil
+        router.deferMatch(request)
     }
 
     func start(_ queue: Playlist) {
-        if queue.request.action == .chooseDownloads {
-            sheet = .downloads(queue)
-            return
-        }
-        if queue.request.action == .download {
-            sheet = nil
-            do {
-                try downloads.enqueue(queue.tracks[queue.initial], show: queue.show)
-            } catch { notice = readableError(error) }
-            return
-        }
-        if sheet != nil {
-            pending = .ready(queue)
-            sheet = nil
-        } else {
-            playback = queue
-        }
+        guard router.route(queue) == .enqueue else { return }
+        do {
+            try downloads.enqueue(queue.tracks[queue.initial], show: queue.show)
+        } catch { notice = readableError(error) }
     }
+
     func sheetClosed() {
-        let action = pending
-        pending = nil
-        switch action {
-        case .ready(let queue): playback = queue
+        switch router.sheetClosed() {
+        case .presented: break
         case .match(let request):
             play(request.show, episode: request.number, episodes: request.episodes, restart: request.restart)
-        case nil: presentReceivedVideos()
+        case .idle: presentReceivedVideos()
         }
     }
 
@@ -504,7 +463,7 @@ final class AppModel {
         #if os(iOS)
         guard playback == nil else { return }
         #endif
-        guard sheet == nil, pending == nil, !resolving, notice == nil, !receivedVideos.isEmpty
+        guard sheet == nil, !router.hasPending, !resolving, notice == nil, !receivedVideos.isEmpty
         else { return }
         sheet = .incoming(IncomingBatch(receivedVideos))
         receivedVideos.removeAll()
@@ -533,12 +492,11 @@ final class AppModel {
                 entry.remember(.file, episode: n)
             }
         }
-        revision += 1
-        let number = revision
+        let write = try persistence.prepare(library)
         do {
-            try await disk.save(library, revision: number)
+            try await write.save()
         } catch {
-            if revision == number {
+            if persistence.current(write) {
                 library.entries[show.id] = previous
             } else {
                 library.edit(show) { item in
