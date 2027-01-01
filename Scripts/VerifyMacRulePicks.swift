@@ -67,7 +67,7 @@ extension VerifyMacPlayback {
         let picks = try MacRulePick.load(bundle: bundle)
         try check(picks.map(\.id) == ["fqdm", "blbl", "yhdmat", "guangsu"], "备选目录不一致")
         try check(bundle.url(forResource: "MacRulePicks-MIT", withExtension: "txt") != nil, "缺少许可")
-        let setup = MacRuleSetup()
+        let setup = RuleSetup()
         for pick in picks {
             let file = LocalFiles.root.appending(path: "one-\(pick.id).json")
             let store = RuleStore(file: file)
