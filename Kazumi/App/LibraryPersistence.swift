@@ -7,6 +7,7 @@ final class LibraryPersistence {
     private var revision = 0
     private(set) var blocked = false
     private var unsaved = false
+    private var writer: Task<Void, Never>?
 
     init(file: URL, library: inout MediaLibrary) {
         disk = LibraryDisk(file: file)
@@ -36,8 +37,14 @@ final class LibraryPersistence {
             report("媒体库读取异常，已暂停写入以保护原文件。")
             return
         }
-        Task {
-            do { try await write.save() } catch { report("媒体库保存失败。\(readableError(error))") }
+        // Keep the last reserved snapshot alive even if the screen closes.
+        writer?.cancel()
+        writer = Task { [weak self] in
+            guard !Task.isCancelled else { return }
+            do { try await write.save() } catch {
+                guard !Task.isCancelled, self?.current(write) == true else { return }
+                report("媒体库保存失败。\(readableError(error))")
+            }
         }
     }
 

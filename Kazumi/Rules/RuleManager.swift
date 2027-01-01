@@ -14,9 +14,9 @@ struct RuleManager: View {
         List {
             #if os(macOS)
             Section {
-                MacInstallRulesButton()
+                RuleInstallAction()
                 NavigationLink {
-                    MacRuleBrowser()
+                    RuleBrowserDestination()
                 } label: {
                     Label("逐条安装规则", systemImage: "checklist")
                 }.accessibilityIdentifier("macChooseRules")

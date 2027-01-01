@@ -44,7 +44,7 @@ final class EpisodeText {
         distribution = (key, counts)
     }
 
-    private let engine: AppleEngine
+    private let engine: any VideoEngine
     private let storage: OverlayFiles
     private var show = 0
     private var number = 0
@@ -55,7 +55,7 @@ final class EpisodeText {
     @ObservationIgnored private var restoreJob: Task<Void, Never>?
     @ObservationIgnored private var updates: Task<Void, Never>?
 
-    init(engine: AppleEngine, storage: OverlayFiles) { self.engine = engine; self.storage = storage }
+    init(engine: any VideoEngine, storage: OverlayFiles) { self.engine = engine; self.storage = storage }
 
     func open(show: Int, number: Int, temporary: Bool, restore: Bool) {
         if self.show == show, self.number == number, self.temporary == temporary { return }

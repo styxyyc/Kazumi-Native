@@ -93,6 +93,18 @@ final class PlaybackLookup {
         }
     }
 
+    // A SwiftUI State initializer may construct and immediately discard a second
+    // session for this playlist. Only a started session may claim pending work.
+    @ObservationIgnored private var playbackOwner: UUID?
+
+    func claimPending(_ owner: UUID) { playbackOwner = owner }
+
+    func releasePending(_ owner: UUID, cancel: Bool = true) {
+        guard playbackOwner == owner else { return }
+        playbackOwner = nil
+        if cancel { cancelPending() }
+    }
+
     func cancelPending() {
         for job in pendingMatches.values { job.task.cancel() }
         pendingMatches.removeAll()

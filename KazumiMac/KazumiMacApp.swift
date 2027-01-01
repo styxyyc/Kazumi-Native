@@ -24,12 +24,13 @@ struct KazumiMacApp: App {
     #if DEBUG
     private var testingWindows: Bool {
         ProcessInfo.processInfo.arguments.contains("-UITesting")
-            && UserDefaults.standard.string(forKey: "TestRunId").flatMap(UUID.init(uuidString:)) != nil
+            && LocalFiles.root.lastPathComponent.hasPrefix("Test-")
     }
 
     private var initialSize: CGSize {
         if testingWindows {
-            switch UserDefaults.standard.string(forKey: "MacTestWindow") {
+            let arguments = ProcessInfo.processInfo.arguments
+            switch zip(arguments, arguments.dropFirst()).first(where: { $0.0 == "-MacTestWindow" })?.1 {
             case "narrow": return CGSize(width: 760, height: 520)
             case "wide": return CGSize(width: 1600, height: 900)
             default: break
@@ -108,6 +109,9 @@ private struct MacEnvironment: ViewModifier {
     func body(content: Content) -> some View {
         content
             .defaultAppStorage(.kazumi)
+            .environment(\.rulePlatformViews, RulePlatformViews(
+                install: { AnyView(MacInstallRulesButton(compact: $0)) },
+                browser: { AnyView(MacRuleBrowser(returnToSource: $0)) }))
             .environment(workspace.app)
             .environment(workspace)
             .preferredColorScheme(appearance == "dark" ? .dark : appearance == "light" ? .light : nil)

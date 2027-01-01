@@ -72,7 +72,7 @@ import KazumiCore
 
     func start(
         _ session: PlaybackSession, continuing: RequestBudget?, automatic: Bool,
-        plan: PlaybackRecoveryCoordinator.Plan?, renewingRelay: Bool = false,
+        plan: PlaybackPlan?, renewingRelay: Bool = false,
         resolve: (@MainActor (PlayTrack) async throws -> URL)?
     ) {
         cancel()

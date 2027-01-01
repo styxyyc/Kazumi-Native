@@ -3,7 +3,7 @@ import KazumiCore
 typealias MacRulePick = BundledRulePick
 typealias MacRuleProbe = BundledRuleProbe
 
-extension MacRuleSetup {
+extension RuleSetup {
     @discardableResult
     func installPicks(_ chosen: [MacRulePick], store: RuleStore) throws -> Int {
         guard !busy, !catalog.busy else { throw MediaError.message("请等待当前安装结束。") }

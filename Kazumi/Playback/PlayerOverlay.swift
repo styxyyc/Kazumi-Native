@@ -232,7 +232,7 @@ private struct BulletCanvas: View {
             let animate = engine.playing && layout.visible(at: now + lead, lifetime: lifetime + lead)
                 .contains { $0.bullet.time + $0.lifetime > now }
             TimelineView(.animation(minimumInterval: 1.0 / 60, paused: !animate)) { _ in
-                let raw = engine.currentSeconds
+                let raw = engine.output.currentSeconds
                 let t = raw.isFinite && !engine.isSeeking && !engine.waitingForConnection ? raw - offset : now
                 Canvas { context, bounds in
                     context.opacity = opacity

@@ -26,16 +26,7 @@ public struct NetworkDiagnostic: Sendable, Equatable {
         case custom = "自定义 1", player = "当前视频", relay = "受控回环", local = "本地文件", unknown = "未知"
         case mp4Range = "MP4 分段读取"
 
-        init(_ source: RuleEndpoint?) {
-            switch source {
-            case .raw: self = .github
-            case .gitCode: self = .gitCode
-            case .jsDelivr: self = .jsDelivr
-            case .ghProxy: self = .ghProxy
-            case .ghFast: self = .ghFast
-            case nil: self = .custom
-            }
-        }
+
     }
 
     public enum Mode: String, Sendable {
@@ -179,27 +170,11 @@ final class DiagnosticMetrics: Sendable {
     }
 
     private let attempts = Mutex<[Attempt]>([])
-    func begin(_ category: RequestCategory?, request: URLRequest) -> Attempt? {
-        let target: NetworkDiagnostic.Target
-        switch category {
-        case .publicCatalog: target = request.url?.host == "api.bgm.tv" ? .catalog : .catalogMirror
-        case .artwork: target = request.url?.host == "wsrv.nl" ? .accelerated : .original
-        case .ruleIndex, .ruleFile:
-            guard let source = RuleEndpoint.allCases.first(where: { $0.host == request.url?.host })
-            else { return nil }
-            target = .init(source)
-        case .customRepository: target = .custom
-        default: return nil
-        }
-        let step: NetworkDiagnostic.Step
-        switch category {
-        case .publicCatalog: step = .calendar
-        case .artwork: step = target == .accelerated ? .accelerated : .original
-        case .ruleIndex: step = .index
-        case .ruleFile: step = .rule
-        case .customRepository: step = request.url?.lastPathComponent == "index.json" ? .index : .rule
-        default: return nil
-        }
+    func begin(
+        _ category: RequestCategory?, request: URLRequest,
+        classify: (RequestCategory?, URLRequest) -> (NetworkDiagnostic.Target, NetworkDiagnostic.Step)?
+    ) -> Attempt? {
+        guard let (target, step) = classify(category, request) else { return nil }
         let attempt = Attempt(target, step)
         attempts.withLock { $0.append(attempt) }
         return attempt

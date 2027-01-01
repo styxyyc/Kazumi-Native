@@ -25,7 +25,7 @@ struct MP4Transport: Sendable {
         return Self { request, limit in
             let attempt = DiagnosticMetrics.Attempt(.player, .playback(.segment))
             let (stream, response) = try await SafeRedirects.bytes(
-                for: request, in: session, managed: .playback, attempt: attempt)
+                for: request, in: session, scope: SafeRedirects.Scope.none, attempt: attempt)
             do {
                 guard let http = response as? HTTPURLResponse else { throw NetworkFailure(.invalidData) }
                 // A server ignoring Range or falling back from If-Range may
