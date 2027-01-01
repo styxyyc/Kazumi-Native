@@ -2,9 +2,9 @@
 
 **规则统计口径**　索引条目数、成功取得并核对的文件数、可解析的配置数、符合安装和启用条件的条目数分别统计。离线样本通过也包括按预期拒绝跨源搜索 POST 的情况。历史记录中的文件校验和导入结果不能推算出可执行、能匹配分集或实际可播放的数量。
 
-## Emby 独立分支定向验证
+## Emby 初版定向验证
 
-自制内存模拟服务 embyJourney 覆盖 HTTPS 子路径登录、目录和详情、多版本、仅 DirectStream、兼容 HLS、跨源拒绝、开始/进度/停止、回拖后读回及退出。MP4RangeReaderTests 四项及 PlaybackRelayTests 的 unexpectedProxyOrRedirectStopsBeforeFurtherRequests、invalidOrUnapprovedMediaCannotEscape 通过。未运行全量回归。
+自制内存模拟服务 embyJourney 覆盖 HTTPS 子路径登录、目录和详情、多版本、仅 DirectStream、兼容 HLS、跨源拒绝、开始/进度/停止、回拖后读回及退出。MP4RangeReaderTests 四项及 PlaybackRelayTests 的 unexpectedProxyOrRedirectStopsBeforeFurtherRequests、invalidOrUnapprovedMediaCannotEscape 通过。embyResumePagination 验证过滤零进度记录、整页为空和返回重入时仍能按原始响应条数翻页。此处仅记录开发阶段定向验证。
 
 无真实 Emby 服务器和授权媒体，未验证真实登录、钥匙串往返、实际首帧出声、转封装或转码、字幕效果、代理出口及跨设备同步。模拟服务只核对协议和状态，不能证明实播。
 
