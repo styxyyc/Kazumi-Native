@@ -82,8 +82,11 @@ private actor FixtureServer {
         let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
         let offset = try #require(query?.first { $0.name == "StartIndex" }?.value)
         let start = try #require(Int(offset))
-        let rows = (start..<min(start + 50, 101)).map { i in
-            ["Id":String(i), "Name":"片段", "UserData":["PlaybackPositionTicks":i == 1 || i == 100 ? 10000000 : 0]] as [String:Any]
+        var rows: [[String: Any]] = []
+        for i in start..<min(start + 50, 101) {
+            let ticks: Int = (i == 1 || i == 100) ? 10_000_000 : 0
+            let userData: [String: Int] = ["PlaybackPositionTicks": ticks]
+            rows.append(["Id": String(i), "Name": "片段", "UserData": userData])
         }
         let data = try JSONSerialization.data(withJSONObject: ["Items":rows, "TotalRecordCount":101])
         return HLSResponse(data: data, status: 200)
