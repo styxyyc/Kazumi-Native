@@ -57,8 +57,7 @@ public struct NetworkSnapshot: Equatable, Sendable {
     public fileprivate(set) var route: CatalogRoute
     public fileprivate(set) var path: NetworkPathFingerprint?
     public fileprivate(set) var catalogEnabled = true
-    public fileprivate(set) var catalogSources = PublicCatalogSources()
-    public fileprivate(set) var ruleMode = RuleSourceMode.automatic
+    fileprivate(set) var sources = SourceSelection()
 
     /// Provider verification and active media depend on the actual route,
     /// not on which public metadata or rule service the user just selected.
@@ -117,18 +116,10 @@ public final class CatalogRouting: Sendable {
         }
     }
 
-    public func setCatalogSources(_ sources: PublicCatalogSources) {
+    func selectSource<Value: Equatable>(_ key: WritableKeyPath<SourceSelection, Value>, _ value: Value) {
         update {
-            guard $0.catalogSources != sources else { return }
-            $0.catalogSources = sources
-            $0.epoch.sourceVersion &+= 1
-        }
-    }
-
-    public func setRuleMode(_ mode: RuleSourceMode) {
-        update {
-            guard $0.ruleMode != mode else { return }
-            $0.ruleMode = mode
+            guard $0.sources[keyPath: key] != value else { return }
+            $0.sources[keyPath: key] = value
             $0.epoch.sourceVersion &+= 1
         }
     }
@@ -136,7 +127,7 @@ public final class CatalogRouting: Sendable {
     // System routing may vary by host (PAC). Remember only positive network
     // evidence for fixed public origins. A route hint never changes transport.
     func observedProxy(for host: String, epoch: NetworkEpoch, now: ContinuousClock.Instant = .now) {
-        guard ["api.bgm.tv", "next.bgm.tv", "lain.bgm.tv", "raw.githubusercontent.com"].contains(host)
+        guard PublicResourcePolicy.proxyOrigins.contains(host)
         else { return }
         state.withLock {
             guard $0.snapshot.epoch == epoch, $0.snapshot.route == .system else { return }

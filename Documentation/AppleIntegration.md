@@ -14,7 +14,7 @@
 | --- | --- |
 | Catalog/Account.swift | 收藏预览按服务端原始条数翻页，去重并跳过无标题项。双向同步要求完整快照，缺少展示元数据仍保留 ID。重复、偏移不符或总数变化须中止，防止误删。见 CollectionPagingTests。 |
 | Playback/SourcePerformance.swift | 保留移动端按备用源准备状态计算的恢复期限。Mac 使用同一等待记录，连续停顿 4 秒，或 30 秒内符合条件的停顿累计 6 秒才触发。用可控时点测试抖动、过期和不同时长的剪辑。 |
-| Catalog/HTTP.swift | 按编译目标选择原有 User-Agent。请求路径、参数、方法和其他请求头共用，见 PlatformRequestTests 和 SharedCoreTests。 |
+| Network/HTTP.swift | 按编译目标选择原有 User-Agent。请求路径、参数、方法和其他请求头共用，见 PlatformRequestTests 和 SharedCoreTests。 |
 | Playback/DandanPlay.swift | 注入的离线响应仅对 Debug 模拟器及 Debug Mac 可用。测试使用内存中的合成结果，无账号或线上请求。 |
 | Catalog/CatalogFeed.swift | 保留移动端目录流和分页游标。原始排序、缓存和重试由 CatalogPagerTests 覆盖。 |
 | Catalog/Tracking.swift | 保留 Mac 同步接口的纯数据模型和协议，网络写入受应用内显式授权控制。移动端仍手动导入。 |

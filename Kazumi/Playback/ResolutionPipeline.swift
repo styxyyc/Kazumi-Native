@@ -241,17 +241,6 @@ private actor ResolutionProcessor {
         else {
             throw ResolutionError.invalidFrame
         }
-        #if VERIFY_RESOLUTION
-        if time.seconds < 0.05 {
-            for buffer in [source.buffer, destination.buffer] {
-                var bottom = 0, right = 0
-                CVPixelBufferGetExtendedPixels(buffer, nil, &right, nil, &bottom)
-                print(
-                    "Pixel buffer", CVPixelBufferGetWidth(buffer), CVPixelBufferGetHeight(buffer),
-                    CVPixelBufferGetPixelFormatType(buffer), right, bottom)
-            }
-        }
-        #endif
         CVBufferPropagateAttachments(source.buffer, destination.buffer)
         let parameters = VTLowLatencySuperResolutionScalerParameters(
             sourceFrame: source, destinationFrame: destination)
@@ -301,9 +290,6 @@ private final class ResolutionCompositor: NSObject, AVVideoCompositing {
                     request.finish(withComposedPixelBuffer: buffer)
                     instruction.notify(.firstFrame)
                 } catch {
-                    #if VERIFY_RESOLUTION
-                    print("VideoToolbox scaling failed", error)
-                    #endif
                     if isCurrent(generation) { instruction.notify(.failed) }
                     request.finishCancelledRequest()
                 }

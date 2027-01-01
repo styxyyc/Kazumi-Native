@@ -49,7 +49,7 @@ private struct PlaybackSources: View {
 
     var body: some View {
         Section("当前来源") {
-            let size = session.engine.surface.isReadyForDisplay ? resolution(session.engine.player) : nil
+            let size = resolution(session.engine.displayedSize)
             Label(label(session.track, size), systemImage: "play.rectangle")
             if let failure = session.failure {
                 Text(failure.localizedDescription).font(.footnote).foregroundStyle(.secondary)
@@ -74,7 +74,7 @@ private struct PlaybackSources: View {
                     choose(manual)
                 } label: {
                     let track = candidate.queue.tracks[candidate.queue.initial]
-                    Label(label(track, resolution(candidate.preview.player)), systemImage: "rectangle.stack")
+                    Label(label(track, resolution(candidate.preview.presentationSize)), systemImage: "rectangle.stack")
                 }
                 .accessibilityIdentifier("selectPreviewedSource")
             } header: {
@@ -102,8 +102,8 @@ private struct PlaybackSources: View {
         track.provider + (size.map { " · " + $0 } ?? "")
     }
 
-    private func resolution(_ player: AVPlayer) -> String? {
-        guard let size = player.currentItem?.presentationSize,
+    private func resolution(_ size: CGSize?) -> String? {
+        guard let size,
             (1...65536).contains(size.width), (1...65536).contains(size.height)
         else { return nil }
         return "\(Int(size.width.rounded())) × \(Int(size.height.rounded()))"

@@ -17,6 +17,59 @@ protocol VideoEngine: AnyObject {
 @MainActor @Observable
 final class AppleEngine: VideoEngine {
     private(set) var player = AVPlayer()
+    var displayedSize: CGSize? {
+        surface.isReadyForDisplay ? player.currentItem?.presentationSize : nil
+    }
+
+    var externalPlayback: Bool { player.isExternalPlaybackActive }
+    var volume: Float {
+        get { player.volume }
+        set { player.volume = newValue }
+    }
+    var muted: Bool {
+        get { player.isMuted }
+        set { player.isMuted = newValue }
+    }
+    var preventsDisplaySleep: Bool {
+        get { player.preventsDisplaySleepDuringVideoPlayback }
+        set { player.preventsDisplaySleepDuringVideoPlayback = newValue }
+    }
+    var continuesInBackground: Bool {
+        get { player.audiovisualBackgroundPlaybackPolicy == .continuesIfPossible }
+        set { player.audiovisualBackgroundPlaybackPolicy = newValue ? .continuesIfPossible : .automatic }
+    }
+    var hasFiniteDuration: Bool {
+        guard let duration = player.currentItem?.duration else { return false }
+        return duration.isNumeric && duration.seconds > 0
+    }
+    var hasItem: Bool { player.currentItem != nil }
+    var currentSeconds: Double { player.currentTime().seconds }
+
+    func bufferedSeconds(at point: Double) -> Double? {
+        player.currentItem.map { MediaPreview.bufferedSeconds($0, at: point) }
+    }
+
+    // Periodic observers may stop before the last rendered frame. Use the
+    // same player clock for stall detection, the trial seek and the handoff.
+    var mediaPosition: Double {
+        let time = currentSeconds
+        if problem != nil, !time.isFinite || time < 0.1 { return position }
+        return time.isFinite && time >= 0 ? time : position
+    }
+
+    var stalled: Bool {
+        guard let item = player.currentItem else { return false }
+        #if os(macOS)
+        return problem != nil || buffering || item.isPlaybackBufferEmpty
+            || MediaPreview.bufferedSeconds(item, at: mediaPosition) < 0.3
+        #else
+        if problem != nil { return true }
+        guard player.timeControlStatus != .playing else { return false }
+        return buffering || item.isPlaybackBufferEmpty
+            || MediaPreview.bufferedSeconds(item, at: mediaPosition) < 0.3
+        #endif
+    }
+
     private(set) var surface = AVPlayerLayer()
     var isSeeking: Bool { pendingSeek != nil }
     let resolution = ResolutionControl()
@@ -48,7 +101,11 @@ final class AppleEngine: VideoEngine {
     var usesControlledTransport: Bool { usesRelay || mp4 != nil }
     var hasReadyMP4: Bool { ready && mp4?.isActive == true }
     var relayFailure: PlaybackFailure? { relay?.failure }
-    var relayResumeResult: Result<Void, PlaybackFailure>? { relay?.resumeResult }
+    func relayResumeReady(at point: Double) throws(PlaybackFailure) -> Bool {
+        guard !isSeeking, hasItem, let result = relay?.resumeResult else { return false }
+        try result.get()
+        return (bufferedSeconds(at: point) ?? 0) >= 0.3
+    }
 
     func closeTransport() {
         relay?.stop()

@@ -1,35 +1,51 @@
 import Foundation
 
-public enum RequestCategory: Sendable, Hashable {
-    case publicCatalog, publicEpisodes, search, artwork, ruleIndex, ruleFile, customRepository, ruleSite
-    case account, signedRequest, personalMedia, webDAV, playback, download, unknown
+enum PublicResourcePolicy {
+    static let ruleRoot = "https://raw.githubusercontent.com/Predidit/KazumiRules/main/"
+    static let proxyOrigins: Set<String> = ["api.bgm.tv", "next.bgm.tv", "lain.bgm.tv", "raw.githubusercontent.com"]
+    static let ruleCandidateLimit = RuleEndpoint.allCases.count
 
-    /// This is a ceiling. Each adapter also has to validate the source resource
-    /// and build a new request for an explicitly approved destination.
-    func allowsAlternates(for request: URLRequest) -> Bool {
-        guard request.httpMethod == "GET", request.httpBody == nil, request.httpBodyStream == nil,
-            let url = request.url, WebAddress.allowed(url), url.port == nil, url.fragment == nil,
-            request.allHTTPHeaderFields?.keys.allSatisfy({
-                ["accept", "accept-language", "user-agent", "cache-control"].contains($0.lowercased())
-            }) != false
-        else { return false }
-        switch self {
+    static func permits(_ category: RequestCategory, url: URL) -> Bool {
+        switch category {
         case .publicCatalog, .publicEpisodes:
-            return allowsPublicMetadata(url)
+            return allowsPublicMetadata(url, category)
         case .artwork:
             return PublicImageID(url) != nil
         case .ruleIndex, .ruleFile:
-            guard url.query == nil, url.deletingLastPathComponent().absoluteString == RuleRepository.official,
+            guard url.query == nil, url.deletingLastPathComponent().absoluteString == ruleRoot,
                 url.pathExtension == "json", let name = url.lastPathComponent.nonEmpty,
                 !name.contains(where: { "/\\%?#".contains($0) || $0.isNewline }), !name.contains(".."),
                 (try? RuleEndpoint.raw.request(name).url) == url
             else { return false }
-            return (url.lastPathComponent == "index.json") == (self == .ruleIndex)
+            return (url.lastPathComponent == "index.json") == (category == .ruleIndex)
         default: return false
         }
     }
 
-    private func allowsPublicMetadata(_ url: URL) -> Bool {
+    static func imageRequest(_ url: URL) -> URLRequest {
+        var request = URLRequest(url: url)
+        request.setValue("image/*", forHTTPHeaderField: "Accept")
+        return request
+    }
+
+    /// The Bangumi image API can return a CDN address. Accept only a matching,
+    /// unsigned public file. Build a new request rather than copying headers.
+    static func redirect(_ original: URLRequest, to url: URL) -> URLRequest? {
+        guard let from = original.url, from.host == "api.bgm.tv", url.host == "lain.bgm.tv",
+            original.value(forHTTPHeaderField: "Accept") == "image/*",
+            RequestCategory.artwork.allowsAlternates(for: original)
+        else { return nil }
+        var next = imageRequest(url)
+        guard RequestCategory.artwork.allowsAlternates(for: next),
+            let expected = PublicImageID(from), PublicImageID(url) == expected
+        else { return nil }
+        next.cachePolicy = original.cachePolicy
+        next.timeoutInterval = original.timeoutInterval
+        return next
+    }
+
+
+    private static func allowsPublicMetadata(_ url: URL, _ category: RequestCategory) -> Bool {
         let path = url.path(percentEncoded: true)
         guard !path.contains("%"), !path.contains("//"),
             let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
@@ -43,7 +59,7 @@ public enum RequestCategory: Sendable, Hashable {
                 return raw.count <= 9 && raw.isASCIIDigits
             })
         else { return false }
-        if self == .publicEpisodes {
+        if category == .publicEpisodes {
             return url.host == "api.bgm.tv" && path == "/v0/episodes" && names.contains("subject_id")
                 && names.isSubset(of: ["subject_id", "type", "limit", "offset"])
         }

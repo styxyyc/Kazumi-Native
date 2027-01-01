@@ -5,7 +5,9 @@ import MediaPlayer
 import SwiftUI
 
 @MainActor @Observable
-final class PlaybackSession {
+final class PlaybackSession: RendererPlayback, RoomPlayback, PlaybackTimerTarget, PlaybackPathObserver,
+    RemotePlaybackTarget
+{
     #if os(macOS)
     private(set) var queue: Playlist {
         didSet {
@@ -168,7 +170,7 @@ final class PlaybackSession {
     #endif
     var castURL: URL? {
         guard allowsExport, !closed, !finished, engine.ready, issue == nil, !together.active, !picture.active,
-            !engine.player.isExternalPlaybackActive
+            !engine.externalPlayback
         else { return nil }
         #if DEBUG && (targetEnvironment(simulator) || os(macOS))
         if testingRenderer && queue.isTest {
@@ -181,10 +183,11 @@ final class PlaybackSession {
         return resolvedURL
     }
 
-    func prepareForRenderer() {
+    func prepareForRenderer() -> (position: Double, duration: Double) {
         together.leave()
         cancelScrubbing()
         play(false)
+        return (engine.position, engine.duration)
     }
 
     func rendererChanged() {
@@ -221,12 +224,23 @@ final class PlaybackSession {
         ViewingState(position: engine.position, paused: !intent.requested, duration: engine.duration)
     }
 
-    func prepareToSync() {
+    var editingPosition: Bool { seeking != nil }
+
+    func prepareToSync() -> Float {
         cancelScrubbing()
         fastForward(false)
         intent.hold(.sheet, false)
         intent.request(false)
         engine.setPlaying(false)
+        let prior = engine.speed
+        engine.speed = 1
+        updateSystem(playing: false)
+        return prior
+    }
+
+    func restoreSpeedAfterSync(_ speed: Float) {
+        engine.speed = speed
+        updateSystem()
     }
 
     func follow(_ action: RoomUpdate) {
@@ -280,9 +294,9 @@ final class PlaybackSession {
         // AVPlayer keeps the screen awake while presenting video. Don't keep
         // the entire application awake after a pause, error or sleep timer.
         #if DEBUG && os(macOS)
-        engine.player.preventsDisplaySleepDuringVideoPlayback = !LocalFiles.verifyingPlayback
+        engine.preventsDisplaySleep = !LocalFiles.verifyingPlayback
         #else
-        engine.player.preventsDisplaySleepDuringVideoPlayback = true
+        engine.preventsDisplaySleep = true
         #endif
         #if os(iOS)
         setBackgroundAudio(settings.bool(forKey: "backgroundAudio"))
@@ -388,7 +402,7 @@ final class PlaybackSession {
     var canKeepSpare: Bool { mayPrepareStandby && intent.shouldPlay }
 
     func compared(_ plan: SelectionPlan, result: SourceSelection.Candidate?) -> Bool {
-        guard coordinator.accepts(plan, in: self) else { return true }
+        guard coordinator.accepts(plan, isCurrent: accepts) else { return true }
         comparingSources = false
         coordinator.compared(plan)
         guard let result else { return false }
@@ -549,6 +563,11 @@ final class PlaybackSession {
         armDismissal()
     }
 
+    func selectAdjacent(next: Bool) {
+        guard next ? hasNext : hasPrevious else { return }
+        select(index + (next ? 1 : -1))
+    }
+
     func select(_ newIndex: Int, fromBeginning: Bool = false, userInitiated: Bool = true) {
         guard !closed, !renderer.active, !renderer.preparing, queue.tracks.indices.contains(newIndex) else {
             return
@@ -601,7 +620,14 @@ final class PlaybackSession {
 
     private func tick() {
         guard !closed, !renderer.active, !finished, seeking == nil, engine.ready else { return }
-        guard !awaitingFrame || coordinator.acceptsResume(self, at: pendingResume) else { return }
+        if awaitingFrame, coordinator.refreshedAddress, engine.usesRelay {
+            do {
+                guard try engine.relayResumeReady(at: pendingResume) else { return }
+            } catch {
+                failOpening(error, preserveCheckpoint: true)
+                return
+            }
+        }
         observations?.update(engine)
         if awaitingFrame, engine.playing, engine.surface.isReadyForDisplay,
             engine.position > pendingResume + 0.01, let rule = track.rule
@@ -718,7 +744,7 @@ final class PlaybackSession {
         clearScrubReturn()
         if renderer.active { renderer.seek(to: time); return }
         guard engine.hasTimeline, renderer.stage != .loading else { return }
-        coordinator.prepareForSeek(self)
+        coordinator.prepareForSeek(keepStandby: mayKeepStandbyForSeek)
         coordinator.committedSeek()
         if finished { finished = false; showNext = false }
         engine.seek(time)
@@ -729,11 +755,9 @@ final class PlaybackSession {
     }
 
     private var canReturnFromScrub: Bool {
-        guard let duration = engine.player.currentItem?.duration, duration.isNumeric, duration.seconds > 0 else {
-            return false
-        }
+        guard engine.hasFiniteDuration else { return false }
         return !closed && !finished && !locked && !showingSheet && !together.active
-            && !renderer.active && !renderer.preparing && !picture.active && !engine.player.isExternalPlaybackActive
+            && !renderer.active && !renderer.preparing && !picture.active && !engine.externalPlayback
             && engine.ready && issue == nil
     }
 
@@ -760,7 +784,7 @@ final class PlaybackSession {
             guard engine.hasTimeline, engine.duration > 0 else { return }
             // A slider may have already written the new value into seeking.
             if canReturnFromScrub { scrubStart = engine.position }
-            coordinator.prepareForSeek(self)
+            coordinator.prepareForSeek(keepStandby: mayKeepStandbyForSeek)
             intent.hold(.scrub, true)
             fastForward(false)
             engine.setPlaying(false)
@@ -797,12 +821,12 @@ final class PlaybackSession {
 
     #if os(iOS)
     func setBackgroundAudio(_ enabled: Bool) {
-        engine.player.audiovisualBackgroundPlaybackPolicy = enabled ? .continuesIfPossible : .automatic
+        engine.continuesInBackground = enabled
     }
 
     private var canContinueInBackground: Bool {
-        renderer.active || picture.active || engine.player.isExternalPlaybackActive
-            || engine.player.audiovisualBackgroundPlaybackPolicy == .continuesIfPossible
+        renderer.active || picture.active || engine.externalPlayback
+            || engine.continuesInBackground
     }
 
     func enteringForeground() { intent.enterForeground() }
@@ -882,6 +906,26 @@ final class PlaybackSession {
     }
 
     func armDismissal() { timers.armDismissal(self) }
+    var canDismissControls: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        // After the menu closes, XCTest reads the new item's first displayed time from the pause button.
+        let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("-UITesting"), arguments.contains("-observeEpisodeRestart"),
+            index != queue.initial
+        {
+            return false
+        }
+        #endif
+        return engine.playing && seeking == nil && !showingSheet && issue == nil
+    }
+
+    func sleepTimerExpired() {
+        together.leave()
+        play(false)
+        sleepTime = nil
+        flash("定时暂停")
+    }
+
     func flash(_ text: String) { timers.flash(text, in: self) }
 
     func fastForward(_ active: Bool) {
@@ -953,6 +997,19 @@ final class PlaybackSession {
             rate: advancing ? engine.speed : 0, hasNext: hasNext, hasPrevious: hasPrevious)
     }
 
+    // No progress writes or global audio changes from a late deinitializer.
+    isolated deinit {
+        if !closed {
+            coordinator.stop()
+            startup.cancel()
+            timers.stop()
+            picture.stop()
+            renderer.invalidate()
+            overlays.end()
+            engine.stop()
+        }
+    }
+
     func stop() {
         guard !closed else { return }
         clearScrubReturn()
@@ -981,6 +1038,8 @@ extension PlaybackSession {
     typealias SelectionPlan = PlaybackRecoveryCoordinator.Plan
 
     private static let offlineHint = PlaybackFailure(.segment, .init(.offline))
+
+    func updatePlaybackBuffer(_ path: NetworkPathFingerprint?) { engine.updateBuffer(path) }
 
     func networkChanged(configurationChanged: Bool, snapshot: NetworkSnapshot = CatalogRouting.shared.snapshot) {
         guard !closed, !track.url.isFileURL else { return }
@@ -1098,7 +1157,8 @@ extension PlaybackSession {
             intro: openingPending ? entry?.intro ?? 0 : 0,
             heightLimit: engine.heightLimit, speed: Double(engine.speed))
         return coordinator.plan(
-            for: self, lookup: lookup, resolve: model.resolveTrack, seed: seed, target: target,
+            token: playbackToken, resolvedURL: resolvedURL, lookup: lookup, resolve: model.resolveTrack,
+            seed: seed, target: target,
             recovering: recovering)
     }
 
@@ -1106,7 +1166,7 @@ extension PlaybackSession {
         let fresh = candidate.queue
         let next = fresh.tracks[fresh.initial]
         let preview = candidate.preview
-        guard coordinator.accepts(plan, in: self), allowsSelection(recovering: recovering) else { return false }
+        guard coordinator.accepts(plan, isCurrent: accepts), allowsSelection(recovering: recovering) else { return false }
         guard !closed, !picture.active, fresh.show.id == show.id, next.number == track.number,
             let rule = next.rule, plan.lookup.permits(rule)
         else { return false }
@@ -1170,7 +1230,7 @@ extension PlaybackSession {
         guard !closed, !finished, engine.ready, !resolving,
             !showingSheet, priorSpeed == nil,
             !renderer.active, !renderer.preparing, !together.active, !picture.active,
-            !engine.player.isExternalPlaybackActive, engine.duration > engine.position + 2,
+            !engine.externalPlayback, engine.duration > engine.position + 2,
             !Task.isCancelled
         else { return false }
         #if os(iOS)
@@ -1179,26 +1239,8 @@ extension PlaybackSession {
         return allowsSelection(recovering: true)
     }
 
-    // Periodic observers may stop before the last rendered frame. Use the
-    // same player clock for stall detection, the trial seek and the handoff.
-    var mediaPosition: Double {
-        let time = engine.player.currentTime().seconds
-        if engine.problem != nil, !time.isFinite || time < 0.1 { return engine.position }
-        return time.isFinite && time >= 0 ? time : engine.position
-    }
-
-    var stalled: Bool {
-        guard let item = engine.player.currentItem else { return false }
-        #if os(macOS)
-        return engine.problem != nil || engine.buffering || item.isPlaybackBufferEmpty
-            || MediaPreview.bufferedSeconds(item, at: mediaPosition) < 0.3
-        #else
-        if engine.problem != nil { return true }
-        guard engine.player.timeControlStatus != .playing else { return false }
-        return engine.buffering || item.isPlaybackBufferEmpty
-            || MediaPreview.bufferedSeconds(item, at: mediaPosition) < 0.3
-        #endif
-    }
+    var mediaPosition: Double { engine.mediaPosition }
+    var stalled: Bool { engine.stalled }
 
     #if os(macOS)
     func macPreviewSettingChanged() {
@@ -1218,4 +1260,13 @@ extension PlaybackSession {
         }
     }
     #endif
+}
+
+extension PlaybackSession {
+    // The native surface stays installed for every fallback. Its video feed
+    // handles transient display conditions such as PiP, heat and subtitles.
+    var enhanceOnlineVideo: Bool {
+        engine.resolution.enhanceOnline && engine.hasNetworkStream && engine.ready
+            && !engine.ended && !finished && issue == nil && !renderer.active && !renderer.preparing
+    }
 }

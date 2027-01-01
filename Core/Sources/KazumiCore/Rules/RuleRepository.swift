@@ -1,7 +1,7 @@
 import Foundation
 
 public struct RuleRepository: Sendable {
-    public static let official = "https://raw.githubusercontent.com/Predidit/KazumiRules/main/"
+    public static let official = PublicResourcePolicy.ruleRoot
     public let base: URL
     private let isDefault: Bool
     private let endpoints: [RuleEndpoint]

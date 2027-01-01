@@ -6,6 +6,8 @@ import KazumiCore
 @MainActor
 struct MediaPreview {
     let player: AVPlayer
+    var duration: Double { player.currentItem?.duration.seconds ?? 0 }
+    var presentationSize: CGSize? { player.currentItem?.presentationSize }
     let layer: AVPlayerLayer
     let url: URL
     let point: Double
