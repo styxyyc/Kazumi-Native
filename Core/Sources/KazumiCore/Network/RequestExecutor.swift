@@ -67,7 +67,7 @@ struct RequestExecutor: Sendable {
     ) async throws -> Value {
         try budget.check()
         guard let origin = original.url, WebAddress.allowed(origin), !candidates.isEmpty,
-            candidates.count <= ([.ruleIndex, .ruleFile].contains(category) ? RuleEndpoint.allCases.count : 3),
+            candidates.count <= ([.ruleIndex, .ruleFile].contains(category) ? PublicResourcePolicy.ruleCandidateLimit : 3),
             (candidates.count == 1 && candidates.first?.host == origin.host)
                 || category.allowsAlternates(for: original)
         else { throw NetworkFailure(.policy) }

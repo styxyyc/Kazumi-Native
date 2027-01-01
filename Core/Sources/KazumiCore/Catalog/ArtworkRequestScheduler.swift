@@ -166,24 +166,6 @@ public struct ArtworkRequestScheduler: Sendable {
     }
 
     static func imageRequest(_ url: URL) -> URLRequest {
-        var request = URLRequest(url: url)
-        request.setValue("image/*", forHTTPHeaderField: "Accept")
-        return request
-    }
-
-    /// The Bangumi image API can return a CDN address. Accept only a matching,
-    /// unsigned public file. Build a new request rather than copying headers.
-    static func redirect(_ original: URLRequest, to url: URL) -> URLRequest? {
-        guard let from = original.url, from.host == "api.bgm.tv", url.host == "lain.bgm.tv",
-            original.value(forHTTPHeaderField: "Accept") == "image/*",
-            RequestCategory.artwork.allowsAlternates(for: original)
-        else { return nil }
-        var next = imageRequest(url)
-        guard RequestCategory.artwork.allowsAlternates(for: next),
-            let expected = PublicImageID(from), PublicImageID(url) == expected
-        else { return nil }
-        next.cachePolicy = original.cachePolicy
-        next.timeoutInterval = original.timeoutInterval
-        return next
+        PublicResourcePolicy.imageRequest(url)
     }
 }

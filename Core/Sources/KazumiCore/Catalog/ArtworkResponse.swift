@@ -41,11 +41,11 @@ struct ArtworkResponse: Sendable {
         let value = CachedURLResponse(
             response: response, data: bytes, userInfo: [Self.started: start, Self.deadline: expiry],
             storagePolicy: .allowed)
-        cache.storeCachedResponse(value, for: ArtworkRequestScheduler.imageRequest(url))
+        cache.storeCachedResponse(value, for: PublicResourcePolicy.imageRequest(url))
     }
 
     static func read(_ url: URL, in cache: URLCache, now: Date) -> Self? {
-        guard let entry = cache.cachedResponse(for: ArtworkRequestScheduler.imageRequest(url)),
+        guard let entry = cache.cachedResponse(for: PublicResourcePolicy.imageRequest(url)),
             let response = entry.response as? HTTPURLResponse, response.statusCode == 200,
             response.url == url, !entry.data.isEmpty, entry.data.count <= byteLimit
         else { return nil }

@@ -24,17 +24,17 @@
 
 ## 路由与网络恢复
 
-- [网络诊断](Kazumi/Settings/NetworkDiagnosticsView.swift) 只按用户点选触发。[公开探测](Core/Sources/KazumiCore/Network/PublicNetworkProbes.swift) 复用生效的路由、熔断、限流、校验和解码，网络请求使用无 Cookie 的临时会话。目录与图片的单独联网开关不影响规则仓库。缓存结果与实网校验独立呈现。切网和变更权限后丢弃旧结果。
+- [网络诊断](Kazumi/Settings/NetworkDiagnosticsView.swift) 只按用户点选触发。[公开探测](Core/Sources/KazumiCore/Diagnostics/PublicNetworkProbes.swift) 复用生效的路由、熔断、限流、校验和解码，网络请求使用无 Cookie 的临时会话。目录与图片的单独联网开关不影响规则仓库。缓存结果与实网校验独立呈现。切网和变更权限后丢弃旧结果。
 - [播放阶段记录](Kazumi/Playback/PlaybackObservations.swift) 只保留最近一次尝试的分类和计时，不持有播放器、剧集或地址。[诊断报告](Core/Sources/KazumiCore/Network/NetworkDiagnostic.swift) 只接收枚举、数值和经格式校验的版本号，未观测到的代理和实际声音保持未知。真机见[三端联合验收](Documentation/NetworkAcceptance.md)。
 
 - [CatalogRouting](Core/Sources/KazumiCore/Network/NetworkEpoch.swift) 同步读取路由、代理配置版本和当前路径特征。Discovery 将 NWPathMonitor 的状态、使用中的接口类型、低数据和计费属性写入同一快照。无需经历离线即可识别接口变化。首次在线通知不重复发起首屏请求。相同特征的两个网络可能无法区分。状态只保存在内存。
 - 版本变更后取消旧目录请求。等待 300 毫秒合并连续变化，再恢复中断或失败的分区。保留已验证目录、本地文件、安装的规则和下载。旧回调不能覆盖新分区。播放协调器撤销旧预备，保留稳定的普通播放。指定代理和本机回环按[播放网络边界](Documentation/PlaybackNetwork.md)重新核对。
-- [HTTPClient](Core/Sources/KazumiCore/Catalog/HTTP.swift) 将公开请求与重试绑定到同一份快照，指定代理禁止自动回退。规则站点使用隔离的临时 Cookie 会话。受控候选请求用独立的无凭据、无 Cookie、无 URLCache 会话，默认拒绝跳转。按单个任务允许自定义仓库同源跳转和公开图片接口的受限跳转，由业务层校验结果。账号和签名服务保持独立路由。
+- [HTTPClient](Core/Sources/KazumiCore/Network/HTTP.swift) 将公开请求与重试绑定到同一份快照，指定代理禁止自动回退。规则站点使用隔离的临时 Cookie 会话。受控候选请求用独立的无凭据、无 Cookie、无 URLCache 会话，默认拒绝跳转。按单个任务允许自定义仓库同源跳转和公开图片接口的受限跳转，由业务层校验结果。账号和签名服务保持独立路由。
 - [RequestExecutor](Core/Sources/KazumiCore/Network/RequestExecutor.swift) 使用单调时钟和绝对截止时间。候选由业务层提供，每次最多尝试三个入口、同时两路，计费、低数据或低电量下串行。缓存、取消和失效版本不计成功。按网络版本、业务和主机记忆成功 5 分钟。连续两次连接失败后熔断 60 秒，期满仅允许一个探测。服务限流跨入口和切网保留。只对固定原站的实网事务使用系统代理观测值，按主机记忆 5 分钟，切网即清除。观测到代理或启用指定代理时，自动模式优先原站。
 - [公开资料策略](Core/Sources/KazumiCore/Catalog/PublicCatalogPolicy.swift) 按单项资源固定网络版本、8 秒总预算和最早的缓存截止时间。只有一路时，允许原站用完整预算。可重试的读取提前失败且仍有足够时间时，退避 300 毫秒后最多再试一次。另有兼容入口时，保留相应的切换时间。详情页五项读取共享网络版本，每项自开始执行起独立计时，分页和重试沿用该项截止时间。作品资料和分集成功后先落盘，演职员与关联作品使用单独的缓存期限。热门首屏给热度查询预留时间，两种排名不拼接。标题搜索只在首屏、没有筛选且原请求出现暂时性错误时尝试同一站点的兼容接口。标明精简结果，禁止接着使用另一种排序的游标。用户填写兼容的公开 HTTPS 基址后，只对清单上的匿名读取构造新请求，首路超过 800 毫秒可并发第二路。只有获胜响应能更新缓存期限和诊断。原站缓存与自定义镜像分区。镜像详情过期或目录日期不符时，可回读仍有效的原站快照。首页各栏目独立补缺，沿用原更新时间、服务器期限和分页游标。只访问原站时不读取镜像分区。
-- [封面缓存](Core/Sources/KazumiCore/Network/ArtworkResponse.swift) 优先读取目标尺寸。只在 Bangumi 公开封面的分片目录与带版本文件名完全相同时复用其他尺寸，不把推导出的地址用于联网。关闭加速后不查加速缓存。替代图片不写入目标尺寸的缓存，也不重置实网失败。
-- [图片调度器](Core/Sources/KazumiCore/Network/ArtworkRequestScheduler.swift) 只允许可验证的 Bangumi 公开图片使用加速服务。分集剧照和其他未识别的合法 HTTPS 图片只能读取原地址，拒绝所有跳转，也不复用或写入公开图片磁盘缓存。两类请求共用并发名额和指定代理，传入旧网络版本时在发起前取消。图片接口跳转限同一编号、对应类别的原站公开文件，重新创建请求且最多一次。角色与人物头像可共用 `pic/crt` 目录，按文件名中的 `crt`、`prsn` 标记辨别类别。可接受单个尺寸前缀，如 `r/400` 和 `r/100x100`。禁止带凭据、端口、片段或额外参数的跳转。默认自动模式参考近期成功记录，优先加速模式先试加速入口。首路未完成时可在 600 毫秒后追加一路，计费、低数据和低电量时串行。仅原图模式不请求加速入口。排队、下载与业务解码合计 8 秒，最多同时下载 6 个请求。排队超时不降低站点健康度。
-- [图片响应缓存](Core/Sources/KazumiCore/Network/ArtworkResponse.swift) 只查询当前允许的地址。命中后仍做业务解码，不参与线路评分。按公开图片的服务器期限与 7 天上限取较短者。无缓存许可或含私人参数的响应不落盘。旧版本缓存需有可解析的服务器日期、匹配的地址和有效内容。共享任务的调用方核对代次后才能写入胜出的响应，不保存服务器下发的原始响应头。[封面缓存](Kazumi/Services/ArtworkCache.swift) 在共享请求内先写入允许缓存的响应和图片，再唤醒等待者。预取和可见行按资源、尺寸、偏好与授权状态合并。切网时取消旧请求并重试未显示的图片，保留已显示画面。清除缓存后，迟到的解码结果不能覆盖新请求。
+- [封面缓存](Core/Sources/KazumiCore/Catalog/ArtworkResponse.swift) 优先读取目标尺寸。只在 Bangumi 公开封面的分片目录与带版本文件名完全相同时复用其他尺寸，不把推导出的地址用于联网。关闭加速后不查加速缓存。替代图片不写入目标尺寸的缓存，也不重置实网失败。
+- [图片调度器](Core/Sources/KazumiCore/Catalog/ArtworkRequestScheduler.swift) 只允许可验证的 Bangumi 公开图片使用加速服务。分集剧照和其他未识别的合法 HTTPS 图片只能读取原地址，拒绝所有跳转，也不复用或写入公开图片磁盘缓存。两类请求共用并发名额和指定代理，传入旧网络版本时在发起前取消。图片接口跳转限同一编号、对应类别的原站公开文件，重新创建请求且最多一次。角色与人物头像可共用 `pic/crt` 目录，按文件名中的 `crt`、`prsn` 标记辨别类别。可接受单个尺寸前缀，如 `r/400` 和 `r/100x100`。禁止带凭据、端口、片段或额外参数的跳转。默认自动模式参考近期成功记录，优先加速模式先试加速入口。首路未完成时可在 600 毫秒后追加一路，计费、低数据和低电量时串行。仅原图模式不请求加速入口。排队、下载与业务解码合计 8 秒，最多同时下载 6 个请求。排队超时不降低站点健康度。
+- [图片响应缓存](Core/Sources/KazumiCore/Catalog/ArtworkResponse.swift) 只查询当前允许的地址。命中后仍做业务解码，不参与线路评分。按公开图片的服务器期限与 7 天上限取较短者。无缓存许可或含私人参数的响应不落盘。旧版本缓存需有可解析的服务器日期、匹配的地址和有效内容。共享任务的调用方核对代次后才能写入胜出的响应，不保存服务器下发的原始响应头。[封面缓存](Kazumi/Services/ArtworkCache.swift) 在共享请求内先写入允许缓存的响应和图片，再唤醒等待者。预取和可见行按资源、尺寸、偏好与授权状态合并。切网时取消旧请求并重试未显示的图片，保留已显示画面。清除缓存后，迟到的解码结果不能覆盖新请求。
 
 ## 离线与缓存
 
@@ -98,3 +98,7 @@ LocalMedia 根据媒体库建立快照，按物理文件合并相同的引用。
 应用按 [Xcode 备用图标配置](https://developer.apple.com/documentation/xcode/configuring-your-app-to-use-alternate-app-icons)编译四份 Icon Composer 资源。主图标名为 `Kazumi`，另有 `KazumiOcean`、`KazumiTeal`、`KazumiIndigo`。两种构建配置使用相同的主图标和备用名，设备声明交给资产编译器生成。
 
 [HomeIconSelection](Kazumi/Settings/HomeIconPicker.swift)读取系统记录的当前图标。每次进入界面、回到前台和切换完成时重新查询。应用只响应用户选择。切换期间不接受第二个请求，失败时保留系统实际选择。恢复默认时向 [UIApplication 的图标切换接口](https://developer.apple.com/documentation/uikit/uiapplication/setalternateiconname(_:completionhandler:)) 传入 `nil`。界面主题、强调色与图标互相独立。
+
+## Core 请求边界
+
+Support 提供 JSON 值、基础错误与地址校验，错误展示由 Network 的 readableError 负责。Network 先核验方法、请求体与请求头，再交给 Network/Policy 的 PublicResourcePolicy 核验资源和图片跳转。规则入口和原站提示名单在策略层维护。HTTP 无需调用图片调度器。SourceSelection 将目录和规则选择作为一个值保存在网络快照中，变更由同一把锁按字段比较并递增源版本，不重置播放传输代次。以上为同一 Swift 模块内的职责划分。

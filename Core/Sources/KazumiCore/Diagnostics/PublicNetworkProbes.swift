@@ -93,8 +93,8 @@ public struct PublicNetworkProbes: Sendable {
         }
         let url = try WebAddress.checked("https://lain.bgm.tv/r/400/pic/cover/l/13/c5/400602_ZI8Y9.jpg")
         let address = accelerated ? try ArtworkRequestScheduler.acceleratedURL(url) : url
-        let original = ArtworkRequestScheduler.imageRequest(url)
-        let request = ArtworkRequestScheduler.imageRequest(address)
+        let original = PublicResourcePolicy.imageRequest(url)
+        let request = PublicResourcePolicy.imageRequest(address)
         var rows: [Row] = []
         if let cache {
             let hit = ArtworkResponse.read(address, in: cache, now: Date()).map { decode($0.bytes) } ?? false
