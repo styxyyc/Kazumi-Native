@@ -3,23 +3,18 @@ import Foundation
 import KazumiCore
 import Observation
 
-@MainActor protocol PlaybackPathObserver: AnyObject {
-    func updatePlaybackBuffer(_ path: NetworkPathFingerprint?)
-    func networkChanged(configurationChanged: Bool, snapshot: NetworkSnapshot)
+struct PlaybackPlan {
+    let seed: Playlist
+    let lookup: PlaybackLookup
+    let target: MediaPreview.Target
+    let race: SourceSelection
+    let token: PlaybackToken
+    let epoch: NetworkEpoch
 }
 
 /// Owns speculation and fault recovery, never the visible player's lifetime.
 @MainActor @Observable
 final class PlaybackRecoveryCoordinator {
-    struct Plan {
-        let seed: Playlist
-        let lookup: PlaybackLookup
-        let target: MediaPreview.Target
-        let race: SourceSelection
-        let token: PlaybackToken
-        let epoch: NetworkEpoch
-    }
-
     let clock: PlaybackClock
     private(set) var recovering = false
     private(set) var failure: PlaybackFailure?
@@ -27,18 +22,20 @@ final class PlaybackRecoveryCoordinator {
     @ObservationIgnored private var lastAttempt: PlaybackFailure?
     @ObservationIgnored private var watchdog: Task<Void, Never>?
     @ObservationIgnored private var recovery: Task<Void, Never>?
-    @ObservationIgnored private var pathTask: Task<Void, Never>?
+    private let paths = PlaybackPathMonitor()
     @ObservationIgnored private var policy: PlaybackRecoveryPolicy
     @ObservationIgnored private var work = PlaybackSourceWork()
     @ObservationIgnored private var blockedURLs = Set<URL>()
     @ObservationIgnored private var blockedRoutes = Set<SourceSelection.Route>()
     var didSwitch: Bool { !blockedURLs.isEmpty }
-    #if os(iOS)
-    let standby: PlaybackStandby
     @ObservationIgnored private var verifiedLookup: PlaybackLookup?
     @ObservationIgnored private var triedRoutes = Set<SourceSelection.Route>()
+    #if os(iOS)
+    let standby: PlaybackStandby
+    private var reserve: PlaybackStandby? { standby }
     private let cadence: Duration = .milliseconds(250)
     #else
+    private var reserve: PlaybackStandby? { nil }
     private let cadence: Duration = .milliseconds(500)
     #endif
 
@@ -55,25 +52,17 @@ final class PlaybackRecoveryCoordinator {
     isolated deinit {
         watchdog?.cancel()
         recovery?.cancel()
-        pathTask?.cancel()
+        paths.stop()
         work.invalidate()
     }
 
     func observeNetwork(_ session: any PlaybackPathObserver) {
-        let routing = CatalogRouting.shared
-        let events = routing.changes()
-        pathTask = Task { [weak self, weak session] in
-            for await _ in events {
-                guard !Task.isCancelled, let self, let session else { break }
-                let snapshot = routing.snapshot
-                session.updatePlaybackBuffer(snapshot.path)
-                guard self.work.epoch != snapshot.transportEpoch else { continue }
-                let configurationChanged =
-                    self.work.epoch.configurationVersion != snapshot.transportEpoch.configurationVersion
-                self.cancel()
-                self.renew(snapshot)
-                session.networkChanged(configurationChanged: configurationChanged, snapshot: snapshot)
-            }
+        paths.observe(session) { [weak self] snapshot in
+            guard let self, work.epoch != snapshot.transportEpoch else { return nil }
+            let changed = work.epoch.configurationVersion != snapshot.transportEpoch.configurationVersion
+            cancel()
+            renew(snapshot)
+            return changed
         }
     }
 
@@ -102,16 +91,13 @@ final class PlaybackRecoveryCoordinator {
     private func renew(_ snapshot: NetworkSnapshot) {
         work.invalidate()
         work = PlaybackSourceWork(snapshot: snapshot)
-        #if os(iOS)
-        standby.start()
+        reserve?.start()
         verifiedLookup = nil
         triedRoutes.removeAll()
-        #endif
     }
 
     func stop() {
-        pathTask?.cancel()
-        pathTask = nil
+        paths.stop()
         stopMonitoring()
         work.invalidate()
     }
@@ -126,10 +112,8 @@ final class PlaybackRecoveryCoordinator {
     func cancel(keepReady: Bool = false) {
         cancelHandoff()
         policy.interrupt()
-        #if os(iOS)
-        standby.reset(keepReady: keepReady)
+        reserve?.reset(keepReady: keepReady)
         verifiedLookup?.cancelPending()
-        #endif
     }
 
     private func cancelHandoff() {
@@ -144,14 +128,12 @@ final class PlaybackRecoveryCoordinator {
     }
 
     func prepareForSeek(keepStandby: Bool) {
-        #if os(iOS)
-        if keepStandby {
+        if keepStandby, let standby = reserve {
             cancelHandoff()
             policy.interrupt()
             standby.didSeek(now: clock.now)
             return
         }
-        #endif
         cancel()
     }
 
@@ -164,33 +146,34 @@ final class PlaybackRecoveryCoordinator {
         token: PlaybackToken, resolvedURL: URL?, lookup: PlaybackLookup,
         resolve: @escaping @MainActor (PlayTrack) async throws -> URL,
         seed: Playlist, target: MediaPreview.Target, recovering: Bool
-    ) -> Plan {
-        #if os(iOS)
+    ) -> PlaybackPlan {
         if recovering, let verifiedLookup { lookup.reuseMatches(from: verifiedLookup) }
-        #endif
         var excluded = blockedURLs
         if recovering, let resolvedURL { excluded.insert(resolvedURL) }
         let race = SourceSelection(
             search: lookup, resolve: resolve, target: target, excluding: excluded, blocked: blockedRoutes,
             clock: clock, work: work)
-        return Plan(
+        return PlaybackPlan(
             seed: seed, lookup: lookup, target: target, race: race, token: token, epoch: work.epoch)
     }
 
-    func accepts(_ plan: Plan, isCurrent: (PlaybackToken) -> Bool) -> Bool {
+    func accepts(_ plan: PlaybackPlan, isCurrent: (PlaybackToken) -> Bool) -> Bool {
         isCurrent(plan.token) && work.valid && work.epoch == plan.epoch
             && CatalogRouting.shared.snapshot.transportEpoch == plan.epoch && !Task.isCancelled
     }
 
-    func compared(_ plan: Plan) {
-        #if os(iOS)
+    func retains(_ lookup: PlaybackLookup?) -> Bool {
+        lookup != nil && verifiedLookup === lookup
+    }
+
+    func compared(_ plan: PlaybackPlan) {
+        guard reserve != nil else { return }
         triedRoutes = plan.race.attempted
         verifiedLookup = plan.lookup
-        #endif
     }
 
     func adopted(
-        _ candidate: SourceSelection.Candidate, plan: Plan, session: PlaybackSession,
+        _ candidate: SourceSelection.Candidate, plan: PlaybackPlan, session: PlaybackSession,
         recovering: Bool, keepStandby: Bool
     ) {
         if recovering {
@@ -205,7 +188,7 @@ final class PlaybackRecoveryCoordinator {
             watchdog?.cancel()
             renew(CatalogRouting.shared.snapshot)
         }
-        #if os(iOS)
+        guard let standby = reserve else { return }
         verifiedLookup = plan.lookup
         let preview = candidate.preview
         let duration = preview.duration
@@ -222,7 +205,6 @@ final class PlaybackRecoveryCoordinator {
         } else {
             finishing?.cancel()
         }
-        #endif
     }
 
     func monitor(_ session: PlaybackSession) {
@@ -250,18 +232,14 @@ final class PlaybackRecoveryCoordinator {
             return
         }
         let point = session.mediaPosition
-        #if os(iOS)
-        let prepare = session.mayPrepareStandby && session.canAutoSelect
+        let prepare = reserve != nil && session.mayPrepareStandby && session.canAutoSelect
         if prepare {
-            standby.validate(now: now) { session.permitsRule($0) }
+            reserve?.validate(now: now) { session.permitsRule($0) }
         } else {
-            standby.reset()
+            reserve?.reset()
             verifiedLookup?.cancelPending()
         }
-        let prepared = standby.active
-        #else
-        let prepared = false
-        #endif
+        let prepared = reserve?.active == true
         let hadFault = policy.deadline != nil
         // A relay can fail ahead of the playhead. Do not restart it while
         // playback advances, or speculate on any other site or episode.
@@ -278,9 +256,7 @@ final class PlaybackRecoveryCoordinator {
         switch action {
         case .playing:
             if recovery != nil { cancelHandoff(); return }
-            #if os(iOS)
             if prepare { maintainStandby(session, at: point, now: now) }
-            #endif
         case .waiting: return
         case .exhausted:
             cancelHandoff()
@@ -318,42 +294,38 @@ final class PlaybackRecoveryCoordinator {
         session.flash("自动恢复已停止，请重试或手动选择来源")
     }
 
-    private func recover(_ session: PlaybackSession, plan: Plan, notBefore: PlaybackClock.Instant) {
-        #if os(iOS)
-        let busy = standby.pending != nil
-        let warm = standby.take()
-        let retry = standby.takeRetry(now: clock.now)
+    private func recover(_ session: PlaybackSession, plan: PlaybackPlan, notBefore: PlaybackClock.Instant) {
+        let useStandby = reserve != nil
+        let busy = reserve?.pending != nil
+        let warm = reserve?.take()
+        let retry = reserve?.takeRetry(now: clock.now)
         let attempted = triedRoutes
-        #endif
         let refresh = session.canRefreshAddress && policy.takeRefresh(at: clock.now)
         recovering = true
         recovery = Task { [weak self, weak session, clock] in
-            #if os(iOS)
             defer { warm?.cancel() }
-            #endif
             var alternative: SourceSelection.Candidate?
             if refresh { alternative = await plan.race.refresh(plan.seed) }
             if alternative == nil && plan.race.failure?.blocksAutomaticRetry != true
                 && self?.policy.allowsAttempt(at: clock.now) == true && session?.canAutoSelect == true
                 && !Task.isCancelled
             {
-                #if os(iOS)
-                alternative = await plan.race.recover(
-                    seed: plan.seed, warm: warm, busy: busy, avoiding: attempted, retry: retry)
-                #else
-                alternative = try? await plan.race.best(seed: plan.seed)
-                #endif
+                if useStandby {
+                    alternative = await plan.race.recover(
+                        seed: plan.seed, warm: warm, busy: busy, avoiding: attempted, retry: retry)
+                } else {
+                    // A failed race is reported through plan.race.failure below.
+                    alternative = try? await plan.race.best(seed: plan.seed)
+                }
             }
-            #if os(iOS)
-            if let alternative, !Task.isCancelled {
+            if useStandby, let alternative, !Task.isCancelled {
                 if let self, let session, self.accepts(plan, isCurrent: session.accepts), session.mayPrepareStandby,
                     session.mayRecover
                 {
-                    self.standby.keepForRetry(alternative)
+                    self.reserve?.keepForRetry(alternative)
                 }
                 do { try await clock.sleep(until: notBefore) } catch { return }
             }
-            #endif
             guard let self, let session, self.accepts(plan, isCurrent: session.accepts) else { return }
             self.recovery = nil
             self.recovering = false
@@ -369,10 +341,10 @@ final class PlaybackRecoveryCoordinator {
         }
     }
 
-    #if os(iOS)
     private func maintainStandby(_ session: PlaybackSession, at position: Double, now: ContinuousClock.Instant) {
         let engine = session.engine
-        guard engine.playing, engine.duration > position + 6, let ahead = engine.bufferedSeconds(at: position) else { return }
+        guard let standby = reserve, engine.playing, engine.duration > position + 6,
+            let ahead = engine.output.bufferedSeconds(at: position) else { return }
         let speed = Double(engine.speed)
         let warning = standby.alignmentPoint(
             position: position, ahead: ahead, speed: speed, duration: engine.duration, now: now)
@@ -383,6 +355,7 @@ final class PlaybackRecoveryCoordinator {
             // If a seek exposes a stale address, allow a fresh provider
             // immediately instead of spending the remaining buffer on backoff.
             standby.prepare(inherited: true) {
+                // An expired spare may be discarded without interrupting playback.
                 guard let aligned = try? await ready.preview.aligned(to: target) else { return nil }
                 return .init(queue: ready.queue, preview: aligned)
             }
@@ -402,7 +375,7 @@ final class PlaybackRecoveryCoordinator {
                 if result == nil, let queue = plan.race.interruptedSeek,
                     let route = SourceSelection.Route(queue.binding), !attempted.contains(route)
                 {
-                    self.standby.rememberInterruptedSeek(queue)
+                    self.reserve?.rememberInterruptedSeek(queue)
                 }
                 self.triedRoutes.formUnion(plan.race.attempted)
                 return result
@@ -410,5 +383,4 @@ final class PlaybackRecoveryCoordinator {
         }
     }
 
-    #endif
 }

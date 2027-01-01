@@ -113,3 +113,11 @@ AppModel 保留媒体库、编辑版本与界面入口。[LibraryPersistence](Ka
 - [AppleEngine](Kazumi/Playback/VideoEngine.swift) 读取播放时钟、卡顿、缓冲、外部播放与中继续播状态。会话与恢复协调器不直接操作 AVPlayer。系统视图、画面预览及系统事件订阅仍按需接触播放器。启动、候选接管和深度恢复仍需访问会话，拖动准备只接收是否保留备用播放器，选源计划接收播放代次与已解析地址。
 - 正常关闭必须调用 stop，保存进度并结束系统播放。遗漏关闭时，会话析构取消自有任务并拆除播放资源。RemotePlayback 析构只移除自己的命令注册，避免迟到的释放清空新会话的系统信息。画质处理失败通过已有回调上报。
 - iPhone 与 iPad 共用 Kazumi 应用目标。KazumiMac 通过同步目录复用 App 下的资料写入、播放路由及共享播放文件，手势与移动端播放器界面按工程排除列表区分。Core 的主机校验、单调时钟和播放阶段枚举在 Support，网络层无需导入目录和播放业务实现。
+
+## 会话所有权与治理边界
+
+AppModel 与 PlaybackRouter 共用 PlaybackModels 中的值类型，路由通过弱捕获回调交还结果。资料写入按修订号排序。共享视图通过环境获取 Mac 专属入口。EpisodeText 通过 VideoEngine 读取时长并管理外挂字幕。
+
+只有启动后的会话才接管预查。释放时按所有者标识核对，SwiftUI 重建视图产生的未启动会话不能取消在播任务。播放事件、跳转回调和网络路径观察分别由 PlayerEvents、PlayerSeek 和 PlaybackPathMonitor 管理。
+
+PlaybackSession 仍超过存量类型阈值。启动、首帧、续播进度与深度恢复共用播放代次，本轮保留这些状态转换。后续应先隔离启动和恢复的状态转换，再扩展播放能力。

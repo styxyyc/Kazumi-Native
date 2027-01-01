@@ -1,8 +1,9 @@
 import KazumiCore
 import SwiftUI
 
-enum MacChart: CaseIterable, Hashable {
-    case latest, popular, ranking
+typealias MacChart = CatalogChart
+
+extension CatalogChart {
 
     var part: DiscoveryPart {
         switch self {

@@ -452,7 +452,19 @@ final class AutomaticPlaybackTests: XCTestCase {
         other.reuseMatches(from: initial)
         XCTAssertFalse(other.hasPending(first))
         XCTAssertTrue(initial.hasPending(first))
-        initial.cancelPending()
+        let queue = try XCTUnwrap(seed)
+        var active: PlaybackSession? = PlaybackSession(queue: queue)
+        active?.start(app)
+        // A discarded State initializer shares the same lookup but never starts.
+        weak var discarded: PlaybackSession?
+        do {
+            let temporary = PlaybackSession(queue: queue)
+            discarded = temporary
+        }
+        XCTAssertNil(discarded)
+        XCTAssertTrue(initial.hasPending(first))
+        active = nil
+        XCTAssertFalse(initial.hasPending(first))
         try await wait { await self.probe.cancelled == ["慢"] }
         XCTAssertFalse(initial.hasPending(first))
         let events = await probe.requests

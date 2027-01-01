@@ -78,7 +78,7 @@ struct SeekPreview: View {
         let hls = engine.hasNetworkStream || package
         if hls {
             guard !session.renderer.active, !session.renderer.preparing, !session.picture.active,
-                !engine.externalPlayback, !session.showingSheet, !session.locked
+                !engine.output.externalPlayback, !session.showingSheet, !session.locked
             else { return nil }
         }
         if engine.hasNetworkStream {
@@ -118,7 +118,7 @@ struct SeekPreview: View {
                 else { return }
                 stream = HLSSeekPreview(item: preview)
             } else {
-                guard WebAddress.allowed(asset.url), await AppleEngine.playbackType(item) == "VOD",
+                guard WebAddress.allowed(asset.url), await PlayerMedia.playbackType(item) == "VOD",
                     !Task.isCancelled, (try? await asset.load(.hasProtectedContent)) == false,
                     !Task.isCancelled, target == request, session.accepts(request.token), player.rate == 0
                 else { return }
@@ -148,7 +148,7 @@ struct SeekPreview: View {
             if request.epoch != nil {
                 // Before stream detection settles, don't use a file generator
                 // on a playlist. Some progressive files have no access event.
-                let type = await AppleEngine.playbackType(item)
+                let type = await PlayerMedia.playbackType(item)
                 if type != "FILE" {
                     guard type == nil, case .loaded(let tracks) = asset.status(of: .tracks), !tracks.isEmpty
                     else { return }

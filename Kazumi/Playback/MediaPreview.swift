@@ -38,7 +38,7 @@ struct MediaPreview {
         guard PlaybackNetwork.allowsSystemPlayer(url, route: CatalogRouting.shared.route) else {
             throw PlaybackFailure(.preparing, .init(.policy, proxy: true))
         }
-        let item = AppleEngine.mediaItem(url, userAgent: userAgent)
+        let item = PlayerMedia.mediaItem(url, userAgent: userAgent)
         item.preferredForwardBufferDuration = max(2, 1.5 * target.speed + 0.5)
         if target.heightLimit > 0 {
             item.preferredMaximumResolution = CGSize(width: target.heightLimit * 2, height: target.heightLimit)

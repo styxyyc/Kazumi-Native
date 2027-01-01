@@ -171,7 +171,7 @@ struct RequestExecutor: Sendable {
                         do {
                             try await slice.clock.sleep(slice.deadline)
                             sender.yield(.result(index, .failure(NetworkFailure(.connect, proxy: proxy))))
-                        } catch {}
+                        } catch { /* 计时取消后不再上报超时。 */ }
                     }
                     active[index] = Attempt(
                         permit: permit, work: work, timer: timer, started: entry.candidate.gate == nil)
@@ -181,7 +181,7 @@ struct RequestExecutor: Sendable {
                             do {
                                 try await budget.clock.sleep(start)
                                 sender.yield(.hedge)
-                            } catch {}
+                            } catch { /* 取消等待后不再启动下一候选。 */ }
                         }
                     }
                 }

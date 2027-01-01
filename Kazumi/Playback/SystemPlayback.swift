@@ -160,6 +160,7 @@ final class RemotePlayback {
         #if DEBUG && os(macOS)
         guard !LocalFiles.verifyingPlayback else { return }
         #endif
+        guard !tokens.isEmpty || artworkRequest != nil || artwork != nil || showDetails else { return }
         artworkRequest?.cancel()
         artworkRequest = nil
         artwork = nil
@@ -194,6 +195,8 @@ final class PictureInPicture: NSObject, AVPictureInPictureControllerDelegate {
             Task { @MainActor in self?.possible = self?.controller?.isPictureInPicturePossible ?? false }
         }
     }
+    isolated deinit { stop() }
+
     func toggle() {
         if active { controller?.stopPictureInPicture() } else if possible { controller?.startPictureInPicture() }
     }

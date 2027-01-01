@@ -71,10 +71,10 @@ import AVFoundation
             // Freeze the clock at the first displayed sample. firstPosition may move back before progress.
             let arguments = ProcessInfo.processInfo.arguments
             if arguments.contains("-UITesting"),
-                UserDefaults.standard.string(forKey: "TestIntent") == "resume"
+                zip(arguments, arguments.dropFirst()).contains(where: { $0.0 == "-TestIntent" && $0.1 == "resume" })
                     || arguments.contains("-observeEpisodeRestart")
             {
-                firstDisplayedTimeForUITest = engine.currentSeconds
+                firstDisplayedTimeForUITest = engine.output.currentSeconds
             }
             #endif
         }
