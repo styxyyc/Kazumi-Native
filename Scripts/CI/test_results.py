@@ -18,6 +18,11 @@ class ResultTests(unittest.TestCase):
             '<testsuite><testcase/><testcase name="publicCatalog()"><skipped/></testcase></testsuite>'))
         self.assertIn("通过 1 项，跳过 1 项", result)
 
+    def test_seal_requires_ech_boundary_test(self):
+        report = ET.fromstring('<testsuite><testcase name="ordinary()"/></testsuite>')
+        with self.assertRaisesRegex(ValueError, "封版未实际执行 ECH 边界测试"):
+            summarize(report, seal=True)
+
     def test_platform_requires_actual_passing_tests(self):
         for total, passed, skipped in ((0, 0, 0), (2, 1, 1), (2, 1, 0)):
             with self.assertRaises(ValueError):
