@@ -388,6 +388,15 @@ private enum MKV {
     let e = try MatroskaDolby(codec: .eac3, prefix: eac3, packetSize: 256)
     #expect(a.channels == 2 && a.samples == 1536 && a.frequency == 48_000)
     #expect(e.channels == 6 && e.lfe && e.samples == 1536)
+    #expect(a.cookie == Data([0, 0, 0, 11, 100, 97, 99, 51, 0x10, 0x10, 0]))
+    #expect(e.cookie == Data([0, 0, 0, 13, 100, 101, 99, 51, 2, 0, 0x20, 15, 0]))
+    // 48 kHz, 384 kbps, 5.1. Compare with the independently muxed MP4 cookies.
+    let surround = Data([0x0b, 0x77, 0, 0, 28, 0x40, 0xe1])
+    let plus = Data([0x0b, 0x77, 2, 0xff, 0x3f, 0x80, 0])
+    let dd = try MatroskaDolby(codec: .ac3, prefix: surround, packetSize: 1536)
+    let ddp = try MatroskaDolby(codec: .eac3, prefix: plus, packetSize: 1536)
+    #expect(dd.cookie.suffix(3) == Data([0x10, 0x3d, 0xc0]))
+    #expect(ddp.cookie.suffix(5) == Data([12, 0, 0x20, 15, 0]))
     var variable = eac3
     variable[4] = 0x14
     #expect(try MatroskaDolby(codec: .eac3, prefix: variable, packetSize: 256).samples == 512)

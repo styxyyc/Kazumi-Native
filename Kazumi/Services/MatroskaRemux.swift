@@ -80,7 +80,7 @@ enum MatroskaRemux {
                     mFormatID: config.enhanced ? kAudioFormatEnhancedAC3 : kAudioFormatAC3, mFormatFlags: 0,
                     mBytesPerPacket: 0, mFramesPerPacket: UInt32(config.samples), mBytesPerFrame: 0,
                     mChannelsPerFrame: UInt32(config.channels), mBitsPerChannel: 0, mReserved: 0)
-                format = try CMFormatDescription(audioStreamBasicDescription: audio)
+                format = try CMFormatDescription(audioStreamBasicDescription: audio, magicCookie: config.cookie)
                 stream = .dolby(config)
                 count = track.packets.count
             case .opus:

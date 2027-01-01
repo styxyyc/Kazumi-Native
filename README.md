@@ -97,7 +97,7 @@ Mac 包使用临时签名，未经 Apple 公证，系统可能阻止启动。请
 ## 技术架构
 
 - **界面与共享逻辑**　从[工程架构](ARCHITECTURE.md)了解 SwiftUI 界面与 Mac 窗口分工，再看[两个应用如何共用 KazumiCore](Documentation/AppleIntegration.md)。
-- **媒体播放**　查看 [AVFoundation 在线播放流程](Documentation/RemotePlayback.md)和 [Matroska 解析与换封装限制](Documentation/Matroska.md)。
+- **媒体播放**　查看 [AVFoundation 在线播放流程](Documentation/RemotePlayback.md)和 [Matroska 解析、AC-3 / E-AC-3 换封装与限制](Documentation/Matroska.md)。
 - **验证与发布**　按[播放检查清单](Documentation/PlaybackChecks.md)复现问题，提交前核对 [CI 检查](Documentation/CI.md)。
 
 ## 参与维护
