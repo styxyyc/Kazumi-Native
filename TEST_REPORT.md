@@ -2,6 +2,12 @@
 
 **规则统计口径**　索引条目数、成功取得并核对的文件数、可解析的配置数、符合安装和启用条件的条目数分别统计。离线样本通过也包括按预期拒绝跨源搜索 POST 的情况。历史记录中的文件校验和导入结果不能推算出可执行、能匹配分集或实际可播放的数量。
 
+## Emby 初版定向验证
+
+自制内存模拟服务 embyJourney 覆盖 HTTPS 子路径登录、目录和详情、多版本、仅 DirectStream、兼容 HLS、跨源拒绝、开始/进度/停止、回拖后读回及退出。MP4RangeReaderTests 四项及 PlaybackRelayTests 的 unexpectedProxyOrRedirectStopsBeforeFurtherRequests、invalidOrUnapprovedMediaCannotEscape 通过。embyResumePagination 验证过滤零进度记录、整页为空和返回重入时仍能按原始响应条数翻页。此处仅记录开发阶段定向验证。
+
+无真实 Emby 服务器和授权媒体，未验证真实登录、钥匙串往返、实际首帧出声、转封装或转码、字幕效果、代理出口及跨设备同步。模拟服务只核对协议和状态，不能证明实播。
+
 ## 切网与播放器同时关闭受控回环
 
 2026-12-29，[主线 Swift 离线检查](https://github.com/styxyyc/Kazumi-Native/actions/runs/52538276528/job/162549224751)在 `loopbackServesRegisteredRangesAndRevokesOnEpochChange` 中报告一次失败。切网监听先取走连接列表时，播放器的第二次关闭可能在上游客户端停止接收请求前返回。现在每次关闭均先确保上游拒绝新请求，监听器和连接仍由首个调用统一清理。保留原测试对旧路径立即失效、客户端停止与请求总数的断言，未增加等待。修复后本机回环组 8/8 通过，含两路读取同时撤销时取消上游请求。

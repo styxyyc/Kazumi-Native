@@ -46,6 +46,16 @@ public final class MP4RangeReader: Sendable {
         }
     }
 
+    static func authenticated(media: URL, snapshot: NetworkSnapshot,
+                              authorize: @escaping @Sendable (inout URLRequest) throws -> Void,
+                              token: PlaybackToken, routing: CatalogRouting) async throws -> MP4RangeReader {
+        let source = MP4Source(media: media, rule: nil, routing: routing, epoch: snapshot.transportEpoch,
+            transport: try MP4Transport.connect(snapshot.route), authorize: authorize)
+        let probe = try await source.part(0..<2, matching: nil)
+        try source.check()
+        return MP4RangeReader(token: token, source: source, probe: probe)
+    }
+
     private init(token: PlaybackToken, source: MP4Source, probe: MP4Part) {
         self.token = token
         self.source = source
@@ -94,12 +104,15 @@ private struct MP4Part: Sendable {
 private final class MP4Source: Sendable {
     let epoch: NetworkEpoch
     private let media: URL
-    private let rule: SourceRule
+    private let rule: SourceRule?
+    private let authorize: (@Sendable (inout URLRequest) throws -> Void)?
     private let routing: CatalogRouting
     private let transport: MP4Transport
     private let monitor = Mutex<Task<Void, Never>?>(nil)
 
-    init(media: URL, rule: SourceRule, routing: CatalogRouting, epoch: NetworkEpoch, transport: MP4Transport) {
+    init(media: URL, rule: SourceRule?, routing: CatalogRouting, epoch: NetworkEpoch,
+         transport: MP4Transport, authorize: (@Sendable (inout URLRequest) throws -> Void)? = nil) {
+        self.authorize = authorize
         self.media = media
         self.rule = rule
         self.routing = routing
@@ -146,14 +159,15 @@ private final class MP4Source: Sendable {
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         request.setValue("bytes=" + span, forHTTPHeaderField: "Range")
         request.setValue(probe?.tag, forHTTPHeaderField: "If-Range")
-        request.setValue(rule.userAgent ?? HTTPClient.userAgent, forHTTPHeaderField: "User-Agent")
-        let site = WebAddress.sameOrigin(rule.base, media)
-        if let raw = rule.referrer, let referer = URL(string: raw) {
+        request.setValue(rule?.userAgent ?? HTTPClient.userAgent, forHTTPHeaderField: "User-Agent")
+        if rule == nil { try authorize?(&request) }
+        let site = rule.map { WebAddress.sameOrigin($0.base, media) } == true
+        if let raw = rule?.referrer, let referer = URL(string: raw) {
             let home = try WebAddress.checked("/", relativeTo: referer).absoluteString
             request.setValue(!site && referer.query != nil ? home : raw, forHTTPHeaderField: "Referer")
             if site { request.setValue(String(home.dropLast()), forHTTPHeaderField: "Origin") }
         }
-        if site {
+        if site, let rule {
             let cookies = try await RuleConnections.shared.cookies(for: rule, at: media, epoch: epoch)
             if !cookies.isEmpty {
                 for (name, value) in HTTPCookie.requestHeaderFields(with: cookies) {
@@ -176,7 +190,7 @@ private final class MP4Source: Sendable {
             if (300..<400).contains(http.statusCode) { throw NetworkFailure(.policy) }
             throw NetworkFailure.http(http.statusCode, retryAfter: http.value(forHTTPHeaderField: "Retry-After"))
         }
-        guard response.proxied else { throw NetworkFailure(.policy, proxy: true) }
+        guard response.proxied || (rule == nil && authorize != nil && routing.route == .system) else { throw NetworkFailure(.policy, proxy: true) }
         let prefix = "bytes \(span)/"
         guard http.url == media, response.data.count == range.count,
             (http.value(forHTTPHeaderField: "Content-Encoding") ?? "identity").lowercased() == "identity",

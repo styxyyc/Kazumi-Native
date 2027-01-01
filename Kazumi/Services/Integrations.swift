@@ -4,7 +4,7 @@ import Observation
 import Security
 
 actor CredentialVault {
-    enum Key: String, Sendable { case bangumi, tmdb, webDAV, dandanPlay }
+    enum Key: String, Sendable { case bangumi, tmdb, webDAV, dandanPlay, emby }
     private let service: String
 
     init(service: String) { self.service = service }
