@@ -2,6 +2,12 @@
 
 **规则统计口径**　索引条目数、成功取得并核对的文件数、可解析的配置数、符合安装和启用条件的条目数分别统计。离线样本通过也包括按预期拒绝跨源搜索 POST 的情况。历史记录中的文件校验和导入结果不能推算出可执行、能匹配分集或实际可播放的数量。
 
+## AC-3 与 E-AC-3 逐声道短片
+
+macOS 26.7.4（Apple 芯片）、iOS 27.3 模拟器 iPhone 17 Pro Max 和 iPadOS 27.3 模拟器 iPad Air 11 英寸（M4）各通过 [10 条路径](Documentation/Matroska.md)。修复前 Mac 上 AC-3 5.1 的 MKV 播放副本解码布局不符，E-AC-3 2.0 和 5.1 的播放副本未通过轨道校验。补齐封装配置后，三端均通过 AAC 对照、两种杜比编码 MP4 直放和 MKV 换封装的定向宿主测试。48 kHz 首轮各通道脉冲相对预设时刻最大偏差小于 7 毫秒。前跳 4.25 秒与回拖 1.25 秒通过播放器定位检查。
+
+播放器静音，非零 PCM 来自对所载资源的独立系统解码。尚未验证移动真机、实际扬声器输出、定位后的听感同步、长片漂移或 Atmos。首次 AAC 对照使用 5.1(side) 时 Mac 未识别音轨，改用标准 5.1 后通过。
+
 ## Emby 初版定向验证
 
 自制内存模拟服务 embyJourney 覆盖 HTTPS 子路径登录、目录和详情、多版本、仅 DirectStream、兼容 HLS、跨源拒绝、开始/进度/停止、回拖后读回及退出。MP4RangeReaderTests 四项及 PlaybackRelayTests 的 unexpectedProxyOrRedirectStopsBeforeFurtherRequests、invalidOrUnapprovedMediaCannotEscape 通过。embyResumePagination 验证过滤零进度记录、整页为空和返回重入时仍能按原始响应条数翻页。此处仅记录开发阶段定向验证。
@@ -310,7 +316,7 @@ P1.4 的 30 次切集弱引用释放、主源断流和备用失效各 10 次的�
 
 随包短片的 HEVC Main10 双音轨样本通过 40 秒和合成 24 分钟检查。新增三音轨样本首次遇到 Opus 输出首包少 120 个采样，已按系统实际预裁剪扣减。仅复验修正后的三音轨路径，H.264 样本确认跳过第 6 轨 PGS，输出 1 条视频、3 条声音和 1 条文字字幕。8 个乱序取帧点通过。两条 AAC 和由 Opus 转换的 Apple Lossless 各解码出 1,920,000 个采样，后者 40 秒。没有把两组样本合记为一次全组合验证。
 
-AV1 与 AC-3、E-AC-3 目前验证到配置和合成帧边界。真实片源、设备解码、三端交互及长片同步仍待验证。详见[范围与复测](Documentation/Matroska.md)。
+AV1 验证到配置和合成帧边界。AC-3、E-AC-3 的补验见本页逐声道短片记录。真实片源、设备解码、三端交互及长片同步仍待验证。详见[范围与复测](Documentation/Matroska.md)。
 
 ## 外挂字幕原生排版
 

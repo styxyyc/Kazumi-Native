@@ -93,6 +93,8 @@ public struct MatroskaDolby: Sendable, Equatable {
     public let mode: Int
     public let lfe: Bool
     public let enhanced: Bool
+    /// Core Media expects the complete ISO sample entry box, including size and type.
+    public let cookie: Data
 
     public init(codec: MatroskaMovie.Codec, prefix: Data, packetSize: Int) throws {
         let b = Array(prefix.prefix(8))
@@ -136,6 +138,22 @@ public struct MatroskaDolby: Sendable, Equatable {
         default: throw MatroskaIssue.audio
         }
         guard size == packetSize else { throw MatroskaIssue.audio }
+        let layout = acmod << 1 | (lfe ? 1 : 0)
+        if enhanced {
+            // ETSI TS 102 366 F.6. One independent substream, no dependents.
+            let kbps = (size * 8 * frequency + samples * 1000 - 1) / (samples * 1000)
+            guard kbps < 8192 else { throw MatroskaIssue.audio }
+            cookie = Data([0, 0, 0, 13] + Array("dec3".utf8) + [
+                UInt8(kbps >> 5), UInt8((kbps & 31) << 3),
+                (b[4] & 0xc0) | UInt8(id << 1), UInt8(layout), 0
+            ])
+        } else {
+            // dac3 packs fscod, bsid, bsmod, acmod, lfeon and bit_rate_code.
+            let rateCode = (b[4] & 63) >> 1
+            let first = (b[4] & 0xc0) | (b[5] >> 2)
+            let second = (b[5] & 3) << 6 | UInt8(layout << 2) | (rateCode >> 3)
+            cookie = Data([0, 0, 0, 11] + Array("dac3".utf8) + [first, second, (rateCode & 7) << 5])
+        }
         mode = acmod
         channels = [2, 1, 2, 3, 3, 4, 4, 5][acmod] + (lfe ? 1 : 0)
     }
