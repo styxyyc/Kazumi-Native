@@ -74,8 +74,8 @@ extension VerifyMacPlayback {
     static func verifyRuleIndex() async throws {
         let file = LocalFiles.root.appending(path: "repository-check.json")
         let store = RuleStore(file: file)
-        let setup = MacRuleSetup()
-        var selection: MacRuleSetup.Preview?
+        let setup = RuleSetup()
+        var selection: RuleSetup.Preview?
         await setup.install(source: "", store: store, preview: { selection = $0 })?.value
         guard let selection, selection.invalidCount == 0, !selection.plan.items.isEmpty else {
             throw Failure(setup.message ?? "未能读取有效的公开索引")
@@ -442,7 +442,7 @@ extension VerifyMacPlayback {
     }
 
     private static func quickInstall() async throws {
-        let setup = MacRuleSetup()
+        let setup = RuleSetup()
         let blocked = "跨站样本"
         let repo = CatalogFixture(unsupportedPost: blocked)
         let url = LocalFiles.root.appending(path: "quick.json")
