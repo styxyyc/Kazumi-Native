@@ -8,7 +8,7 @@ import xml.etree.ElementTree as ET
 PUBLIC = {"publicCatalog()", "publicRuleCatalog()", "onlineCatalogPagesHaveRealContinuations()", "publicMacDirectories()"}
 
 
-def summarize(root, network=False):
+def summarize(root, network=False, *, seal=False):
     cases = root.findall(".//testcase")
     skipped = [case.get("name") for case in cases if case.find("skipped") is not None]
     if root.findall(".//failure") or root.findall(".//error") or len(cases) == len(skipped):
@@ -17,7 +17,7 @@ def summarize(root, network=False):
         if skipped or {case.get("name") for case in cases} != PUBLIC:
             raise ValueError("公开服务抽检未完整运行")
         return f"公开服务抽检通过 {len(cases)} 项，0 跳过。"
-    if os.getenv("KAZUMI_SEAL") == "1" and not any(
+    if seal and not any(
             case.get("name") == "echRespectsOriginProxyAndPrivacyBoundaries()" and case.find("skipped") is None
             for case in cases):
         raise ValueError("封版未实际执行 ECH 边界测试")
@@ -28,7 +28,7 @@ def summarize(root, network=False):
 
 
 if __name__ == "__main__":
-    message = summarize(ET.parse(sys.argv[1]), "--network" in sys.argv)
+    message = summarize(ET.parse(sys.argv[1]), "--network" in sys.argv, seal=os.getenv("KAZUMI_SEAL") == "1")
     print(message)
     if "GITHUB_STEP_SUMMARY" in os.environ:
         with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as file:
