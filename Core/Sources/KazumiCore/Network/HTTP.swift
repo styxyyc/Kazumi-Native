@@ -2,16 +2,9 @@ import Foundation
 import Synchronization
 
 public final class SafeRedirects: NSObject, URLSessionTaskDelegate, Sendable {
-    enum Scope {
-        case standard, sameOrigin, artwork, none
-
-        init(managed category: RequestCategory) {
-            switch category {
-            case .artwork: self = .artwork
-            case .customRepository: self = .sameOrigin
-            default: self = .none
-            }
-        }
+    enum Scope: Sendable {
+        case standard, sameOrigin, none
+        case validated(@Sendable (URLRequest, URL) -> URLRequest?)
     }
     private let scope: Scope
     private let attempt: DiagnosticMetrics.Attempt?
@@ -34,13 +27,13 @@ public final class SafeRedirects: NSObject, URLSessionTaskDelegate, Sendable {
     /// The managed session denies redirects by default. Grant exceptions
     /// to this task only, never to a reused connection.
     static func bytes(
-        for request: URLRequest, in session: URLSession, managed: RequestCategory?,
+        for request: URLRequest, in session: URLSession, scope: Scope?,
         attempt: DiagnosticMetrics.Attempt? = nil,
         observeProxy: (@Sendable (String) -> Void)? = nil
     )
         async throws -> (URLSession.AsyncBytes, URLResponse)
     {
-        let policy = managed.map { SafeRedirects(.init(managed: $0), attempt: attempt, observeProxy: observeProxy) }
+        let policy = scope.map { SafeRedirects($0, attempt: attempt, observeProxy: observeProxy) }
         return try await session.bytes(for: request, delegate: policy)
     }
 
@@ -60,22 +53,22 @@ public final class SafeRedirects: NSObject, URLSessionTaskDelegate, Sendable {
         newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
     ) {
         guard let original = task.originalRequest else { completionHandler(nil); return }
-        if scope == .artwork && response.url != original.url { completionHandler(nil); return }
+        if case .validated = scope, response.url != original.url { completionHandler(nil); return }
         completionHandler(Self.redirect(original, to: request, scope: scope))
     }
 
     static func redirect(_ original: URLRequest, to request: URLRequest, scope: Scope = .standard) -> URLRequest? {
-        guard scope != .none else { return nil }
-        if scope == .artwork {
+        if case .none = scope { return nil }
+        if case .validated(let validate) = scope {
             guard request.httpMethod == "GET", let url = request.url else { return nil }
-            return PublicResourcePolicy.redirect(original, to: url)
+            return validate(original, url)
         }
         // A signed endpoint is valid only for the original path.
         guard original.value(forHTTPHeaderField: "X-Signature") == nil else { return nil }
         guard let url = request.url, WebAddress.allowed(url), let from = original.url else { return nil }
         if from.host == url.host && from.port == url.port && from.scheme == url.scheme { return request }
         // A login response must never fall back to a different origin or an anonymous request.
-        guard scope == .standard, original.value(forHTTPHeaderField: "Authorization") == nil,
+        guard case .standard = scope, original.value(forHTTPHeaderField: "Authorization") == nil,
             original.httpMethod == "GET", request.httpMethod == "GET"
         else {
             return nil
@@ -110,7 +103,6 @@ public final class HTTPClient: Sendable {
     #else
     public static let userAgent = "KazumiNative/Kazumi-iOS/0.1 (iOS)"
     #endif
-    public static let shared = HTTPClient()
     /// Keep an earlier session alive for requests already in flight. New requests capture
     /// the currently selected route, never reusing a connection and cookies from another one.
     private final class Connection: Sendable {
@@ -149,13 +141,6 @@ public final class HTTPClient: Sendable {
         privateSession = false
         temporaryCookies = false
         cache = URLCache(memoryCapacity: 0, diskCapacity: 0, directory: nil)
-    }
-
-    public convenience init(
-        temporaryCookies: Bool = false, privateSession: Bool = false, routing: CatalogRouting = .shared
-    ) {
-        self.init(
-            temporaryCookies: temporaryCookies, privateSession: privateSession, routing: routing, transport: nil)
     }
 
     init(
@@ -291,7 +276,7 @@ public final class HTTPClient: Sendable {
     ) async throws -> HTTPPayload {
         let current = try connection(snapshot, controlled: managed != nil)
         defer { withExtendedLifetime(current) {} }
-        let attempt = measurements?.begin(managed, request: request)
+        let attempt = measurements?.begin(managed, request: request, classify: routing.policy.diagnosticTarget)
         if let snapshot, let transport {
             let result = try await transport(request, snapshot)
             guard result.data.count <= limit else { throw MediaError.tooLarge }
@@ -307,7 +292,8 @@ public final class HTTPClient: Sendable {
                 }
             }
             let (stream, response) = try await SafeRedirects.bytes(
-                for: request, in: current.session, managed: managed, attempt: attempt, observeProxy: observeProxy)
+                for: request, in: current.session, scope: managed.map(routing.policy.redirects),
+                attempt: attempt, observeProxy: observeProxy)
             attempt?.status((response as? HTTPURLResponse)?.statusCode)
             do {
                 if managed != nil, let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {

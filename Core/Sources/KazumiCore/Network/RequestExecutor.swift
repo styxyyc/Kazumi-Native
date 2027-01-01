@@ -67,9 +67,9 @@ struct RequestExecutor: Sendable {
     ) async throws -> Value {
         try budget.check()
         guard let origin = original.url, WebAddress.allowed(origin), !candidates.isEmpty,
-            candidates.count <= ([.ruleIndex, .ruleFile].contains(category) ? PublicResourcePolicy.ruleCandidateLimit : 3),
+            candidates.count <= routing.policy.candidateLimit(category),
             (candidates.count == 1 && candidates.first?.host == origin.host)
-                || category.allowsAlternates(for: original)
+                || routing.policy.allowsAlternates(category, for: original)
         else { throw NetworkFailure(.policy) }
         if !snapshot.catalogEnabled && [.publicCatalog, .publicEpisodes, .search, .artwork].contains(category) {
             throw NetworkFailure(.policy)
@@ -221,7 +221,7 @@ struct RequestExecutor: Sendable {
                         // relax trust, or switch away from an explicit proxy.
                         let independentTLS =
                             failure.kind == .tls && !proxy && !failure.proxy
-                            && candidates.count > 1 && category.allowsAlternates(for: original)
+                            && candidates.count > 1 && routing.policy.allowsAlternates(category, for: original)
                             && Set(candidates.map(\.host)).count == candidates.count
                         guard failure.permitsAlternate || independentTLS else { throw failure }
                         // A final timeout cannot explain a rejected publication.

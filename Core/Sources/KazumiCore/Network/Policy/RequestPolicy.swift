@@ -6,13 +6,26 @@ public enum RequestCategory: Sendable, Hashable {
 
     /// This is a ceiling. Each adapter also has to validate the source resource
     /// and build a new request for an explicitly approved destination.
-    func allowsAlternates(for request: URLRequest) -> Bool {
+    func isEligible(_ request: URLRequest) -> Bool {
         guard request.httpMethod == "GET", request.httpBody == nil, request.httpBodyStream == nil,
             let url = request.url, WebAddress.allowed(url), url.port == nil, url.fragment == nil,
             request.allHTTPHeaderFields?.keys.allSatisfy({
                 ["accept", "accept-language", "user-agent", "cache-control"].contains($0.lowercased())
             }) != false
         else { return false }
-        return PublicResourcePolicy.permits(self, url: url)
+        return true
+    }
+}
+
+struct NetworkPolicy: Sendable {
+    let proxyOrigins: Set<String>
+    let candidateLimit: @Sendable (RequestCategory) -> Int
+    let permits: @Sendable (RequestCategory, URL) -> Bool
+    let redirects: @Sendable (RequestCategory) -> SafeRedirects.Scope
+    let diagnosticTarget: @Sendable (RequestCategory?, URLRequest) -> (NetworkDiagnostic.Target, NetworkDiagnostic.Step)?
+
+    func allowsAlternates(_ category: RequestCategory, for request: URLRequest) -> Bool {
+        guard category.isEligible(request), let url = request.url else { return false }
+        return permits(category, url)
     }
 }

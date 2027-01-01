@@ -52,12 +52,37 @@ public struct NetworkEpoch: Hashable, Sendable {
     }
 }
 
+// Each domain owns its option type. A snapshot compares values across independent routers.
+private struct SourceOption: Equatable, Sendable {
+    let value: any Sendable
+    let matches: @Sendable (any Sendable) -> Bool
+
+    init<T: Equatable & Sendable>(_ value: T) {
+        self.value = value
+        matches = { ($0 as? T) == value }
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.matches(rhs.value) }
+}
+
 public struct NetworkSnapshot: Equatable, Sendable {
     public fileprivate(set) var epoch = NetworkEpoch()
     public fileprivate(set) var route: CatalogRoute
     public fileprivate(set) var path: NetworkPathFingerprint?
     public fileprivate(set) var catalogEnabled = true
-    fileprivate(set) var sources = SourceSelection()
+    private var options: [ObjectIdentifier: SourceOption] = [:]
+
+    fileprivate init(route: CatalogRoute) { self.route = route }
+
+    func source<T: Equatable & Sendable>(default fallback: T) -> T {
+        options[ObjectIdentifier(T.self)]?.value as? T ?? fallback
+    }
+
+    fileprivate mutating func setSource<T: Equatable & Sendable>(_ value: T, default fallback: T) {
+        guard source(default: fallback) != value else { return }
+        options[ObjectIdentifier(T.self)] = value == fallback ? nil : SourceOption(value)
+        epoch.sourceVersion &+= 1
+    }
 
     /// Provider verification and active media depend on the actual route,
     /// not on which public metadata or rule service the user just selected.
@@ -73,7 +98,7 @@ public struct NetworkSnapshot: Equatable, Sendable {
 
 /// Route and epoch are always captured together, including by synchronous HTTP callers.
 public final class CatalogRouting: Sendable {
-    public static let shared = CatalogRouting()
+    let policy: NetworkPolicy
     private struct State {
         var snapshot: NetworkSnapshot
         var proxyUntil: [String: ContinuousClock.Instant] = [:]
@@ -81,7 +106,8 @@ public final class CatalogRouting: Sendable {
     }
     private let state: Mutex<State>
 
-    public init(_ selection: CatalogRoute = .system) {
+    init(_ selection: CatalogRoute = .system, policy: NetworkPolicy) {
+        self.policy = policy
         state = Mutex(State(snapshot: NetworkSnapshot(route: selection)))
     }
 
@@ -116,18 +142,14 @@ public final class CatalogRouting: Sendable {
         }
     }
 
-    func selectSource<Value: Equatable>(_ key: WritableKeyPath<SourceSelection, Value>, _ value: Value) {
-        update {
-            guard $0.sources[keyPath: key] != value else { return }
-            $0.sources[keyPath: key] = value
-            $0.epoch.sourceVersion &+= 1
-        }
+    func selectSource<T: Equatable & Sendable>(_ value: T, default fallback: T) {
+        update { $0.setSource(value, default: fallback) }
     }
 
     // System routing may vary by host (PAC). Remember only positive network
     // evidence for fixed public origins. A route hint never changes transport.
     func observedProxy(for host: String, epoch: NetworkEpoch, now: ContinuousClock.Instant = .now) {
-        guard PublicResourcePolicy.proxyOrigins.contains(host)
+        guard policy.proxyOrigins.contains(host)
         else { return }
         state.withLock {
             guard $0.snapshot.epoch == epoch, $0.snapshot.route == .system else { return }

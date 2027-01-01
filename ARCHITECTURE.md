@@ -101,7 +101,7 @@ LocalMedia 根据媒体库建立快照，按物理文件合并相同的引用。
 
 ## Core 请求边界
 
-Support 提供 JSON 值、基础错误与地址校验，错误展示由 Network 的 readableError 负责。Network 先核验方法、请求体与请求头，再交给 Network/Policy 的 PublicResourcePolicy 核验资源和图片跳转。规则入口和原站提示名单在策略层维护。HTTP 无需调用图片调度器。SourceSelection 将目录和规则选择作为一个值保存在网络快照中，变更由同一把锁按字段比较并递增源版本，不重置播放传输代次。以上为同一 Swift 模块内的职责划分。
+Support 提供 JSON 值、基础错误与地址校验，错误展示由 Network 的 readableError 负责。Network 先核验方法、请求体与请求头。业务层在 [PublicNetworkPolicy](Core/Sources/KazumiCore/SourcePolicies/PublicNetworkPolicy.swift) 装配 NetworkPolicy，向每个路由实例注入资源白名单、候选数上限、跳转范围、代理提示名单和诊断映射。传输层不持有站点或业务路径。目录和规则用独立的值类型注册源选择，同一把锁保护快照和源版本，值不变时不递增，源变化不重置播放传输代次。以上为同一 Swift 模块内的职责划分。
 
 ## 应用状态与路由
 

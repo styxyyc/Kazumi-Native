@@ -1,7 +1,6 @@
 import Foundation
 
 enum PublicResourcePolicy {
-    static let ruleRoot = "https://raw.githubusercontent.com/Predidit/KazumiRules/main/"
     static let proxyOrigins: Set<String> = ["api.bgm.tv", "next.bgm.tv", "lain.bgm.tv", "raw.githubusercontent.com"]
     static let ruleCandidateLimit = RuleEndpoint.allCases.count
 
@@ -12,7 +11,7 @@ enum PublicResourcePolicy {
         case .artwork:
             return PublicImageID(url) != nil
         case .ruleIndex, .ruleFile:
-            guard url.query == nil, url.deletingLastPathComponent().absoluteString == ruleRoot,
+            guard url.query == nil, url.deletingLastPathComponent().absoluteString == RuleEndpoint.officialRoot,
                 url.pathExtension == "json", let name = url.lastPathComponent.nonEmpty,
                 !name.contains(where: { "/\\%?#".contains($0) || $0.isNewline }), !name.contains(".."),
                 (try? RuleEndpoint.raw.request(name).url) == url
@@ -33,10 +32,10 @@ enum PublicResourcePolicy {
     static func redirect(_ original: URLRequest, to url: URL) -> URLRequest? {
         guard let from = original.url, from.host == "api.bgm.tv", url.host == "lain.bgm.tv",
             original.value(forHTTPHeaderField: "Accept") == "image/*",
-            RequestCategory.artwork.allowsAlternates(for: original)
+            RequestCategory.artwork.isEligible(original), PublicImageID(from) != nil
         else { return nil }
         var next = imageRequest(url)
-        guard RequestCategory.artwork.allowsAlternates(for: next),
+        guard RequestCategory.artwork.isEligible(next),
             let expected = PublicImageID(from), PublicImageID(url) == expected
         else { return nil }
         next.cachePolicy = original.cachePolicy

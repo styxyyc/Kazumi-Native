@@ -2,12 +2,12 @@ import CryptoKit
 import Foundation
 
 extension NetworkSnapshot {
-    public var ruleMode: RuleSourceMode { sources.rules }
+    public var ruleMode: RuleSourceMode { source(default: RuleSourceMode.automatic) }
 }
 
 extension CatalogRouting {
     public func setRuleMode(_ value: RuleSourceMode) {
-        selectSource(\.rules, value)
+        selectSource(value, default: RuleSourceMode.automatic)
     }
 }
 

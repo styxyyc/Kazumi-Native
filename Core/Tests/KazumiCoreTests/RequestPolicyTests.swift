@@ -3,6 +3,28 @@ import Testing
 @testable import KazumiCore
 
 @Suite struct RequestPolicyTests {
+    @Test func isolatedSourcePoliciesAndVersions() throws {
+        let policy = NetworkPolicy(
+            proxyOrigins: [], candidateLimit: { _ in 1 }, permits: { _, _ in false },
+            redirects: { _ in .none }, diagnosticTarget: { _, _ in nil })
+        let isolated = CatalogRouting(policy: policy)
+        let original = isolated.snapshot
+        let calendar = try Bangumi().request("/calendar")
+        #expect(!isolated.policy.allowsAlternates(.publicCatalog, for: calendar))
+        isolated.observedProxy(for: "api.bgm.tv", epoch: original.epoch)
+        #expect(!isolated.prefersOrigin("api.bgm.tv", snapshot: original))
+        isolated.setRuleMode(.raw)
+        let changed = isolated.snapshot
+        #expect(changed.epoch != original.epoch)
+        #expect(changed.transportEpoch == original.transportEpoch)
+        isolated.setRuleMode(.raw)
+        #expect(changed == isolated.snapshot)
+        isolated.setCatalogSources(try PublicCatalogSources(mode: .original, address: ""))
+        #expect(isolated.snapshot.ruleMode == .raw)
+        #expect(original.ruleMode == .automatic)
+        #expect(original.catalogSources.mode == .automatic)
+    }
+
     @Test func publicResourceAllowlist() throws {
         let api = Bangumi()
         let calendar = try api.request("/calendar")
@@ -130,7 +152,7 @@ import Testing
         defer { session.invalidateAndCancel() }
         let original = URLRequest(url: try WebAddress.checked("https://custom.example.invalid/rules/index.json"))
         for category: RequestCategory in [.ruleIndex, .customRepository, .ruleFile, .search, .customRepository] {
-            let (bytes, response) = try await SafeRedirects.bytes(for: original, in: session, managed: category)
+            let (bytes, response) = try await SafeRedirects.bytes(for: original, in: session, scope: .init(managed: category))
             defer { bytes.task.cancel() }
             let allowed = category == .customRepository
             #expect((response as? HTTPURLResponse)?.statusCode == (allowed ? 200 : 302))
@@ -140,7 +162,7 @@ import Testing
             let url = try WebAddress.checked("https://api.bgm.tv/v0/\(kind)/42/image?type=medium")
             let image = ArtworkRequestScheduler.imageRequest(url)
             for category: RequestCategory in [.artwork, .customRepository, .unknown, .publicCatalog] {
-                let (bytes, response) = try await SafeRedirects.bytes(for: image, in: session, managed: category)
+                let (bytes, response) = try await SafeRedirects.bytes(for: image, in: session, scope: .init(managed: category))
                 defer { bytes.task.cancel() }
                 let allowed = kind == "persons" && category == .artwork
                 #expect((response as? HTTPURLResponse)?.statusCode == (allowed ? 200 : 302))

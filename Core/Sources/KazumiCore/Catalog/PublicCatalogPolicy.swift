@@ -2,12 +2,12 @@ import Foundation
 import Synchronization
 
 extension NetworkSnapshot {
-    public var catalogSources: PublicCatalogSources { sources.catalog }
+    public var catalogSources: PublicCatalogSources { source(default: PublicCatalogSources()) }
 }
 
 extension CatalogRouting {
     public func setCatalogSources(_ value: PublicCatalogSources) {
-        selectSource(\.catalog, value)
+        selectSource(value, default: PublicCatalogSources())
     }
 }
 

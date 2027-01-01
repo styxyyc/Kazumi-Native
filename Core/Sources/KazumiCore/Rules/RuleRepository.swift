@@ -1,7 +1,7 @@
 import Foundation
 
 public struct RuleRepository: Sendable {
-    public static let official = PublicResourcePolicy.ruleRoot
+    public static let official = RuleEndpoint.officialRoot
     public let base: URL
     private let isDefault: Bool
     private let endpoints: [RuleEndpoint]
