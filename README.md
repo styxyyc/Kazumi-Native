@@ -86,6 +86,10 @@ Mac 包使用临时签名，未经 Apple 公证，系统可能阻止启动。请
 
 [安装步骤](使用说明.md#安装到设备) · [安装与升级自查](使用说明.md#安装与升级自查) · [历史安装包与校验值](Documentation/Releases.md)
 
+## Emby 媒体库（开发分支）
+
+三端从「设置 → Emby 媒体库」连接自己的 HTTPS 服务器，浏览电影和剧集、选择版本与轨道、继续观看。支持受控 MP4 与服务器提供的同源点播 HLS。详见[操作与限制](使用说明.md#emby-媒体库)。
+
 ## 技术架构
 
 - **界面与共享逻辑**　从[工程架构](ARCHITECTURE.md)了解 SwiftUI 界面与 Mac 窗口分工，再看[两个应用如何共用 KazumiCore](Documentation/AppleIntegration.md)。

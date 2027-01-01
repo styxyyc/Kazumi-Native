@@ -9,6 +9,7 @@ public struct HLSGrant: Sendable {
     let snapshot: NetworkSnapshot
     let token: PlaybackToken
     let resumeAt: Double?
+    var authorize: (@Sendable (inout URLRequest) throws -> Void)? = nil
 
     public static func hasPlaylistExtension(_ media: URL) -> Bool {
         ["m3u8", "m3u"].contains(media.pathExtension.lowercased())
@@ -140,6 +141,10 @@ struct HLSOrigin: Sendable {
                     url.fragment == nil, visited.insert(url).inserted
                 else { throw NetworkFailure(.policy) }
                 var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData)
+                if let authorize = grant.authorize {
+                    guard grant.rule == nil, WebAddress.sameOrigin(grant.root, url) else { throw NetworkFailure(.policy) }
+                    try authorize(&request)
+                }
                 request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
                 request.setValue(grant.rule?.userAgent ?? HTTPClient.userAgent, forHTTPHeaderField: "User-Agent")
                 request.httpShouldHandleCookies = false

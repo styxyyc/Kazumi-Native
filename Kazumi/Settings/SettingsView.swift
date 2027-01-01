@@ -21,6 +21,11 @@ struct SettingsView: View {
                     }
                 }.accessibilityIdentifier("settingsRules")
                 NavigationLink {
+                    EmbyHome()
+                } label: {
+                    row("Emby 媒体库", "play.rectangle.on.rectangle", .green)
+                }
+                NavigationLink {
                     PlayerPreferences()
                 } label: {
                     row("播放", "play.fill", .blue)
