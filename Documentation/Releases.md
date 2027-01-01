@@ -6,6 +6,12 @@
 
 正式发版先核对候选提交的主线三端结果。若托管机排队满 15 分钟仍未分配，按[同一提交的本机标准验收](CI.md#发版前最多排队-15-分钟)放行并记录未执行项。真实编译或测试失败须先修复。
 
+## 0.5.8 · 构建 42
+
+[Apple 统一发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.5.8) · [打包源码 eefb036ef766](https://github.com/styxyyc/Kazumi-Native/tree/eefb036ef76648d865e909521fcfba3ac795dd33) · [附件校验清单](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.5.8/SHA256SUMS.txt)
+
+Emby 媒体库初版支持使用公开 HTTPS 域名和服务器本地账号浏览媒体库，播放限同源受控 MP4 和同源点播 HLS。仅用模拟服务验证协议与状态，未用真实服务器、账号或真机实测，未验证跨设备进度同步。iPhone 和 iPad 共用未签名 IPA，Mac 提供临时签名的 DMG 与 ZIP。
+
 ## 0.5.7 · 构建 41
 
 [Apple 统一发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.5.7) · [打包源码 546ccd905318](https://github.com/styxyyc/Kazumi-Native/tree/546ccd9053187dcdf1391864d09bb08a1ab7db91) · [附件校验清单](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.5.7/SHA256SUMS.txt)
