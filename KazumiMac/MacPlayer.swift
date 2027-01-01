@@ -371,8 +371,8 @@ private struct MacPlayer: View {
     }
 
     private func applyVolume() {
-        engine.player.volume = Float(max(0, min(volume, 1)))
-        engine.player.isMuted = muted
+        engine.volume = Float(max(0, min(volume, 1)))
+        engine.muted = muted
     }
 
     private func reveal() {

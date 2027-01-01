@@ -74,7 +74,7 @@ import AVFoundation
                 UserDefaults.standard.string(forKey: "TestIntent") == "resume"
                     || arguments.contains("-observeEpisodeRestart")
             {
-                firstDisplayedTimeForUITest = engine.player.currentTime().seconds
+                firstDisplayedTimeForUITest = engine.currentSeconds
             }
             #endif
         }

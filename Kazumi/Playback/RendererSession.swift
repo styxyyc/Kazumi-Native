@@ -2,6 +2,18 @@ import Foundation
 import KazumiCore
 import Observation
 
+@MainActor protocol RendererPlayback: AnyObject {
+    var castURL: URL? { get }
+    #if DEBUG && (targetEnvironment(simulator) || os(macOS))
+    var testingRenderer: Bool { get }
+    #endif
+    var notice: String? { get set }
+    func prepareForRenderer() -> (position: Double, duration: Double)
+    func rendererChanged()
+    func updateSystem(playing: Bool?)
+    func returnedFromRenderer(position: Double, resume: Bool)
+}
+
 /// The user approves the handoff after identifying a device. The remote transport
 /// never starts just because a device was saved or a player sheet was opened.
 @MainActor @Observable
@@ -19,7 +31,7 @@ final class RendererSession {
     private(set) var unavailable = false
     private(set) var issue: String?
     @ObservationIgnored private let transport: any RendererTransport
-    @ObservationIgnored private weak var player: PlaybackSession?
+    @ObservationIgnored private weak var player: (any RendererPlayback)?
     @ObservationIgnored private var media: URL?
     @ObservationIgnored private var operation: Task<Void, Never>?
     @ObservationIgnored private var revision = UUID()
@@ -58,7 +70,7 @@ final class RendererSession {
         invalidate()
     }
 
-    func handoff(_ source: URL, from player: PlaybackSession) {
+    func handoff(_ source: URL, from player: any RendererPlayback) {
         guard stage == .ready, let device, player.castURL == source, WebAddress.allowed(source) else { return }
         #if DEBUG && (targetEnvironment(simulator) || os(macOS))
         if player.testingRenderer && device.address != .testDevice { return }
@@ -67,9 +79,7 @@ final class RendererSession {
         stage = .loading
         media = source
         self.player = player
-        player.prepareForRenderer()
-        let resume = player.engine.position
-        let length = player.engine.duration
+        let (resume, length) = player.prepareForRenderer()
         let key = revision
         operation = Task { [weak self, transport] in
             var sent = false
@@ -124,7 +134,7 @@ final class RendererSession {
             guard observed.uri != nil else {
                 unavailable = true
                 issue = Self.noIdentity
-                player?.updateSystem()
+                player?.updateSystem(playing: nil)
                 return
             }
             guard observed.matches(media) else { replaced(); return }
@@ -147,7 +157,7 @@ final class RendererSession {
             if failures >= 2 {
                 unavailable = true
                 issue = Self.errorText(error)
-                player?.updateSystem()
+                player?.updateSystem(playing: nil)
             }
         }
     }

@@ -3,6 +3,16 @@ import Network
 import KazumiCore
 import Observation
 
+@MainActor protocol RoomPlayback: AnyObject {
+    var canSynchronize: Bool { get }
+    var viewingState: ViewingState { get }
+    var editingPosition: Bool { get }
+    func prepareToSync() -> Float
+    func restoreSpeedAfterSync(_ speed: Float)
+    func follow(_ action: RoomUpdate)
+    func flash(_ text: String)
+}
+
 /// One user-initiated room, tied to the current episode. A room can never load media.
 @MainActor @Observable
 final class WatchTogether {
@@ -19,7 +29,7 @@ final class WatchTogether {
     @ObservationIgnored private var connection: SyncplayConnection?
     @ObservationIgnored private var listener: Task<Void, Never>?
     @ObservationIgnored private var watchdog: Task<Void, Never>?
-    @ObservationIgnored private weak var owner: PlaybackSession?
+    @ObservationIgnored private weak var owner: (any RoomPlayback)?
     @ObservationIgnored private var started = ContinuousClock.now
     @ObservationIgnored private var lastState = ContinuousClock.now
     @ObservationIgnored private var priorSpeed: Float?
@@ -39,7 +49,7 @@ final class WatchTogether {
     }
 
     func join(
-        _ room: SyncplayRoom, in player: PlaybackSession,
+        _ room: SyncplayRoom, in player: any RoomPlayback,
         connect: (SyncplayRoom) throws -> SyncplayConnection = { try SyncplayConnection(room: $0) }
     ) {
         guard !active, player.canSynchronize else { return }
@@ -47,10 +57,7 @@ final class WatchTogether {
         do {
             let link = try connect(room)
             owner = player
-            player.prepareToSync()
-            priorSpeed = player.engine.speed
-            player.engine.speed = 1
-            player.updateSystem(playing: false)
+            priorSpeed = player.prepareToSync()
             connection = link
             peer = SyncplayPeer(room: room)
             started = .now
@@ -87,7 +94,7 @@ final class WatchTogether {
         guard
             let change = try peer?.handle(
                 message, local: owner.viewingState, now: seconds,
-                editing: owner.seeking != nil)
+                editing: owner.editingPosition)
         else { return }
         if change.joined {
             phase = .joined
@@ -116,13 +123,13 @@ final class WatchTogether {
     }
 
     func localChange(seek: Bool) {
-        guard phase == .joined, let owner, owner.seeking == nil, let link = connection,
+        guard phase == .joined, let owner, !owner.editingPosition, let link = connection,
             let message = peer?.changed(owner.viewingState, seek: seek, now: seconds)
         else { return }
         link.send(message)
         lastAction =
             seek
-            ? "我 · 跳转至 " + MediaTime.string(owner.engine.position)
+            ? "我 · 跳转至 " + MediaTime.string(owner.viewingState.position)
             : (owner.viewingState.paused ? "我 · 暂停" : "我 · 播放")
     }
 
@@ -148,8 +155,7 @@ final class WatchTogether {
         lastAction = nil
         phase = error.map(Phase.failed) ?? .idle
         if let priorSpeed {
-            owner?.engine.speed = priorSpeed
-            owner?.updateSystem()
+            owner?.restoreSpeedAfterSync(priorSpeed)
         }
         priorSpeed = nil
         if error != nil { owner?.flash("一起看已断开") }

@@ -78,7 +78,7 @@ struct SeekPreview: View {
         let hls = engine.hasNetworkStream || package
         if hls {
             guard !session.renderer.active, !session.renderer.preparing, !session.picture.active,
-                !engine.player.isExternalPlaybackActive, !session.showingSheet, !session.locked
+                !engine.externalPlayback, !session.showingSheet, !session.locked
             else { return nil }
         }
         if engine.hasNetworkStream {

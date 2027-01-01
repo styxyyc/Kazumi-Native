@@ -106,3 +106,10 @@ Support 提供 JSON 值、基础错误与地址校验，错误展示由 Network 
 ## 应用状态与路由
 
 AppModel 保留媒体库、编辑版本与界面入口。[LibraryPersistence](Kazumi/App/LibraryPersistence.swift) 在主执行器上同步预留写入顺序，异步写入交给 LibraryDisk。合并和文件关联返回后在同一主执行器片段核对修订再发布或回滚。Mac 退出时循环取得最新快照，直到写入期间没有新修订。[PlaybackRouter](Kazumi/App/PlaybackRouter.swift) 持有可观察的弹层、播放队列和查源状态。取消后同时校验任务取消标志与查源对象身份，关闭弹层只消费一次待播队列或重新匹配请求。下载入队仍由应用处理。
+
+## 播放会话边界
+
+- [PlaybackSession](Kazumi/Playback/PlaybackSession.swift) 实现投屏、一起看、系统命令、计时器与网络路径各自的接口。协作者通过弱引用或短期回调请求操作。一起看进入和退出时的速度切换、投屏前暂停及计时到期行为由会话执行。
+- [AppleEngine](Kazumi/Playback/VideoEngine.swift) 读取播放时钟、卡顿、缓冲、外部播放与中继续播状态。会话与恢复协调器不直接操作 AVPlayer。系统视图、画面预览及系统事件订阅仍按需接触播放器。启动、候选接管和深度恢复仍需访问会话，拖动准备只接收是否保留备用播放器，选源计划接收播放代次与已解析地址。
+- 正常关闭必须调用 stop，保存进度并结束系统播放。遗漏关闭时，会话析构取消自有任务并拆除播放资源。RemotePlayback 析构只移除自己的命令注册，避免迟到的释放清空新会话的系统信息。画质处理失败通过已有回调上报。
+- iPhone 与 iPad 共用 Kazumi 应用目标。KazumiMac 通过同步目录复用 App 下的资料写入、播放路由及共享播放文件，手势与移动端播放器界面按工程排除列表区分。Core 的主机校验、单调时钟和播放阶段枚举在 Support，网络层无需导入目录和播放业务实现。

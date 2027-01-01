@@ -138,7 +138,7 @@ extension PlaybackSession {
     func recoveryFile(in library: MediaLibrary) -> SavedFile? {
         guard !queue.isTest, !track.url.isFileURL, !resolving, !recoveringSource,
             failure != nil, issue != nil, mp4ToConfirm == nil,
-            !renderer.active, !renderer.preparing, !engine.player.isExternalPlaybackActive
+            !renderer.active, !renderer.preparing, !engine.externalPlayback
         else { return nil }
         return library.entries[show.id]?.files[track.number]
     }

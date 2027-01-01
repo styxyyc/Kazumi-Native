@@ -43,6 +43,24 @@ final class PlaybackIntegrationTests: XCTestCase {
         XCTAssertNil(app.playback)
     }
 
+    func testDroppingSessionRetiresItsEngineWithoutExplicitStop() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let app = AppModel(store: path)
+        weak var commands: RemotePlayback?
+        var session: PlaybackSession?
+        do {
+            let remote = RemotePlayback()
+            commands = remote
+            session = PlaybackSession(queue: try XCTUnwrap(Playlist.diagnostic()), remote: remote)
+        }
+        let released = { [weak session] in session == nil }
+        let engine = try XCTUnwrap(session?.engine)
+        session?.start(app)
+        try await waitFor { engine.ready }
+        session = nil
+        try await waitFor { released() && commands == nil && !engine.hasItem }
+    }
+
     private func waitFor(timeout: Double = 12, _ condition: () -> Bool) async throws {
         let end = Date().addingTimeInterval(timeout)
         while !condition(), Date() < end { try await Task.sleep(for: .milliseconds(100)) }

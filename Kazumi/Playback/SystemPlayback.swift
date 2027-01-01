@@ -1,6 +1,7 @@
 import AVFoundation
 import AVKit
 import MediaPlayer
+import KazumiCore
 import SwiftUI
 
 #if os(iOS)
@@ -27,6 +28,16 @@ enum PlaybackAudio {
 }
 #endif
 
+@MainActor protocol RemotePlaybackTarget: AnyObject, Sendable {
+    var show: Show { get }
+    func play(_ enabled: Bool)
+    func toggle()
+    func selectAdjacent(next: Bool)
+    func jump(_ seconds: Double)
+    func seek(to time: Double)
+    func updateSystem(playing: Bool?)
+}
+
 @MainActor
 final class RemotePlayback {
     typealias Publish = @MainActor ([String: Any]?) -> Void
@@ -47,7 +58,7 @@ final class RemotePlayback {
         self.publish = publish
     }
 
-    func prepare(_ player: PlaybackSession) {
+    func prepare(_ player: any RemotePlaybackTarget) {
         #if DEBUG && os(macOS)
         guard !LocalFiles.verifyingPlayback else { return }
         #endif
@@ -63,23 +74,24 @@ final class RemotePlayback {
                 !Task.isCancelled, let self, let player
             else { return }
             self.artwork = NowPlayingCover(image)?.artwork()
-            player.updateSystem()
+            player.updateSystem(playing: nil)
         }
     }
 
-    func bind(_ player: PlaybackSession) {
+    func bind(_ player: any RemotePlaybackTarget) {
         #if DEBUG && os(macOS)
         guard !LocalFiles.verifyingPlayback else { return }
         #endif
+        guard tokens.isEmpty else { return }
         let center = MPRemoteCommandCenter.shared()
         handle(center.playCommand) { [weak player] in player?.play(true) }
         handle(center.pauseCommand) { [weak player] in player?.play(false) }
         handle(center.togglePlayPauseCommand) { [weak player] in player?.toggle() }
         handle(center.nextTrackCommand) { [weak player] in
-            if let player, player.hasNext { player.select(player.index + 1) }
+            player?.selectAdjacent(next: true)
         }
         handle(center.previousTrackCommand) { [weak player] in
-            if let player, player.hasPrevious { player.select(player.index - 1) }
+            player?.selectAdjacent(next: false)
         }
         let chosen = defaults.integer(forKey: "skipSeconds")
         let step = [5, 10, 15, 30].contains(chosen) ? chosen : 10
@@ -138,6 +150,12 @@ final class RemotePlayback {
         }
         publish(info)
     }
+    // A retiring owner may outlive the next player. Remove only our own targets.
+    isolated deinit {
+        artworkRequest?.cancel()
+        for (command, token) in tokens { command.removeTarget(token) }
+    }
+
     func unbind() {
         #if DEBUG && os(macOS)
         guard !LocalFiles.verifyingPlayback else { return }
@@ -152,15 +170,6 @@ final class RemotePlayback {
         }
         tokens = []
         publish(nil)
-    }
-}
-
-extension PlaybackSession {
-    // The native surface stays installed for every fallback. Its video feed
-    // handles transient display conditions such as PiP, heat and subtitles.
-    var enhanceOnlineVideo: Bool {
-        engine.resolution.enhanceOnline && engine.hasNetworkStream && engine.ready
-            && !engine.ended && !finished && issue == nil && !renderer.active && !renderer.preparing
     }
 }
 

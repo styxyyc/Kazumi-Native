@@ -119,7 +119,7 @@ struct PlaybackGestures: View {
     }
 
     private var localPlayback: Bool {
-        !session.picture.active && !session.renderer.active && !session.engine.player.isExternalPlaybackActive
+        !session.picture.active && !session.renderer.active && !session.engine.externalPlayback
     }
 
     private func swipe(_ size: CGSize) -> some Gesture {
@@ -146,7 +146,7 @@ struct PlaybackGestures: View {
                             from: value.startLocation, translation: value.translation, in: size,
                             brightness: localPlayback && value.startLocation.x < size.width / 2
                                 ? brightness.initial(in: rotation.scene) : nil,
-                            volume: CGFloat(session.engine.player.volume))
+                            volume: CGFloat(session.engine.volume))
                     }
                 }
                 if case let .level(control, start, _) = motion {
@@ -159,7 +159,7 @@ struct PlaybackGestures: View {
                             return
                         }
                     case .volume:
-                        session.engine.player.volume = Float(level)
+                        session.engine.volume = Float(level)
                     }
                     motion = .level(control, start: start, value: level)
                 } else if let time = motion?.preview(at: value.location, in: size, duration: session.engine.duration) {
