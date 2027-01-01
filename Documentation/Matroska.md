@@ -68,6 +68,8 @@ xcrun swiftc -swift-version 6 -parse-as-library -DDEBUG -module-cache-path .buil
 
 ## 可选的逐声道短片复测
 
-在干净的独立工作树中，若本机已有支持 libopenh264、AAC、AC-3 和 E-AC-3 编码的 ffmpeg，可在构建前执行 `python3 Scripts/DolbyPulseFixture.py /path/to/ffmpeg`。该工具仅生成离线测试片，应用和常规 CI 不依赖它。脚本拒绝覆盖同名文件。随后仅运行 KazumiTests 或 KazumiMacTests 下的 `DolbyPulseTests/testPlaybackAndRemux`。未生成样本时跳过此项。
+在干净的独立工作树中，若本机已有支持 libopenh264、AAC、AC-3 和 E-AC-3 编码的 ffmpeg，可在构建前执行 `python3 Scripts/DolbyPulseFixture.py /path/to/ffmpeg`。脚本先检查所有目标路径，拒绝覆盖同名文件。十份离线样片均生成且非空后，才把 [选测源码](../Scripts/DolbyPulseTests.swift) 复制到 KazumiTests。常规 CI 不包含这项测试。随后仅运行 KazumiTests 或 KazumiMacTests 下的 `DolbyPulseTests/testPlaybackAndRemux`。启用后缺少任一测试片会明确失败。
 
-生成器在 KazumiTests 下写入 6 个 pulse 开头的 MP4 和 4 个同源 MKV，测试后移出工作树，不提交媒体。每片 6 秒、48 kHz，首轮从 0.25 秒起每隔半秒在下一声道发出短音，低频声道用 75 Hz，其余用 600 Hz。第二轮从 3.25 秒起重复。画面每半秒闪白。测试在应用播放器静音状态检查时钟和前后定位，从所载资源单独读取 PCM，检查各通道首次过阈时间和两轮闪帧前后的明暗。系统通道顺序可随编码不同，按时间排序判断独立脉冲，不能据此确认扬声器接线、外设延迟或实际听感。
+测试后从 KazumiTests 移除本轮生成的 DolbyPulseTests.swift 副本、pulse{aac,ac3,eac3}{2,6}.mp4 和 pulse{ac3,eac3}{2,6}.mkv，保留 Scripts 中的原件。若中途失败，只清理本次新生成的文件。不要提交副本或媒体。
+
+每片 6 秒、48 kHz，首轮从 0.25 秒起每隔半秒在下一声道发出短音，低频声道用 75 Hz，其余用 600 Hz。第二轮从 3.25 秒起重复。画面每半秒闪白。测试在应用播放器静音状态检查时钟和前后定位，从所载资源单独读取 PCM，检查各通道首次过阈时间和两轮闪帧前后的明暗。系统通道顺序可随编码不同，按时间排序判断独立脉冲，不能据此确认扬声器接线、外设延迟或实际听感。

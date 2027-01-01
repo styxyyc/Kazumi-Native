@@ -1,7 +1,7 @@
 """Optional offline fixtures for DolbyPulseTests. Run from the project root before building.
 
 Pass an existing ffmpeg executable with libopenh264. No downloads or app dependencies.
-Only generated test files belong in the test target. Use a clean isolated worktree.
+Use a clean isolated worktree. Remove the generated media and test source after testing.
 """
 from pathlib import Path
 import argparse
@@ -33,6 +33,22 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("encoder", help="Path to the existing ffmpeg executable")
     args = parser.parse_args()
-    for audio_codec in ("aac", "ac3", "eac3"):
-        for channel_count in (2, 6):
-            generate(args.encoder, audio_codec, channel_count)
+    source = Path(__file__).with_name("DolbyPulseTests.swift")
+    target = Path("KazumiTests") / source.name
+    cases = [(codec, count) for codec in ("aac", "ac3", "eac3") for count in (2, 6)]
+    media = [
+        target.parent / f"pulse{codec}{count}.{ext}"
+        for codec, count in cases
+        for ext in (("mp4",) if codec == "aac" else ("mp4", "mkv"))
+    ]
+    for path in [target, *media]:
+        if path.exists() or path.is_symlink():
+            parser.error(f"拒绝覆盖已有文件 {path}")
+    template = source.read_bytes()
+    for audio_codec, channel_count in cases:
+        generate(args.encoder, audio_codec, channel_count)
+    for path in media:
+        if not path.is_file() or not path.stat().st_size:
+            parser.error(f"测试片生成失败 {path}")
+    with target.open("xb") as output:
+        output.write(template)

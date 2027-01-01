@@ -6,14 +6,13 @@ import XCTest
 @MainActor final class DolbyPulseTests: XCTestCase {
     func testPlaybackAndRemux() async throws {
         let bundle = Bundle(for: Self.self)
-        guard bundle.url(forResource: "pulseaac2", withExtension: "mp4") != nil else {
-            throw XCTSkip("需要本地生成的逐声道测试片")
-        }
         for (codec, id) in [("aac", kAudioFormatMPEG4AAC), ("ac3", kAudioFormatAC3), ("eac3", kAudioFormatEnhancedAC3)] {
             for count in [2, 6] {
                 for ext in codec == "aac" ? ["mp4"] : ["mp4", "mkv"] {
                     let name = "pulse\(codec)\(count)"
-                    let file = try XCTUnwrap(bundle.url(forResource: name, withExtension: ext))
+                    let file = try XCTUnwrap(
+                        bundle.url(forResource: name, withExtension: ext), "缺少逐声道测试片 \(name).\(ext)"
+                    )
                     let temp = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".mp4")
                     defer { if ext == "mkv" { try? FileManager.default.removeItem(at: temp) } }
                     do {
