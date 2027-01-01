@@ -34,7 +34,7 @@ compile_verifier() {
         exit 1
     fi
     nice -n 15 xcrun --sdk macosx swiftc -parse-as-library -j 2 -swift-version 6 \
-        -target "$(uname -m)-apple-macosx26.0" -I "$products" -Xcc "-fmodule-map-file=$map" \
+        -target "$(uname -m)-apple-macosx26.0" -I "$products" -I "$products/include" -Xcc "-fmodule-map-file=$map" \
         -Xlinker -rpath -Xlinker "$library" "$library/KazumiMac.debug.dylib" \
         Scripts/VerifyMacUpgrade.swift -o "$work/$phase"
 }
