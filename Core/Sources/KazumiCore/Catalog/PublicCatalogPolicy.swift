@@ -81,7 +81,7 @@ enum PublicCatalogPolicy {
         default:
             throw NetworkFailure(.policy)
         }
-        guard sources.mode != .original, let base = sources.mirror, category.allowsAlternates(for: original)
+        guard category.allowsAlternates(for: original), let base = sources.mirrorBase(for: url)
         else { return [original] }
         guard var destination = URLComponents(url: base, resolvingAgainstBaseURL: false),
             let parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
@@ -122,15 +122,24 @@ extension Bangumi {
         let candidates = sources.map { source in
             RequestCandidate<Result>(host: source.url?.host ?? "") { snapshot, budget in
                 let started = Date()
+                #if canImport(KazumiECH)
+                let data = try await http.catalogPayload(source, category: category, snapshot: snapshot, budget: budget)
+                #else
                 let data = try await http.fetch(source, category: category, snapshot: snapshot, budget: budget)
+                #endif
                 let value = try validate(JSONValue(data: data.data))
                 try budget.check()
-                let target: NetworkDiagnostic.Target = source.url == request.url ? .catalog : .catalogMirror
+                let target: NetworkDiagnostic.Target =
+                    data.usedAlternateTransport ? .catalogECH : (source.url == request.url ? .catalog : .catalogMirror)
                 return ValidatedResponse(value: (value, data.cacheExpiry(at: started), target))
             }
         }
         let time = op.budget.remaining
-        let overall = op.budget.limited(to: max(time / 2, time - reserve))
+        // Next's fallback is a search at the original host. Give the public
+        // mirror time to finish when that host is also unreachable.
+        let builtIn = sources.count > 1 && policy.mirror == nil
+        let reserved = builtIn && request.url?.host == "next.bgm.tv" ? min(reserve, .seconds(1)) : reserve
+        let overall = op.budget.limited(to: max(time / 2, time - reserved))
         let canRetry =
             retry && request.httpMethod == "GET" && sources.count == 1 && category.allowsAlternates(for: request)
             && time >= .seconds(1)
@@ -140,7 +149,7 @@ extension Bangumi {
             // cutting it short. Only a distinct fallback gets reserved time.
             winner = try await http.executor.run(
                 candidates, original: request, category: category, service: .catalog,
-                snapshot: op.snapshot, budget: overall, hedgeAfter: .milliseconds(800),
+                snapshot: op.snapshot, budget: overall, hedgeAfter: .milliseconds(builtIn ? 300 : 800),
                 preferFirst: policy.mode == .preferMirror)
         } catch {
             try Task.checkCancellation()
@@ -158,5 +167,19 @@ extension Bangumi {
         guard op.current else { throw CancellationError() }
         op.accept(winner.target, expiry: winner.expiry)
         return winner.value
+    }
+}
+
+extension ArtworkRequestScheduler {
+    public static func catalog(http: HTTPClient) -> Self {
+        #if canImport(KazumiECH)
+        var scheduler = Self(http: http)
+        scheduler.originReader = { request, snapshot, budget in
+            try await http.catalogPayload(request, category: .artwork, snapshot: snapshot, budget: budget)
+        }
+        return scheduler
+        #else
+        return Self(http: http)
+        #endif
     }
 }

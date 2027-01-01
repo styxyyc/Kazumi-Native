@@ -89,14 +89,6 @@ public final class SafeRedirects: NSObject, URLSessionTaskDelegate, Sendable {
     }
 }
 
-struct HTTPPayload: Sendable {
-    let data: Data
-    var cacheControl: String?
-    var age: String?
-    var expires: String?
-    var serverDate: String?
-}
-
 public final class HTTPClient: Sendable {
     #if os(macOS)
     public static let userAgent = "KazumiNative/Kazumi-Mac/0.1 (macOS)"
@@ -129,7 +121,8 @@ public final class HTTPClient: Sendable {
     typealias Transport = @Sendable (URLRequest, NetworkSnapshot) async throws -> HTTPPayload
     private let transport: Transport?
     public let cache: URLCache
-    private let measurements: DiagnosticMetrics?
+    let measurements: DiagnosticMetrics?
+    var allowsPublicTransport: Bool { transport == nil && !privateSession && !temporaryCookies }
 
     /// A fresh in-memory pool for an explicit probe. Reuse the same circuit
     /// breaker and rate limits as the application without inheriting cookies.

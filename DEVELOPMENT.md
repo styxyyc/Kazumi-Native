@@ -4,6 +4,14 @@
 
 以下内容供修改源码和运行测试的开发者使用。安装请参阅[当前正式版下载与校验](README.md#安装到设备)。iPhone 和 iPad 的 IPA 需重签后侧载。
 
+## 原站 ECH 与封版构建
+
+普通开发可直接使用 SwiftPM，不下载第三方依赖。未准备静态库时仍有 URLSession 和公开镜像，界面隐藏 ECH 说明。需要原站加密握手时，先关闭已打开的工程，在 Apple 芯片 Mac 上把 [Darwin SDK v0.1.2](https://github.com/ech-research/libechhttp-darwin-build/releases/tag/v0.1.2) 的三份 libechhttp-deps 归档放入 Core/.builds，再执行 `python3 Scripts/ECH/prepare.py`。显式加 `--download` 才允许补取缺失的固定归档。脚本核对[固定摘要来源](https://github.com/ech-research/ech_http/blob/main/lib/src/build_support/dependencies.json)和三份许可，在解压副本中等长映射上游构建路径，再由本地 SDK 编译桥接并检查 Mac、iOS 真机和模拟器的 arm64 切片。归档和约 101 MiB 的 Core/.builds/KazumiECH.xcframework 均不入 Git。
+
+封版时在各条本机检查命令前设 `KAZUMI_SEAL=1`，例如 `KAZUMI_SEAL=1 bash Scripts/CI/check.sh core`。可用 `KAZUMI_ECH_ARCHIVES` 指定固定归档所在目录。此模式在 SwiftPM 解析前重新准备三切片，Core 检查禁用清单缓存并要求 ECH 边界用例实际通过。若之前已解析过无库版本，请重新解析 Xcode 包，定向验证使用 `xcrun swift test --manifest-cache none --package-path Core --filter echRespectsOriginProxyAndPrivacyBoundaries`，确认执行一项。不要把无匹配测试当成通过。
+
+正式打包和本地演练均从归档源码独立编译桥接，不复制工作区的生成库。本地只读固定归档，托管标签构建允许按固定地址补取缺件。缺件、验哈希失败、许可缺失或准备失败均中止。应用包核对 ECH 链接标识和[第三方许可](THIRD_PARTY_LICENSES.md)。
+
 ## Apple 三端检查
 
 版本与构建号集中在 [Versions.xcconfig](Config/Versions.xcconfig)。参见[发布演练和校验步骤](Documentation/Releases.md#开发者验证)及[新装、升级与回读](Documentation/Releases.md#复现覆盖升级)。

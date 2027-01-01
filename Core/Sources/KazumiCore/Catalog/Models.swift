@@ -105,9 +105,14 @@ public struct Show: Codable, Hashable, Identifiable, Sendable {
     }
 
     public static func picture(_ value: String) -> URL? {
-        guard var parts = URLComponents(string: value), let host = parts.host,
-            host == "bgm.tv" || host.hasSuffix(".bgm.tv") || host.hasSuffix(".bangumi.tv")
-        else { return nil }
+        guard var parts = URLComponents(string: value), let host = parts.host else { return nil }
+        if host == "lain.agm.lat" {
+            // Keep the user's independent artwork policy and canonical cache key.
+            parts.host = "lain.bgm.tv"
+            guard let original = parts.url, PublicImageID(original) != nil else { return nil }
+            return original
+        }
+        guard host == "bgm.tv" || host.hasSuffix(".bgm.tv") || host.hasSuffix(".bangumi.tv") else { return nil }
         parts.scheme = "https"
         return parts.url.flatMap { WebAddress.allowed($0) ? $0 : nil }
     }

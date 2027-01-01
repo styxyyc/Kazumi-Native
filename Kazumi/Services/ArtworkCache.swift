@@ -66,7 +66,7 @@ actor ArtworkCache {
     init(routing: CatalogRouting = .shared, responseCache: URLCache? = nil, fetch: Fetch? = nil) {
         // A custom route must never be checked against the global client's epoch.
         let http = routing === CatalogRouting.shared ? HTTPClient.shared : HTTPClient(routing: routing)
-        self.scheduler = ArtworkRequestScheduler(http: http)
+        self.scheduler = ArtworkRequestScheduler.catalog(http: http)
         self.responseCache = responseCache ?? http.cache
         self.routing = routing
         self.epoch = routing.snapshot.epoch

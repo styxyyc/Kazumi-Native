@@ -5,6 +5,11 @@ unset KAZUMI_NETWORK_TESTS KAZUMI_RULES_DIR
 if [[ -z "${DEVELOPER_DIR:-}" && -d /Applications/Xcode_27.3.app/Contents/Developer ]]; then
     export DEVELOPER_DIR=/Applications/Xcode_27.3.app/Contents/Developer
 fi
+manifest_cache=shared
+if [[ "${KAZUMI_SEAL:-0}" == 1 && "$1" != release ]]; then
+    manifest_cache=none
+    python3 Scripts/ECH/prepare.py --archives "${KAZUMI_ECH_ARCHIVES:-Core/.builds}"
+fi
 xcodebuild -version
 xcrun swift --version
 xcodebuild -showsdks
@@ -14,10 +19,10 @@ case "$1" in
     core)
         python3 Scripts/CI/project.py
         echo "仅离线测试。联网目录及未提供的外部规则样本单列为跳过。"
-        xcrun swift test --package-path Core --scratch-path .builds/core --jobs 2 \
+        xcrun swift test --manifest-cache "$manifest_cache" --package-path Core --scratch-path .builds/core --jobs 2 \
             --xunit-output "$PWD/.builds/core.xml"
         python3 Scripts/CI/core_results.py .builds/core-swift-testing.xml
-        xcrun swift build --package-path Core -c release --scratch-path .builds/core --jobs 2
+        xcrun swift build --manifest-cache "$manifest_cache" --package-path Core -c release --scratch-path .builds/core --jobs 2
         python3 Scripts/CI/fixture.py
         ;;
     phone|pad)

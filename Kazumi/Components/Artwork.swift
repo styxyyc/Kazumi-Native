@@ -3,7 +3,7 @@ import SwiftUI
 
 struct ArtworkNetworkPreferences: DynamicProperty {
     static let permissionKey = "allowPublicImageAcceleration.v1"
-    static let noticeKey = "publicSources.disclosed.v2"
+    static let noticeKey = "publicSources.disclosed.v3"
     @AppStorage(ArtworkNetworkPreferences.noticeKey) private var shown = false
     @AppStorage("imageMode") var mode = "automatic"
     @AppStorage(ArtworkNetworkPreferences.permissionKey) var permitted = true

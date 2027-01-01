@@ -20,7 +20,8 @@ public struct NetworkDiagnostic: Sendable, Equatable {
     }
 
     public enum Target: String, Sendable, CaseIterable {
-        case catalog = "资料 1", catalogMirror = "资料 2 自定义镜像", original = "图片 1", accelerated = "图片 2"
+        case catalogECH = "资料 1 原站 ECH"
+        case catalog = "资料 1", catalogMirror = "资料 2 公开镜像", original = "图片 1", accelerated = "图片 2"
         case github = "规则 1 GitHub Raw", gitCode = "规则 2 GitCode", jsDelivr = "规则 3 jsDelivr"
         case ghProxy = "规则 4 gh-proxy", ghFast = "规则 5 ghfast"
         case custom = "自定义 1", player = "当前视频", relay = "受控回环", local = "本地文件", unknown = "未知"
