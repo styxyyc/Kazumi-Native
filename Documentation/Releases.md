@@ -6,6 +6,12 @@
 
 正式发版先核对候选提交的主线三端结果。若托管机排队满 15 分钟仍未分配，按[同一提交的本机标准验收](CI.md#发版前最多排队-15-分钟)放行并记录未执行项。真实编译或测试失败须先修复。
 
+## 0.6.0 · 构建 44
+
+[Apple 统一发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.6.0) · [打包源码 f54a44db446f](https://github.com/styxyyc/Kazumi-Native/tree/f54a44db446fce817e972e656a339f09d12b1707) · [附件校验清单](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.6.0/SHA256SUMS.txt)
+
+自动模式可在 Bangumi 与公开镜像之间切换。系统明确允许直发且原站连接失败等条件满足时，可对限定的公开请求尝试 ECH。镜像仍可能超时，未验证整机纯直连或应用自动触发。iPhone 和 iPad 共用未签名 IPA，Mac 提供临时签名的 DMG 与 ZIP。
+
 ## 0.5.9 · 构建 43
 
 [Apple 统一发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.5.9) · [打包源码 7f16a5cb7434](https://github.com/styxyyc/Kazumi-Native/tree/7f16a5cb743463a2b599b925343009af277ef3c1) · [附件校验清单](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.5.9/SHA256SUMS.txt)
