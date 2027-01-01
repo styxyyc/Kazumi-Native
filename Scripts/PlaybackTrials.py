@@ -106,7 +106,7 @@ def mac_command(reuse):
     destination = OUTPUT / "PlaybackTrials"
     run("nice", "-n", "15", "xcrun", "--sdk", "macosx", "swiftc", "-parse-as-library", "-j", "2",
         "-D", "DEBUG", "-D", "PLAYBACK_COMMAND_LINE", "-swift-version", "6", "-target", platform.machine() + "-apple-macosx26.0",
-        "-I", products, "-Xcc", "-fmodule-map-file=" + str(module_map),
+        "-I", products, "-I", products / "include", "-Xcc", "-fmodule-map-file=" + str(module_map),
         "-Xlinker", "-rpath", "-Xlinker", library, library / "KazumiMac.debug.dylib",
         "Scripts/PlaybackTrials.swift", "KazumiMacTests/PlaybackCancellationTests.swift",
         *[f"KazumiTests/{p}.swift" for p in SUPPORT], "-o", destination)

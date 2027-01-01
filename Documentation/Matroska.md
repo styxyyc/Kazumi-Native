@@ -41,9 +41,9 @@
 ```sh
 xcrun swift test --package-path Core --scratch-path .builds/core
 xcrun swiftc -swift-version 6 -parse-as-library -DDEBUG -module-cache-path .builds/swiftCache \
-  -I .builds/core/out/Products/Debug \
+  -I .builds/core/out/Products/Debug -I .builds/core/out/Products/Debug/include \
   -Xcc -fmodule-map-file=.builds/core/out/Intermediates.noindex/GeneratedModuleMaps/CXPath.modulemap \
-  -L .builds/core/out/Products/Debug -lKazumiCore -lxml2 \
+  -L .builds/core/out/Products/Debug -lKazumiCore -lxml2 -lc++ -framework SystemConfiguration \
   Kazumi/Services/Matroska*.swift Scripts/VerifyMatroska.swift -o .builds/VerifyMatroska
 .builds/VerifyMatroska
 .builds/VerifyMatroska --hevc
