@@ -66,7 +66,7 @@
         AB0000000000000000000017 = {isa = PBXFileReference; lastKnownFileType = folder; path = Core; sourceTree = "<group>"; };
         AB0000000000000000000020 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
         AB0000000000000000000021 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (AB0000000000000000000032,); runOnlyForDeploymentPostprocessing = 0; };
-        AB0000000000000000000022 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+        AB0000000000000000000022 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (AD0000000000000000000015,); runOnlyForDeploymentPostprocessing = 0; };
         AB0000000000000000000023 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
         AB0000000000000000000024 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
         AB0000000000000000000025 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
@@ -284,6 +284,7 @@
         AD0000000000000000000003 = {isa = PBXFileReference; lastKnownFileType = text; path = "NOTICE.md"; sourceTree = "<group>"; };
         AD0000000000000000000013 = {isa = PBXBuildFile; fileRef = AD0000000000000000000003; };
         AD0000000000000000000004 = {isa = PBXFileReference; lastKnownFileType = text; path = "THIRD_PARTY_LICENSES.md"; sourceTree = "<group>"; };
+        AD0000000000000000000015 = {isa = PBXBuildFile; fileRef = AD0000000000000000000004; };
         AD0000000000000000000014 = {isa = PBXBuildFile; fileRef = AD0000000000000000000004; };
         AC0000000000000000000041 = {isa = XCConfigurationList; buildConfigurations = (AC0000000000000000000052, AC0000000000000000000053,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
         AC0000000000000000000052 = {

@@ -97,6 +97,10 @@ def check_app(plan, platform, app, source):
     for name in required:
         if not (resources / name).is_file() or not (resources / name).stat().st_size:
             raise ValueError(f"应用缺少必要资源 {name}")
+    if digest(resources / "THIRD_PARTY_LICENSES.md") != digest(source / "THIRD_PARTY_LICENSES.md"):
+        raise ValueError("随包第三方许可与源码不一致")
+    if b"crypto.cloudflare.com" not in binary.read_bytes():
+        raise ValueError("正式构建缺少 ECH 原站传输，停止打包")
     if digest(resources / "Dusk.mp4") != digest(source / "Kazumi/Resources/Dusk.mp4"):
         raise ValueError("随包样片与源码不一致")
     if any(path.suffix in (".xctest", ".dylib", ".framework") or "PlugIns" in path.parts for path in files):

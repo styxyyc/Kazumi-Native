@@ -1,8 +1,14 @@
 import Foundation
 
-/// A user-provided public Bangumi-compatible endpoint. The prefix is local
+/// Public Bangumi sources. An optional user-supplied prefix is local
 /// configuration and is never sent to diagnostics or attached to account calls.
 public struct PublicCatalogSources: Equatable, Sendable {
+    #if canImport(KazumiECH)
+    public static let supportsECH = true
+    #else
+    public static let supportsECH = false
+    #endif
+
     public enum Mode: String, CaseIterable, Sendable {
         case automatic, original, preferMirror
         public var label: String {
@@ -13,8 +19,26 @@ public struct PublicCatalogSources: Equatable, Sendable {
             }
         }
     }
-    public let mode: Mode
+    public private(set) var mode: Mode
     public let mirror: URL?
+
+    public var originalOnly: Self {
+        var copy = self
+        copy.mode = .original
+        return copy
+    }
+
+    // The operator publishes separate API and Next hosts for client integration.
+    // https://bangumi.tv/group/topic/462456
+    func mirrorBase(for origin: URL) -> URL? {
+        guard mode != .original else { return nil }
+        if let mirror { return mirror }
+        switch origin.host {
+        case "api.bgm.tv": return URL(string: "https://api.agm.lat/")
+        case "next.bgm.tv": return URL(string: "https://next.agm.lat/")
+        default: return nil
+        }
+    }
 
     public init() {
         mode = .automatic
@@ -25,7 +49,6 @@ public struct PublicCatalogSources: Equatable, Sendable {
         self.mode = mode
         let input = address.trimmed
         if input.isEmpty {
-            guard mode != .preferMirror else { throw MediaError.message("请先填写公开镜像地址。") }
             mirror = nil
             return
         }

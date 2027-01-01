@@ -1,0 +1,4 @@
+module KazumiECH {
+    header "KazumiECH.h"
+    export *
+}

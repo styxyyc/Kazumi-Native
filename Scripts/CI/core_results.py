@@ -17,6 +17,10 @@ def summarize(root, network=False):
         if skipped or {case.get("name") for case in cases} != PUBLIC:
             raise ValueError("公开服务抽检未完整运行")
         return f"公开服务抽检通过 {len(cases)} 项，0 跳过。"
+    if os.getenv("KAZUMI_SEAL") == "1" and not any(
+            case.get("name") == "echRespectsOriginProxyAndPrivacyBoundaries()" and case.find("skipped") is None
+            for case in cases):
+        raise ValueError("封版未实际执行 ECH 边界测试")
     unexpected = set(skipped) - PUBLIC - {"upstreamCorpus()", "activeRuleSamples()"}
     if unexpected:
         raise ValueError(f"有预期外的跳过项：{sorted(unexpected)}")

@@ -123,6 +123,10 @@ def produce(plan, folder, work):
     with ZipFile(archive) as package:
         package.extractall(work)
     source = work / prefix
+    # Build the bridge from the archived commit before SwiftPM sees the isolated package.
+    archives = Path(os.environ.get("KAZUMI_ECH_ARCHIVES", ROOT / "Core/.builds")).resolve()
+    download = ["--download"] if os.getenv("GITHUB_ACTIONS") == "true" else []
+    run("python3", "Scripts/ECH/prepare.py", "--archives", archives, *download, cwd=source)
     asset_args = ["--mac"] if plan.platforms == ("macos",) else []
     run("python3", "Scripts/PrepareAssets.py", *asset_args, cwd=source)
     for platform in plan.platforms:

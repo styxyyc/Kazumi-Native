@@ -4,7 +4,7 @@
 
 | 能力 | 原始路径和机制 | 原生方案、依赖与限制 | 难度 | 验收 |
 |---|---|---|---|---|
-| 推荐与热榜 | request/apis/bangumi_api，pages/popular，Next 热度与 v0 搜索 | 首页热榜可从 Bangumi Next 或用户配置的兼容镜像获取。遇到超时等情况可改用官方 v0 热度搜索。请求均[跟随系统或使用指定代理](使用说明.md#网络范围) | 中 | 非空真实海报，断网反馈 |
+| 推荐与热榜 | request/apis/bangumi_api，pages/popular，Next 热度与 v0 搜索 | 首页热榜可从 Bangumi Next、agm.lat 公开镜像或用户配置的兼容镜像获取。遇到超时等情况可改用官方 v0 热度搜索。请求均[跟随系统或使用指定代理](使用说明.md#网络范围) | 中 | 非空真实海报，断网反馈 |
 | 搜索筛选和历史 | pages/search，repositories/search_history_repository，Dio POST | searchable、去抖、分页、时间与标签过滤 | 中 | 无旧查询覆盖，重启保留 |
 | 以图搜番 | request/apis/trace_api，trace.moe 上传图片 | PhotosPicker 或文件，上传需用户主动选择 | 中 | 仅发送选定图片，明确限流 |
 | 元数据和评分 | pages/info，modules/bangumi，角色、职员、关联、评论 | Bangumi 公开条目、人物、关系、分集，额外接口隔离失败 | 中 | 缺字段可看，相关条目可跳转 |

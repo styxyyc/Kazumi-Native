@@ -26,6 +26,7 @@ private actor CatalogServer {
 
     nonisolated func api(clock: NetworkTestClock? = nil, route: CatalogRoute = .system) -> Bangumi {
         let router = CatalogRouting(route)
+        router.setCatalogSources(PublicCatalogSources().originalOnly)
         let timer = clock?.clock ?? NetworkClock()
         let http = HTTPClient(routing: router, clock: timer, transport: { try await self.send($0, $1) })
         return Bangumi(
@@ -34,6 +35,55 @@ private actor CatalogServer {
 }
 
 @Suite struct CatalogRecoveryTests {
+    #if canImport(KazumiECH)
+    @Test func echRespectsOriginProxyAndPrivacyBoundaries() throws {
+        let routing = CatalogRouting()
+        let api = Bangumi()
+        let request = try api.request("/calendar")
+        #expect(CatalogECH.eligible(request, snapshot: routing.snapshot))
+        let cover = try WebAddress.checked("https://lain.bgm.tv/pic/cover/l/ab/cd/42_test.jpg")
+        #expect(CatalogECH.eligible(URLRequest(url: cover), snapshot: routing.snapshot))
+        let unknown = try WebAddress.checked("https://lain.bgm.tv/private/file")
+        #expect(!CatalogECH.eligible(URLRequest(url: unknown), snapshot: routing.snapshot))
+        let account = try api.request("/v0/me", token: "fixture")
+        #expect(!CatalogECH.eligible(account, snapshot: routing.snapshot))
+        #expect(!CatalogECH.eligible(try api.request("/v0/me"), snapshot: routing.snapshot))
+        let params = ["limit":"24", "offset":"0"]
+        let trending = try api.request("/v0/search/subjects", parameters: params, body: SearchOptions(sort: .heat).body)
+        #expect(CatalogECH.eligible(trending, snapshot: routing.snapshot))
+        let typed = try api.request("/v0/search/subjects", parameters: params, body: SearchOptions("fixture").body)
+        #expect(!CatalogECH.eligible(typed, snapshot: routing.snapshot))
+        let mirror = try #require(PublicCatalogPolicy.candidates(for: request, category: .publicCatalog).last)
+        #expect(!CatalogECH.eligible(mirror, snapshot: routing.snapshot))
+        routing.setCatalogSources(PublicCatalogSources().originalOnly)
+        #expect(!CatalogECH.eligible(request, snapshot: routing.snapshot))
+        routing.setCatalogSources(.init())
+        routing.select(.proxy(try CatalogProxy(kind: .http, host: "proxy.example.org", port: 8080)))
+        #expect(!CatalogECH.eligible(request, snapshot: routing.snapshot))
+        routing.select(.invalid)
+        #expect(!CatalogECH.eligible(request, snapshot: routing.snapshot))
+    }
+    #endif
+
+    @Test func automaticCatalogRecoversUsingTheMatchingPublicHost() async throws {
+        let server = CatalogServer([.failure(.init(.connect)), .success(#"{"id":42,"name":"条目"}"#)])
+        let api = Bangumi(http: HTTPClient(routing: CatalogRouting()) { try await server.send($0, $1) })
+        #expect(try await api.detail(42).id == 42)
+        #expect(await server.calls.map(\.url?.host) == ["api.bgm.tv", "api.agm.lat"])
+        let next = try api.request("/p1/trending/subjects", parameters: ["limit": "24"], next: true)
+        let requests = try PublicCatalogPolicy.candidates(for: next, category: .publicCatalog)
+        #expect(requests.last?.url?.absoluteString == "https://next.agm.lat/p1/trending/subjects?limit=24")
+        let cover = "https://lain.agm.lat/r/400/pic/cover/l/ab/cd/42_test.jpg"
+        #expect(Show.picture(cover)?.host == "lain.bgm.tv")
+        #expect(Show.picture(cover + "?token=sample") == nil)
+        let preferred = try PublicCatalogSources(mode: .preferMirror, address: "")
+        let prioritized = try PublicCatalogPolicy.candidates(for: next, category: .publicCatalog, sources: preferred)
+        #expect(prioritized == Array(requests.reversed()))
+        let search = try api.request("/search/subject/private")
+        #expect(try PublicCatalogPolicy.candidates(for: search, category: .search) == [search])
+        #expect(try PublicCatalogPolicy.candidates(for: next, category: .publicCatalog, sources: PublicCatalogSources().originalOnly) == [next])
+    }
+
     @Test func publicMirrorBuildsOnlyAnonymousWhitelistedGETs() throws {
         let api = Bangumi()
         let policy = try PublicCatalogSources(mode: .preferMirror, address: "https://read.example.org/public")
@@ -137,6 +187,7 @@ private actor CatalogServer {
             }
         }
         let routing = CatalogRouting()
+        routing.setCatalogSources(PublicCatalogSources().originalOnly)
         let client = HTTPClient(routing: routing, clock: timer, transport: { try await server.send($0, $1) })
         let op = CatalogOperation(routing: routing, budget: .init(.seconds(8), clock: timer))
         #expect(try await Bangumi(http: client, operation: op).detail(42).id == 42)

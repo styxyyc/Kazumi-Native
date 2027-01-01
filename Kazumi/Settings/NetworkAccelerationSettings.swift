@@ -13,10 +13,14 @@ struct PublicNetworkNotice: View {
         if !shown || visible {
             VStack(alignment: .leading, spacing: 6) {
                 Text("公开内容加速").font(.headline)
-                Text("公开图片可由 wsrv.nl 加载。默认规则可由 GitHub Raw、GitCode、jsDelivr、gh-proxy 或 ghfast 提供。可在“网络与缓存”分别调整。")
+                Text("公开番剧资料可由 agm.lat 镜像提供，搜索和账号仅用原站。公开图片可由 wsrv.nl 加载。默认规则可由 GitHub Raw、GitCode、jsDelivr、gh-proxy 或 ghfast 提供。可在“网络与缓存”分别调整。")
                     .font(.footnote).fixedSize(horizontal: false, vertical: true)
+                if PublicCatalogSources.supportsECH {
+                    Text("自动模式可向阿里公共 DNS 获取原站加密握手配置。").font(.footnote)
+                }
                 HStack {
-                    Button("图片与默认规则仅用原站") {
+                    Button("公开内容仅用原站") {
+                        app.network.selectCatalogSources(app.network.catalogSources.originalOnly)
                         artwork.selection = .original
                         app.network.selectRuleMode(.raw)
                         let options = artwork.options
@@ -155,7 +159,10 @@ private struct CatalogSourceSettings: View {
                 .pickerStyle(.inline)
                 .accessibilityIdentifier("catalogSourceChoice")
             } footer: {
-                Text("默认使用 Bangumi 官方接口。填写镜像后，自动模式会参考近期请求结果。优先镜像不可用时可尝试原站。")
+                Text("自动模式可在 Bangumi 原站和 agm.lat 公开镜像间切换。填写地址可替代内置镜像。选择“仅官方原站”即可关闭镜像。")
+                if PublicCatalogSources.supportsECH {
+                    Text("自动模式未填自定义地址时，系统确认无需代理且原站连接失败，可用 ECH 加密握手重连原站。自动图片加速也可对公开原图使用 ECH。阿里公共 DNS 只收到固定配置域名。选择“仅官方原站”可同时停用此项。")
+                }
             }
             Section {
                 TextField("https://example.org/bangumi/", text: $address)
@@ -163,9 +170,8 @@ private struct CatalogSourceSettings: View {
                     .accessibilityLabel("公开 HTTPS 镜像地址")
                     .accessibilityIdentifier("catalogMirrorAddress")
                 if !address.isEmpty {
-                    Button("移除镜像", role: .destructive) {
+                    Button("移除自定义镜像", role: .destructive) {
                         address = ""
-                        if mode == .preferMirror { mode = .automatic }
                     }
                 }
                 if let error { Text(error).foregroundStyle(.red) }
@@ -183,7 +189,6 @@ private struct CatalogSourceSettings: View {
                     self.error = readableError(error)
                 }
             }
-            .disabled(mode == .preferMirror && address.trimmed.isEmpty)
             .accessibilityIdentifier("saveCatalogSource")
         }
         .navigationTitle("番剧条目加速")

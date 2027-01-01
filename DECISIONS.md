@@ -1,5 +1,9 @@
 # 重要决策
 
+- Apple 公开 SDK 未开放可直接启用 ECH 的 TLS 选项。可选构建采用上游 ech_http 的 [Darwin 静态依赖](https://github.com/ech-research/libechhttp-darwin-build)，以自有窄接口复用 libcurl 与 BoringSSL，避免另行引入 Dart、完整播放器和独立根证书包。固定版本及许可见[第三方清单](THIRD_PARTY_LICENSES.md)。维护时重新核对上游发布、校验值、Cloudflare 边缘可达性和证书策略。仅增加公开资料的原站握手途径，保留请求总预算、失败归因和取消，明确排除代理、签名与认证。
+
+- 公开资料自动模式增加[运营者公开提供的开发者镜像](https://bangumi.tv/group/topic/462456)，限 api 与 next 对应的匿名只读白名单。自定义地址替代默认镜像，保留仅原站，搜索和授权仍只发原站。此项更新 2026-12-29 的资料镜像约定。
+
 - 2026-12-26，保留 Kazumi 作为开发显示名，使用独立 bundle ID 和原创图标，不复用官方形象、账号、私有接口凭证或 Infuse 资产。仅本地开发，未对外发布。
 - 目标从一开始覆盖两种设备。使用本机 Xcode 27.3、Swift 6、系统 SDK 与本地 Swift Package，减少第三方依赖与签名负担。
 - 上游依据为 [2.5.1](https://github.com/Predidit/Kazumi/releases/tag/2.5.1) 的源码和 [KazumiRules](https://github.com/Predidit/KazumiRules/tree/c825b5b)。文档版本表只到 5，实际 apiLevel 为 10。分开验证 XPath 和 JSONPath，收集每个阶段的测试证据。

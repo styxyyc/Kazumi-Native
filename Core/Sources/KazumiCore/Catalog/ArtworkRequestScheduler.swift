@@ -28,6 +28,8 @@ public struct ArtworkRequestScheduler: Sendable {
     private let gate: RequestGate
     private let clock: NetworkClock
     private let now: @Sendable () -> Date
+    typealias OriginReader = @Sendable (URLRequest, NetworkSnapshot, RequestBudget) async throws -> HTTPPayload
+    var originReader: OriginReader?
 
     public init(http: HTTPClient = .shared) {
         self.init(http: http, gate: Self.downloads, clock: NetworkClock())
@@ -74,25 +76,7 @@ public struct ArtworkRequestScheduler: Sendable {
         // network gate, so an offline reader can use an unexpired image.
         let storage = recognized ? responseCache : nil
         func cachedImage(_ keys: [URL], as source: LoadedArtwork<Value>.Source) throws -> LoadedArtwork<Value>? {
-            guard let storage else { return nil }
-            for key in keys {
-                try budget.check()
-                guard let saved = ArtworkResponse.read(key, in: storage, now: now()) else { continue }
-                let value: Value
-                do {
-                    guard let decoded = try decode(saved.bytes) else { continue }
-                    value = decoded
-                } catch {
-                    if NetworkFailure.classify(error).kind == .cancelled { throw CancellationError() }
-                    continue
-                }
-                try budget.check()
-                guard snapshot.epoch == http.routing.snapshot.epoch else { throw CancellationError() }
-                if now() < saved.expiry {
-                    return .init(image: value, source: source, validUntil: saved.expiry)
-                }
-            }
-            return nil
+            try cachedResponse(keys, source: source, storage: storage, snapshot: snapshot, budget: budget, decode: decode)
         }
         if let exact = try cachedImage(sources, as: .cache) { return exact }
         // Decode a local preview inside the original budget. It remains available
@@ -115,12 +99,68 @@ public struct ArtworkRequestScheduler: Sendable {
         }
         // Also cover unrecognised originals that intentionally use .unknown.
         guard snapshot.catalogEnabled else { throw NetworkFailure(.policy) }
-        let candidates = sources.map { source in
+        let candidates = candidates(
+            sources, original: url, category: category, storage: storage,
+            reader: allowAcceleration && preference == .automatic ? originReader : nil, decode: decode)
+        do {
+            return try await http.executor.run(
+                candidates, original: original, category: category, service: service,
+                snapshot: snapshot, budget: budget, hedgeAfter: .milliseconds(600),
+                preferFirst: preference == .relay, lowPower: lowPower)
+        } catch {
+            try Task.checkCancellation()
+            guard http.routing.snapshot.epoch == snapshot.epoch else { throw CancellationError() }
+            // A cache hit cannot change the failed endpoint's health, switch
+            // transports or conceal an explicit proxy or certificate error.
+            guard snapshot.route == .system, let preview, let expiry = preview.validUntil, now() < expiry,
+                [.connect, .dns, .offline, .rateLimit].contains(NetworkFailure.classify(error).kind)
+            else { throw error }
+            return preview
+        }
+    }
+
+    private func cachedResponse<Value: Sendable>(
+        _ keys: [URL], source: LoadedArtwork<Value>.Source, storage: URLCache?,
+        snapshot: NetworkSnapshot, budget: RequestBudget, decode: (Data) throws -> Value?
+    ) throws -> LoadedArtwork<Value>? {
+        guard let storage else { return nil }
+        for key in keys {
+            try budget.check()
+            guard let saved = ArtworkResponse.read(key, in: storage, now: now()) else { continue }
+            let value: Value
+            do {
+                guard let decoded = try decode(saved.bytes) else { continue }
+                value = decoded
+            } catch {
+                if NetworkFailure.classify(error).kind == .cancelled { throw CancellationError() }
+                continue
+            }
+            try budget.check()
+            guard snapshot.epoch == http.routing.snapshot.epoch else { throw CancellationError() }
+            if now() < saved.expiry {
+                return .init(image: value, source: source, validUntil: saved.expiry)
+            }
+        }
+        return nil
+    }
+
+    private func candidates<Value: Sendable>(
+        _ sources: [URL], original url: URL, category: RequestCategory, storage: URLCache?,
+        reader: OriginReader?, decode: @escaping @Sendable (Data) throws -> Value?
+    ) -> [RequestCandidate<LoadedArtwork<Value>>] {
+        let recognized = category == .artwork
+        return sources.map { source in
             RequestCandidate<LoadedArtwork<Value>>(host: source.host ?? "", gate: gate) { active, slice in
                 let start = now()
-                let payload = try await http.fetch(
-                    Self.imageRequest(source), category: category, snapshot: active, budget: slice,
-                    limit: recognized ? ArtworkResponse.byteLimit : 18 << 20)
+                let request = Self.imageRequest(source)
+                let payload: HTTPPayload
+                if recognized, source == url, let reader {
+                    payload = try await reader(request, active, slice)
+                } else {
+                    payload = try await http.fetch(
+                        request, category: category, snapshot: active, budget: slice,
+                        limit: recognized ? ArtworkResponse.byteLimit : 18 << 20)
+                }
                 try Task.checkCancellation()
                 guard !payload.data.isEmpty, let value = try decode(payload.data) else {
                     throw NetworkFailure(.invalidData)
@@ -139,21 +179,6 @@ public struct ArtworkRequestScheduler: Sendable {
                 }
                 return ValidatedResponse(value: result)
             }
-        }
-        do {
-            return try await http.executor.run(
-                candidates, original: original, category: category, service: service,
-                snapshot: snapshot, budget: budget, hedgeAfter: .milliseconds(600),
-                preferFirst: preference == .relay, lowPower: lowPower)
-        } catch {
-            try Task.checkCancellation()
-            guard http.routing.snapshot.epoch == snapshot.epoch else { throw CancellationError() }
-            // A cache hit cannot change the failed endpoint's health, switch
-            // transports or conceal an explicit proxy or certificate error.
-            guard snapshot.route == .system, let preview, let expiry = preview.validUntil, now() < expiry,
-                [.connect, .dns, .offline, .rateLimit].contains(NetworkFailure.classify(error).kind)
-            else { throw error }
-            return preview
         }
     }
 
