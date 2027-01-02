@@ -1,4 +1,5 @@
 #if DEBUG && (targetEnvironment(simulator) || os(macOS))
+import AVFoundation
 import Foundation
 import KazumiCore
 import XCTest
@@ -557,6 +558,27 @@ final class AutomaticPlaybackTests: XCTestCase {
         XCTAssertEqual(session.track.number, 2)
         XCTAssertEqual(session.engine.position, 14, accuracy: 0.5)
         XCTAssertFalse(session.engine.intendsPlayback)
+        // A successful preview already supplied a frame. Direct resolution has not.
+        if session.sourcePerformance == nil {
+            XCTAssertNil(app.ruleStore.lastSuccessfulID)
+            XCTAssertNil(app.library.entries[show.id]?.binding)
+            let engine = session.engine
+            engine.player.isMuted = true
+            #if os(macOS)
+            let host = MacVideoLayerHost()
+            let container = CALayer()
+            container.bounds = CGRect(x: 0, y: 0, width: 960, height: 540)
+            host.display(engine.surface, player: engine.player, in: container, fill: false)
+            defer { host.detach() }
+            #else
+            engine.surface.player = engine.player
+            defer { engine.surface.player = nil }
+            #endif
+            session.play(true)
+            try await wait { app.ruleStore.lastSuccessfulID != nil }
+            XCTAssertTrue(engine.output.frameVisible)
+            XCTAssertGreaterThan(engine.position, 14.01)
+        }
         XCTAssertEqual(app.ruleStore.lastSuccessfulID, "可用")
         XCTAssertEqual(app.library.entries[show.id]?.binding?.ruleID, "可用")
         session.stop()

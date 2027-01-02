@@ -18,8 +18,9 @@ import Observation
         self.buffering = buffering
     }
 
+    var frameVisible: Bool { surface.isReadyForDisplay }
     var displayedSize: CGSize? {
-        surface.isReadyForDisplay ? player.currentItem?.presentationSize : nil
+        frameVisible ? player.currentItem?.presentationSize : nil
     }
 
     var externalPlayback: Bool { player.isExternalPlaybackActive }

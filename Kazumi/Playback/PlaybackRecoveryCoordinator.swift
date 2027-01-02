@@ -3,15 +3,6 @@ import Foundation
 import KazumiCore
 import Observation
 
-struct PlaybackPlan {
-    let seed: Playlist
-    let lookup: PlaybackLookup
-    let target: MediaPreview.Target
-    let race: SourceSelection
-    let token: PlaybackToken
-    let epoch: NetworkEpoch
-}
-
 /// Owns speculation and fault recovery, never the visible player's lifetime.
 @MainActor @Observable
 final class PlaybackRecoveryCoordinator {
@@ -173,13 +164,13 @@ final class PlaybackRecoveryCoordinator {
     }
 
     func adopted(
-        _ candidate: SourceSelection.Candidate, plan: PlaybackPlan, session: PlaybackSession,
-        recovering: Bool, keepStandby: Bool
+        _ candidate: SourceSelection.Candidate, plan: PlaybackPlan, previousURL: URL?, binding: RuleBinding?,
+        heightLimit: Int, speed: Double, recovering: Bool, keepStandby: Bool
     ) {
         if recovering {
             refreshedAddress = candidate.queue.id == plan.seed.id
-            if let url = session.resolvedURL { blockedURLs.insert(url) }
-            if !refreshedAddress, let route = SourceSelection.Route(session.queue.binding) {
+            if let url = previousURL { blockedURLs.insert(url) }
+            if !refreshedAddress, let route = SourceSelection.Route(binding) {
                 blockedRoutes.insert(route)
             }
             failure = nil
@@ -195,7 +186,7 @@ final class PlaybackRecoveryCoordinator {
         let keep = !recovering && keepStandby && duration.isFinite && duration > preview.point + 6
         let target = MediaPreview.Target(
             position: preview.point, previousDuration: duration, intro: 0,
-            heightLimit: session.engine.heightLimit, speed: Double(session.engine.speed))
+            heightLimit: heightLimit, speed: speed)
         let spare = plan.race.runnerUp
         let finishing = plan.race.takeFinishing()
         if !keep || spare != nil || finishing != nil { plan.lookup.cancelPending() }

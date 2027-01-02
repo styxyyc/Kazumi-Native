@@ -23,19 +23,23 @@ final class PlaybackSession: RendererPlayback, RoomPlayback, PlaybackTimerTarget
     let picture = PictureInPicture()
     let together = WatchTogether()
     let renderer: RendererSession
-    private(set) var resolvedURL: URL?
+    private let preparation = PlaybackPreparation()
+    var resolvedURL: URL? { preparation.url }
+    private var pendingResume: Double { preparation.timeline.position }
+    private var openingPending: Bool { preparation.timeline.needsIntro }
+    private var awaitingFrame: Bool { preparation.timeline.awaitingFrame }
     private let mp4 = ProxyMP4Selection()
     var requiresMP4Proxy: Bool { mp4.required }
-    private(set) var resolving = false
-    private(set) var comparingSources = false
+    var resolving: Bool { preparation.resolving }
+    var comparingSources: Bool { preparation.comparing }
     private let coordinator: PlaybackRecoveryCoordinator
     var recoveringSource: Bool { coordinator.recovering }
-    private(set) var sourcePerformance: SourcePerformance?
+    var sourcePerformance: SourcePerformance? { preparation.performance }
     #if os(iOS)
     var standby: PlaybackStandby { coordinator.standby }
     #endif
     @ObservationIgnored private var automaticSource = false
-    private(set) var openingFailure: PlaybackFailure?
+    var openingFailure: PlaybackFailure? { preparation.failure }
     var failure: PlaybackFailure? { openingFailure ?? coordinator.failure ?? engine.failure }
     var problem: String? { (openingFailure ?? coordinator.failure)?.localizedDescription }
     var notice: String?
@@ -60,21 +64,16 @@ final class PlaybackSession: RendererPlayback, RoomPlayback, PlaybackTimerTarget
     @ObservationIgnored private(set) var observations: PlaybackObservations?
     @ObservationIgnored private let remote: RemotePlayback
     private let startup: PlaybackStartupCoordinator
-    @ObservationIgnored private var awaitingFrame = false
     private let timers: PlaybackTimers
     @ObservationIgnored private var checkpoints: PlaybackCheckpoint
     var playbackToken: PlaybackToken {
-        PlaybackToken(showID: show.id, episode: track.number, generation: trackGeneration)
+        PlaybackToken(showID: show.id, episode: track.number, generation: preparation.timeline.generation)
     }
     func accepts(_ token: PlaybackToken) -> Bool { !closed && token == playbackToken }
 
     private(set) var finished = false
     @ObservationIgnored private var closed = false
     private var intent = PlaybackIntent()
-    private var pendingResume = 0.0
-    private var waitToken = UUID()
-    @ObservationIgnored private var openingPending = false
-    @ObservationIgnored private var trackGeneration = UUID()
     @ObservationIgnored private var priorSpeed: Float?
 
     var show: Show { queue.show }
@@ -103,7 +102,7 @@ final class PlaybackSession: RendererPlayback, RoomPlayback, PlaybackTimerTarget
         guard !locked, !showingSheet, !picture.active, !renderer.active, seeking == nil, issue == nil,
             resolving || (engine.buffering && (!engine.ready || engine.intendsPlayback))
         else { return nil }
-        return waitToken
+        return preparation.timeline.waitID
     }
     var request: PlayRequest {
         if track.number == queue.request.number, let search = queue.lookup { return search.manualRequest }
@@ -180,7 +179,7 @@ final class PlaybackSession: RendererPlayback, RoomPlayback, PlaybackTimerTarget
         guard !closed else { return }
         controls = true
         guard engine.ready, issue == nil else {
-            pendingResume = position
+            preparation.checkpoint(position)
             notice = "已断开投屏，请重新加载本机视频。"
             return
         }
@@ -315,11 +314,10 @@ final class PlaybackSession: RendererPlayback, RoomPlayback, PlaybackTimerTarget
         fastForward(false)
         intent.open(playing: startPlaying, sheet: showingSheet)
         startup.cancel()
-        awaitingFrame = false
         coordinator.startEpisode(renewingRelay: renewingRelay)
-        sourcePerformance = nil
-        trackGeneration = UUID()
-        waitToken = trackGeneration
+        preparation.begin(
+            track: queue.tracks[at], entry: entry, resume: resume,
+            restore: UserDefaults.kazumi.playbackEnabled("resumePlayback"))
         lastInfuseAttemptFailed = false
         engine.stop()
         index = at
@@ -327,27 +325,18 @@ final class PlaybackSession: RendererPlayback, RoomPlayback, PlaybackTimerTarget
         overlays.open(
             show: show.id, number: track.number, temporary: queue.isTest,
             restore: UserDefaults.kazumi.playbackEnabled("rememberText"))
-        resolvedURL = nil
         mp4.dismiss()
-        openingFailure = nil
         finished = false
         showNext = false
         if !keepChoice { stopAfterCurrent = false }
         seeking = nil
         controls = true
-        resolving = true
-        let mark = entry?.progress[track.number]
-        let shouldResume = UserDefaults.kazumi.playbackEnabled("resumePlayback")
-        let preferred = shouldResume ? mark?.resume ?? 0 : 0
-        // Confirm the actual asset length before applying a series-wide opening.
-        openingPending = resume == nil && preferred <= 0 && (entry?.intro ?? 0) > 0
-        pendingResume = resume ?? max(0, preferred)
         // Publish the new chapter before resolving its URL. The control center
         // must stop advancing the previous episode while the new one loads.
         remote.prepare(self)
         updateSystem(playing: false)
         let selection = renewingRelay ? nil : selectionPlan(recovering: false)
-        comparingSources = selection != nil
+        preparation.compare(selection != nil)
         startup.start(
             self, continuing: continuing, automatic: automaticSource, plan: selection,
             renewingRelay: renewingRelay, resolve: model?.resolveTrack)
@@ -355,18 +344,17 @@ final class PlaybackSession: RendererPlayback, RoomPlayback, PlaybackTimerTarget
 
     var canKeepSpare: Bool { mayPrepareStandby && intent.shouldPlay }
 
-    func compared(_ plan: SelectionPlan, result: SourceSelection.Candidate?) -> Bool {
+    func compared(_ plan: PlaybackPlan, result: SourceSelection.Candidate?) -> Bool {
         guard coordinator.accepts(plan, isCurrent: accepts) else { return true }
-        comparingSources = false
+        preparation.compare(false)
         coordinator.compared(plan)
         guard let result else { return false }
         return usePreview(result, plan: plan, recovering: false)
     }
 
     func resolved(_ url: URL, relay: PlaybackRelay?) {
-        resolving = false
+        preparation.resolved(url)
         mp4.reset()
-        resolvedURL = url
         if let relay {
             observations?.acceptedRelay()
             engine.load(relay, for: playbackToken, resumeAt: pendingResume)
@@ -404,7 +392,7 @@ final class PlaybackSession: RendererPlayback, RoomPlayback, PlaybackTimerTarget
     }
 
     func resolved(_ reader: MP4RangeReader, rule: SourceRule) {
-        resolving = false
+        preparation.resolved(nil)
         engine.load(reader, resumeAt: pendingResume) { [weak self] token in
             guard let self else { return false }
             return accepts(token) && permitsRule(rule)
@@ -415,18 +403,15 @@ final class PlaybackSession: RendererPlayback, RoomPlayback, PlaybackTimerTarget
     func failOpening(_ failure: PlaybackFailure, preserveCheckpoint: Bool = false) {
         mp4.dismiss()
         observations?.fail(failure)
-        openingFailure = failure
-        endOpening(preserveCheckpoint: preserveCheckpoint)
+        endOpening(failure: failure, preserveCheckpoint: preserveCheckpoint)
     }
 
-    private func endOpening(preserveCheckpoint: Bool) {
+    private func endOpening(failure: PlaybackFailure? = nil, preserveCheckpoint: Bool) {
         startup.cancel()
         queue.lookup?.cancelPending()
         coordinator.stopMonitoring()
-        if engine.ready && !preserveCheckpoint { pendingResume = engine.position }
+        preparation.end(failure: failure, checkpoint: engine.ready && !preserveCheckpoint ? engine.position : nil)
         engine.stop()
-        resolving = false
-        comparingSources = false
         controls = true
         updateSystem(playing: false)
     }
@@ -436,12 +421,9 @@ final class PlaybackSession: RendererPlayback, RoomPlayback, PlaybackTimerTarget
             !failure.blocksAutomaticRetry, let search = queue.lookup, search.hasNext,
             let budget = startup.budget, budget.remaining > .zero
         else { return false }
-        trackGeneration = UUID()
-        waitToken = trackGeneration
+        preparation.retrySource()
         timers.bind(self)
         engine.stop()
-        resolvedURL = nil
-        resolving = true
         controls = true
         startup.next(search, in: self, after: failure)
         return true
@@ -450,7 +432,7 @@ final class PlaybackSession: RendererPlayback, RoomPlayback, PlaybackTimerTarget
     func continueWaiting() {
         guard waitingID != nil else { return }
         coordinator.continueWaiting()
-        waitToken = UUID()
+        preparation.extendWait()
         if startup.budget != nil { startup.extend(self) }
         armDismissal()
     }
@@ -474,15 +456,11 @@ final class PlaybackSession: RendererPlayback, RoomPlayback, PlaybackTimerTarget
     private func didBecomeReady() {
         observations?.reached(.preparing)
         if engine.hasReadyMP4 { observations?.receivedMP4Data() }
-        awaitingFrame = sourcePerformance == nil && queue.binding != nil && track.rule != nil
+        let seek = preparation.ready(bound: queue.binding != nil && track.rule != nil, opening: Double(timing.opening))
         startup.ready(waitForFrame: awaitingFrame && startup.automatic && intent.shouldPlay)
         queue.lookup = nil
         coordinator.monitor(self)
-        if openingPending {
-            openingPending = false
-            pendingResume = Double(timing.opening)
-            if pendingResume > 0 { engine.seek(pendingResume) }
-        }
+        if let seek { engine.seek(seek) }
         if !queue.isTest {
             if !awaitingFrame, queue.binding != nil, let rule = track.rule { model?.ruleStore.rememberSuccess(rule) }
             // Manual choices count even when paused. An automatic match needs a decoded frame.
@@ -557,19 +535,15 @@ final class PlaybackSession: RendererPlayback, RoomPlayback, PlaybackTimerTarget
 
     private func tick() {
         guard !closed, !renderer.active, !finished, seeking == nil, engine.ready else { return }
-        if awaitingFrame, coordinator.refreshedAddress, engine.usesRelay {
-            do {
-                guard try engine.relayResumeReady(at: pendingResume) else { return }
-            } catch {
-                failOpening(error, preserveCheckpoint: true)
-                return
-            }
+        let frame: PlaybackPreparation.Frame
+        do {
+            frame = try preparation.observe(engine, refreshed: coordinator.refreshedAddress, observations: observations)
+        } catch {
+            failOpening(error, preserveCheckpoint: true)
+            return
         }
-        observations?.update(engine)
-        if awaitingFrame, engine.playing, engine.surface.isReadyForDisplay,
-            engine.position > pendingResume + 0.01, let rule = track.rule
-        {
-            awaitingFrame = false
+        guard frame != .waitingForData else { return }
+        if frame == .first, let rule = track.rule {
             startup.cancel()
             if coordinator.refreshedAddress && engine.usesRelay { showAddressRefresh() }
             if !queue.isTest {
@@ -964,10 +938,6 @@ final class PlaybackSession: RendererPlayback, RoomPlayback, PlaybackTimerTarget
 // MARK: - Automatic media selection and recovery
 
 extension PlaybackSession {
-    typealias SelectionPlan = PlaybackPlan
-
-    private static let offlineHint = PlaybackFailure(.segment, .init(.offline))
-
     func updatePlaybackBuffer(_ path: NetworkPathFingerprint?) { engine.updateBuffer(path) }
 
     func networkChanged(configurationChanged: Bool, snapshot: NetworkSnapshot = CatalogRouting.shared.snapshot) {
@@ -984,25 +954,17 @@ extension PlaybackSession {
         guard requiresNewAsset || engine.waitingForConnection || (resolving && !engine.ready) else { return }
         if engine.ready {
             save()
-            pendingResume = engine.position
+            preparation.checkpoint(engine.position)
         }
         if requiresNewAsset && (finished || !intent.shouldPlay || snapshot.path?.status == .unsatisfied) {
             startup.cancel()
             coordinator.stopMonitoring()
             engine.suspendForConnection()
-            resolvedURL = nil
-            resolving = false
-            comparingSources = false
+            preparation.suspend()
         }
         if engine.waitingForConnection {
-            if snapshot.path?.status == .unsatisfied {
-                if openingFailure == nil { openingFailure = Self.offlineHint }
-                return
-            }
-            // A paused session won't reopen until Play, but its offline hint expires now.
-            if snapshot.path?.status == .satisfied, openingFailure == Self.offlineHint {
-                openingFailure = nil
-            }
+            preparation.connectionChanged(snapshot.path)
+            if snapshot.path?.status == .unsatisfied { return }
             guard !finished else { return }
             _ = resumeConnection()
             return
@@ -1015,7 +977,7 @@ extension PlaybackSession {
     private func resumeConnection() -> Bool {
         guard engine.waitingForConnection, intent.shouldPlay, !closed, !renderer.active else { return false }
         guard CatalogRouting.shared.snapshot.path?.status != .unsatisfied else {
-            if openingFailure == nil { openingFailure = Self.offlineHint }
+            preparation.connectionChanged(CatalogRouting.shared.snapshot.path)
             return true
         }
         open(index, resume: finished ? 0 : recoveryPosition, keepChoice: true)
@@ -1024,101 +986,55 @@ extension PlaybackSession {
 
     func permitsRule(_ rule: SourceRule) -> Bool { model?.ruleStore.enabled.contains(rule) == true }
 
-    private var automaticAllowed: Bool {
-        guard engine.usesRelay || CatalogRouting.shared.route == .system, automaticSource, !queue.isTest,
-            show.id > 0,
-            !queue.request.download,
-            let model, model.ruleStore.automaticMatching, let rule = track.rule,
-            !track.url.isFileURL, model.ruleStore.enabled.contains(rule)
-        else { return false }
-        return true
+    private var sourceTransition: PlaybackSourceTransition {
+        PlaybackSourceTransition(
+            queue: queue, index: index, rules: model?.ruleStore, automatic: automaticSource,
+            relay: engine.usesRelay, url: resolvedURL)
     }
 
-    var canAutoSelect: Bool {
-        !engine.usesRelay && automaticAllowed
-            && (queue.roads.count > 1 || (model?.ruleStore.enabled.count ?? 0) > 1)
-    }
-
-    var canRefreshAddress: Bool {
-        automaticAllowed && track.rule?.useWebView == true && !PageResolver.direct(track.url)
-            && resolvedURL != nil && resolvedURL != track.url
-    }
-
-    func allowsSelection(recovering: Bool) -> Bool {
-        PlaybackEligibility.allows(model?.ruleStore, recovering: recovering)
-            && (canAutoSelect || (recovering && canRefreshAddress))
-    }
+    var canAutoSelect: Bool { sourceTransition.canSelect }
+    var canRefreshAddress: Bool { sourceTransition.canRefresh }
+    func allowsSelection(recovering: Bool) -> Bool { sourceTransition.allows(recovering: recovering) }
 
     var mayPrepareStandby: Bool {
         PlaybackEligibility.standby(model?.ruleStore, discovery: model?.discovery)
     }
 
-    func selectionPlan(recovering: Bool, at position: Double? = nil) -> SelectionPlan? {
-        guard !engine.usesRelay, allowsSelection(recovering: recovering), !picture.active, let model else {
-            return nil
-        }
-        // The original lookup belongs to the episode that opened the player.
-        // Rebuild the request after a manual or automatic episode change.
-        let request =
-            track.number == queue.request.number
-            ? queue.request : PlayRequest(show, number: track.number, episodes: queue.request.episodes)
-        let seed = Playlist(
-            request: request, tracks: queue.tracks, initial: index, binding: queue.binding, roads: queue.roads)
-        let lookup =
-            (track.number == queue.request.number ? queue.lookup : nil)
-            ?? PlaybackLookup(
-                request: request, binding: nil, store: model.ruleStore, transport: model.ruleTransport,
-                lastSuccessful: model.ruleStore.lastSuccessfulID)
+    func selectionPlan(recovering: Bool, at position: Double? = nil) -> PlaybackPlan? {
+        guard !picture.active, let model,
+            let seed = sourceTransition.seed(recovering: recovering, transport: model.ruleTransport)
+        else { return nil }
         let target = MediaPreview.Target(
             position: position ?? (recovering ? mediaPosition : pendingResume),
             previousDuration: recovering ? engine.duration : 0,
             intro: openingPending ? entry?.intro ?? 0 : 0,
             heightLimit: engine.heightLimit, speed: Double(engine.speed))
         return coordinator.plan(
-            token: playbackToken, resolvedURL: resolvedURL, lookup: lookup, resolve: model.resolveTrack,
-            seed: seed, target: target,
-            recovering: recovering)
+            token: playbackToken, resolvedURL: resolvedURL, lookup: seed.lookup, resolve: model.resolveTrack,
+            seed: seed.playlist, target: target, recovering: recovering)
     }
 
-    func usePreview(_ candidate: SourceSelection.Candidate, plan: SelectionPlan, recovering: Bool) -> Bool {
-        let fresh = candidate.queue
-        let next = fresh.tracks[fresh.initial]
-        let preview = candidate.preview
-        guard coordinator.accepts(plan, isCurrent: accepts), allowsSelection(recovering: recovering) else { return false }
-        guard !closed, !picture.active, fresh.show.id == show.id, next.number == track.number,
-            let rule = next.rule, plan.lookup.permits(rule)
+    func usePreview(_ candidate: SourceSelection.Candidate, plan: PlaybackPlan, recovering: Bool) -> Bool {
+        guard coordinator.accepts(plan, isCurrent: accepts), !picture.active,
+            let fresh = sourceTransition.transfer(
+                candidate, plan: plan, recovering: recovering, canRecover: { mayRecover },
+                engine: engine, checkpoint: { save(playbackPosition: $0) })
         else { return false }
-        let position = preview.point
-        if recovering {
-            guard mayRecover, stalled, abs(mediaPosition - position) < 0.2,
-                preview.canTakeOver(plan.target)
-            else { return false }
-            save(playbackPosition: position)
-        }
-        guard engine.adopt(preview, referer: rule.referrer) else { return false }
         // The picture-in-picture controller belongs to the old player layer.
         picture.stop()
         coordinator.adopted(
-            candidate, plan: plan, session: self, recovering: recovering,
+            candidate, plan: plan, previousURL: resolvedURL, binding: queue.binding,
+            heightLimit: engine.heightLimit, speed: Double(engine.speed), recovering: recovering,
             keepStandby: canKeepSpare)
-        if recovering {
-            trackGeneration = UUID()
-            waitToken = trackGeneration
-            controls = true
-        }
-        pendingResume = position
-        openingPending = false
-        var adopted = fresh
-        adopted.lookup = plan.lookup
-        queue = adopted
-        plan.lookup.selected(rule)
+        preparation.adopted(candidate.preview, recovering: recovering)
+        if recovering { controls = true }
+        queue = fresh
+        let next = fresh.tracks[fresh.initial]
+        if let rule = next.rule { plan.lookup.selected(rule) }
         index = fresh.initial
         if recovering { bindPlaybackEvents() }
         if next.rule?.useWebView == true && !PageResolver.direct(next.url) { observations?.reached(.page) }
         observations?.reached(.preparing)
-        sourcePerformance = preview.performance
-        resolvedURL = preview.url
-        resolving = false
         if !intent.shouldPlay { engine.setPlaying(false) }
         if !recovering { startup.ready(waitForFrame: false) }
         return true

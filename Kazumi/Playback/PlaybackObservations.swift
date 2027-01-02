@@ -53,7 +53,7 @@ import AVFoundation
 
     func update(_ engine: AppleEngine) {
         guard !finishedObserving, engine.playing, !engine.isSeeking, engine.position.isFinite,
-            engine.surface.isReadyForDisplay
+            engine.output.frameVisible
         else { return }
         if target == .relay { reached(.segment) }
         reached(.decode)
