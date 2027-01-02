@@ -12,7 +12,10 @@ public actor RequestGate {
     private var waiters: [Waiter] = []
     var waiting: Int { waiters.count }
 
-    public init(slots: Int) {
+    private let parent: RequestGate?
+
+    public init(slots: Int, parent: RequestGate? = nil) {
+        self.parent = parent
         precondition(slots > 0)
         self.slots = slots
     }
@@ -35,6 +38,7 @@ public actor RequestGate {
             if waiters.isEmpty { slots += 1 } else { waiters.removeFirst().continuation.resume() }
         }
         try Task.checkCancellation()
+        if let parent { return try await parent.perform(operation) }
         return try await operation()
     }
 

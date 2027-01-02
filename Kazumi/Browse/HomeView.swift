@@ -98,6 +98,7 @@ struct HomeView: View {
     @Environment(\.shortLayout) private var shortLayout
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var phase
+    @State private var artworkRefresh: UInt = 0
     @State private var highlights = HomeHighlights()
     #if os(iOS)
     @State private var latest = CatalogPager(.latest)
@@ -260,6 +261,7 @@ struct HomeView: View {
             ToolbarItem(placement: .primaryAction) {
                 Button("刷新", systemImage: "arrow.clockwise") {
                     Task {
+                        artworkRefresh &+= 1
                         if content.canRotate { app.home.rotateIfNeeded(force: true) }
                         await app.discovery.load(parts, refresh: true)
                         await updateHighlights(refresh)
@@ -272,7 +274,9 @@ struct HomeView: View {
             AppToolbar()
             #endif
         }
+        .environment(\.artworkRefresh, artworkRefresh)
         .refreshable {
+            artworkRefresh &+= 1
             if content.canRotate { app.home.rotateIfNeeded(force: true) }
             #if os(iOS)
             async let updated: Void = app.home.latest ? latest.refresh() : ()

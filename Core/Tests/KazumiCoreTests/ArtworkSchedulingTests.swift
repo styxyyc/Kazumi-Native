@@ -136,6 +136,31 @@ private actor ArtworkFixture {
         _ = try await task.value
     }
 
+    @Test func saturatedOriginsStillLeaveRoomForAutomaticHedges() async throws {
+        router.observe(.init(status: .satisfied, interfaces: [.wifi]))
+        let jobs = (1...6).map { start($0) }
+        defer { for job in jobs { job.cancel() } }
+        try await eventually { await fixture.active >= 4 && clock.pending == 12 }
+        clock.advance(.milliseconds(600))
+        try await eventually { await fixture.requests.contains { $0.url?.host == "wsrv.nl" } }
+        var answered = Set<Int>()
+        while answered.count < jobs.count {
+            let seen = answered
+            try await eventually {
+                await fixture.requests.enumerated().contains {
+                    $0.element.url?.host == "wsrv.nl" && !seen.contains($0.offset)
+                }
+            }
+            for (index, request) in await fixture.requests.enumerated()
+                where request.url?.host == "wsrv.nl" && answered.insert(index).inserted {
+                await fixture.reply(index)
+            }
+        }
+        for job in jobs { #expect(try await job.value.source == .accelerator) }
+        try await eventually { await fixture.active == 0 }
+        #expect(await fixture.peak <= 6)
+    }
+
     @Test func sixGlobalSlotsIncludeCancelledAndQueuedLoads() async throws {
         let work = (1...9).map { start($0, automatic: false) }
         try await eventually { await gate.waiting == 3 }

@@ -7,6 +7,11 @@ struct DetailView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     #if os(macOS)
     @Environment(\.macBrowserLayout) private var layout
+    private let desktop = true
+    private func headerHeight(wide: Bool) -> CGFloat { layout.detailHeight(wide: wide) }
+    #else
+    private let desktop = false
+    private func headerHeight(wide: Bool) -> CGFloat { wide ? 390 : 415 }
     #endif
     @State private var show: Show
     @State private var episodes: [Episode] = []
@@ -102,8 +107,8 @@ struct DetailView: View {
                             Button("重试") { revision += 1 }.font(.subheadline)
                         }.padding(.horizontal, inset)
                     }
-                    if !show.summary.isEmpty { synopsis(wide: wide).padding(.horizontal, inset) }
-                    episodeSection(wide: wide, scroll: scroll).padding(.horizontal, inset)
+                    overview(wide: wide, width: geo.size.width, scroll: scroll)
+                        .padding(.horizontal, inset)
                     if !characters.isEmpty {
                         credits("角色与配音", list: characters).padding(.horizontal, inset)
                     }
@@ -132,6 +137,8 @@ struct DetailView: View {
         .navigationTitle(hasScrolled ? show.title : "")
         #if os(iOS)
         .toolbarBackground(hasScrolled ? .visible : .hidden, for: .navigationBar)
+        #else
+        .toolbarBackgroundVisibility(hasScrolled ? .automatic : .hidden, for: .windowToolbar)
         #endif
         .toolbar {
             ToolbarItem(placement: .appAction) {
@@ -270,6 +277,7 @@ struct DetailView: View {
         if typeSize.isAccessibilitySize {
             VStack(alignment: .leading, spacing: 17) {
                 ArtworkBackdrop(show: show, wide: true).frame(height: 236).clipped()
+                    .backgroundExtensionEffect(isEnabled: desktop)
                 VStack(alignment: .leading, spacing: 15) {
                     Text(show.title).font(.title2.bold()).fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader).accessibilityIdentifier("detailTitle")
@@ -285,126 +293,52 @@ struct DetailView: View {
                 }.padding(.horizontal, 20)
             }
         } else {
-            artworkHeader(wide: wide)
+            DetailHero(
+                show: show, wide: wide, desktop: desktop, height: headerHeight(wide: wide),
+                primaryButton: primaryButton, shelfButton: shelfButton, sourcesButton: sourcesButton)
         }
     }
 
-    private func artworkHeader(wide: Bool) -> some View {
-        ZStack(alignment: .bottomLeading) {
-            ArtworkBackdrop(show: show, wide: wide)
-                .overlay(.black.opacity(wide ? 0.20 : 0.05))
-                .overlay(alignment: .bottom) {
-                    let background = Color.pageBackground
-                    LinearGradient(
-                        stops: [
-                            .init(color: background.opacity(0), location: 0),
-                            .init(color: background.opacity(0.08), location: 0.15),
-                            .init(color: background.opacity(0.74), location: 0.55),
-                            .init(color: background, location: 0.94),
-                        ], startPoint: .top, endPoint: .bottom
-                    )
-                    .frame(height: wide ? 136 : 117)
-                }
-            VStack(alignment: .leading, spacing: wide ? 34 : 40) {
-                HStack(alignment: .bottom, spacing: wide ? 25 : 15) {
-                    if show.image != nil {
-                        Poster(show: show, badge: false)
-                            .frame(width: wide ? 150 : 87)
-                            .shadow(color: .black.opacity(0.34), radius: 14, y: 8)
-                    }
-                    VStack(alignment: .leading, spacing: 9) {
-                        Text(show.title).font(wide ? .largeTitle.bold() : .title2.bold()).lineLimit(3)
-                            .minimumScaleFactor(0.8).accessibilityIdentifier("detailTitle")
-                        if let other = show.differentTitle {
-                            Text(other).font(.subheadline).lineLimit(2).foregroundStyle(.white.opacity(0.82))
-                        }
-                        MetadataLine(show: show, onDark: true)
-                        if wide, let studio = show.studio {
-                            Text(studio).font(.subheadline).foregroundStyle(.white.opacity(0.84))
-                        }
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                        .foregroundStyle(.white)
-                        .shadow(color: .black.opacity(0.52), radius: 7, y: 1)
-                }
-                HStack(spacing: 12) {
-                    primaryButton
-                    shelfButton
-                    sourcesButton
-                }
-                .frame(maxWidth: wide ? 530 : .infinity)
-                .foregroundStyle(.primary)
+    @ViewBuilder private func overview(wide: Bool, width: CGFloat, scroll: ScrollViewProxy) -> some View {
+        let single = desktop && wide && episodes.count == 1 && show.episodeCount == 1
+        let summary = DetailSynopsis(show: show, wide: wide, desktop: desktop, expanded: $expanded)
+        if single && !show.summary.isEmpty && width >= 920 {
+            HStack(alignment: .top, spacing: 36) {
+                summary.frame(maxWidth: 690, alignment: .leading)
+                episodeSection(wide: wide, scroll: scroll)
+                    .frame(width: min(420, width * 0.38))
             }
-            .padding(.horizontal, wide ? 32 : 20).padding(.bottom, wide ? 12 : 5)
-            #if os(macOS)
-            .padding(.top, wide ? 52 : 76)
-            #else
-            .padding(.top, wide ? 92 : 200)
-            #endif
-        }
-        #if os(macOS)
-        .frame(minHeight: layout.detailHeight(wide: wide))
-        #else
-        .frame(minHeight: wide ? 390 : 415)
-        #endif
-    }
-
-    @ViewBuilder private func synopsis(wide: Bool) -> some View {
-        if !show.summary.isEmpty {
-            VStack(alignment: .leading, spacing: 12) {
-                Button {
-                    withAnimation(.snappy) { expanded.toggle() }
-                } label: {
-                    let layout =
-                        wide
-                        ? AnyLayout(HStackLayout(alignment: .lastTextBaseline, spacing: 16))
-                        : AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
-                    layout {
-                        Text(show.summary).lineLimit(expanded ? nil : (wide ? 2 : 3)).font(.subheadline)
-                            .lineSpacing(4).multilineTextAlignment(.leading)
-                        if show.summary.count > 60 {
-                            Text(expanded ? "收起" : "展开简介").foregroundStyle(theme).font(.footnote.bold())
-                                .fixedSize(horizontal: true, vertical: false)
-                        }
-                    }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                }.buttonStyle(.plain)
-                if expanded {
-                    Text(
-                        [
-                            show.studio, show.date.nonEmpty, show.rank.flatMap { $0 > 0 ? "排名 #\($0)" : nil },
-                            show.votes.map { "\($0) 人评分" },
-                        ]
-                        .compactMap { $0 }.joined(separator: "  ·  ")
-                    )
-                    .font(.footnote).foregroundStyle(.secondary)
-                    if !show.tags.isEmpty {
-                        Text(show.tags.prefix(8).joined(separator: "  ·  ")).font(.footnote).foregroundStyle(
-                            .secondary)
-                    }
-                }
+        } else {
+            if !show.summary.isEmpty {
+                summary.frame(maxWidth: desktop && wide ? 760 : .infinity, alignment: .leading)
             }
+            episodeSection(wide: wide, scroll: scroll)
+                .frame(maxWidth: single ? 540 : .infinity, alignment: .leading)
         }
     }
 
     private func episodeSection(wide: Bool, scroll: ScrollViewProxy) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let single = desktop && wide && episodes.count == 1 && show.episodeCount == 1
+        return VStack(alignment: .leading, spacing: single ? 2 : 10) {
             let group =
                 typeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout())
             group {
                 HStack {
-                    Text("剧集").font(.title3.bold())
-                    if !episodes.isEmpty {
+                    Text(single ? "正片" : "剧集").font(.title3.bold())
+                    if !single && !episodes.isEmpty {
                         Text("\(episodes.count)").font(.callout.monospacedDigit()).foregroundStyle(.secondary)
                     }
                 }.accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
-                if !typeSize.isAccessibilitySize { Spacer() }
+                if !typeSize.isAccessibilitySize && !(desktop && wide) { Spacer() }
                 Button {
                     app.sheet = .sources(playRequest)
                 } label: {
                     HStack(spacing: 5) {
                         Text(sourceLabel).lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                         Image(systemName: "chevron.up.chevron.down").imageScale(.small)
-                    }.font(.subheadline.weight(.medium)).frame(minHeight: 44).contentShape(Rectangle())
+                    }.font(.subheadline.weight(.medium)).frame(minHeight: desktop && wide ? 28 : 44).contentShape(
+                        Rectangle())
                 }
                 #if os(macOS)
                 .buttonStyle(.plain).foregroundStyle(theme).help("选择或更换视频源")
@@ -418,7 +352,7 @@ struct DetailView: View {
                 }
                 EpisodeRows(
                     show: show, episodes: episodes, preferred: current, scroll: scroll,
-                    stills: stills?.images ?? [:], wide: wide)
+                    stills: stills?.images ?? [:], wide: wide, inlineDates: single)
             } else if loading {
                 ProgressView().frame(maxWidth: .infinity, minHeight: 100)
             } else {

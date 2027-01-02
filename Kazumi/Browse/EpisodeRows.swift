@@ -10,6 +10,7 @@ struct EpisodeRows: View {
     let scroll: ScrollViewProxy
     var stills: [Int: URL] = [:]
     var wide = false
+    var inlineDates = false
     @Environment(AppModel.self) private var app
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var phase
@@ -175,7 +176,7 @@ struct EpisodeRows: View {
                 #if os(macOS)
                 .buttonStyle(.plain).foregroundStyle(theme)
                 #endif
-            } else if hasOtherDates {
+            } else if hasOtherDates && !inlineDates {
                 otherDates
             }
             if grid && episodes.count > 1 {
@@ -269,6 +270,7 @@ struct EpisodeRows: View {
                 #if os(macOS)
             .contextMenu { actions(episode, mark: mark) }
                 #endif
+            if inlineDates && hasOtherDates { otherDates }
             Menu {
                 actions(episode, mark: mark)
             } label: {
