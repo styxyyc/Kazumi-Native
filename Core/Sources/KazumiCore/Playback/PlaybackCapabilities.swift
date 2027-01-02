@@ -25,6 +25,12 @@ public struct PlaybackCapabilities: Sendable {
         fragmented = fragmentedVerified ? progressive : []
     }
 
+    func fragmentedPair(video: String, audio: String, channels: Int) -> Pair? {
+        let surround = channels == 6 && (audio == "ac3" || audio == "eac3")
+        guard (1...2).contains(channels) || surround else { return nil }
+        return fragmented.first { $0.video == video && $0.audio == audio }
+    }
+
     public static let baseline = Self(fragmentedVerified: false) { $0.contains("mp4a.40.2") }
 
     public static func progressiveFile(_ ext: String, includeQuickTime: Bool = true) -> Bool {

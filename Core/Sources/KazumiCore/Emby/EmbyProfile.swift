@@ -23,9 +23,10 @@ struct EmbyProfile {
             ? matches : []
         // Copy is only a preference. The server may return a different rendition.
         if !compatible, subtitle == nil || subtitle == -1, let video, let codec,
-           let channels = track?.Channels, (1...2).contains(channels) {
-            preferred = capabilities.fragmented.first { $0.video == video && $0.audio == codec }
-            preferTS = preferred == nil && video == "h264" && codec == "aac" && !matches.isEmpty
+           let channels = track?.Channels {
+            preferred = capabilities.fragmentedPair(video: video, audio: codec, channels: channels)
+            preferTS = preferred == nil && (1...2).contains(channels)
+                && video == "h264" && codec == "aac" && !matches.isEmpty
         } else { preferred = nil; preferTS = false }
     }
 

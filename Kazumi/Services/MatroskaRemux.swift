@@ -309,9 +309,6 @@ enum MatroskaRemux {
         }
         try Task.checkCancellation()
         let movie = try MatroskaMovie(file: file, skippingTracks: skippingTracks, expected: expected)
-        guard movie.audio.allSatisfy({
-            PlaybackCapabilities.apple.allowsLocalRemux(video: movie.video.codec, audio: $0.codec)
-        }) else { throw MatroskaIssue.audio }
         let volume = try? destination.deletingLastPathComponent().resourceValues(forKeys: [
             .volumeAvailableCapacityForImportantUsageKey
         ])
@@ -418,7 +415,11 @@ enum MatroskaRemux {
         let generator = AVAssetImageGenerator(asset: asset)
         generator.maximumSize = CGSize(width: 128, height: 128)
         do { _ = try await generator.image(at: start) } catch { throw MatroskaIssue.verification }
-        for (source, track) in zip(expected.audio, sounds) where source.codec != .aac {
+        // A generic MIME prediction cannot disqualify an actual local file.
+        // Keep the Dolby probes and also inspect AAC when the prediction is negative.
+        for (source, track) in zip(expected.audio, sounds) {
+            if source.codec == .aac, PlaybackCapabilities.apple.allowsLocalRemux(
+                video: expected.video.codec, audio: source.codec) { continue }
             try Task.checkCancellation()
             let reader = try AVAssetReader(asset: asset)
             let audio = reader.outputProvider(

@@ -27,7 +27,17 @@ private func fixture(_ container: String, _ video: String, _ audio: String, chan
     #expect(!partial.allowsLocalRemux(video: .hevc, audio: .ac3))
     #expect(partial.fragmented.isEmpty)
     #expect(!PlaybackCapabilities.progressiveFile("mkv"))
-    for item in try [fixture("mkv","hevc","eac3", channels: 6), fixture("mkv","av1","truehd")] {
+    for video in ["hevc","h264"] {
+        for codec in ["ac3","eac3"] {
+            let item = try fixture("mkv", video, codec, channels: 6)
+            let plan = EmbyProfile(all, source: item.MediaSources?.first, audio: nil, subtitle: nil, compatible: false)
+            #expect(plan.direct.isEmpty && plan.preferred == .init(video: video, audio: codec))
+        }
+    }
+    for channels in [0,3,4,5,7,8] {
+        #expect(all.fragmentedPair(video: "hevc", audio: "eac3", channels: channels) == nil)
+    }
+    for item in try [fixture("mkv","h264","aac", channels: 6), fixture("mkv","av1","truehd")] {
         let plan = EmbyProfile(all, source: item.MediaSources?.first, audio: nil, subtitle: nil, compatible: false)
         #expect(plan.direct.isEmpty && !plan.requestsCopy)
     }
@@ -58,7 +68,7 @@ private func fixture(_ container: String, _ video: String, _ audio: String, chan
     }
     let account = EmbyAccount(root: try #require(URL(string:"https://nas.local:8920/proxy/emby")),
                               device: UUID(), user: "u", secret: "fixture")
-    let item = try fixture("mkv","hevc","eac3")
+    let item = try fixture("mkv","hevc","eac3", channels: 6)
     let plan = try await client.negotiate(account, item: item, source: "s", audio: 3, subtitle: -1, compatible: false)
     #expect(!plan.direct && plan.canRecover && plan.preferredStream)
     let recovery = EmbyRecovery(routing: routing)
