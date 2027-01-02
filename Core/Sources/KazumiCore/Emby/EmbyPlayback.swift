@@ -23,7 +23,7 @@ extension EmbyClient {
     }
 
     public func negotiate(_ account: EmbyAccount, item: EmbyItem, source: String, audio: Int?,
-                          subtitle: Int?, compatible: Bool) async throws -> EmbyPlayback {
+                          subtitle: Int?, compatible: Bool, resumeAt: Double? = nil) async throws -> EmbyPlayback {
         struct Result: Decodable { let PlaySessionId: String; let MediaSources: [EmbySource] }
         guard Self.validID(item.id), Self.validID(source) else { throw EmbyFailure.incompatible }
         let direct = !compatible && audio == nil && subtitle == nil
@@ -53,7 +53,7 @@ extension EmbyClient {
         return EmbyPlayback(item: item.id, source: source, session: result.PlaySessionId, audio: audio,
             subtitle: subtitle, account: account, media: url, snapshot: snapshot, method: original
                 ? (selected.SupportsDirectPlay == true ? "DirectPlay" : "DirectStream") : "Transcode",
-            seconds: item.seconds)
+            seconds: resumeAt ?? item.seconds)
     }
 
     static func playlist(_ raw: String, root: URL) throws -> URL {
