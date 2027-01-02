@@ -87,12 +87,20 @@ final class EmbySession {
             }
             if !plan.direct {
                 try recovery.check()
-                let relay = try await client.openHLS(plan, token: token)
+                let relay: PlaybackRelay
+                do { relay = try await client.openHLS(plan, token: token) }
+                catch {
+                    try recovery.check()
+                    guard plan.preferredStream else { throw error }
+                    recovery.remember(plan.seconds)
+                    failed(client, plan, source: nil)
+                    return
+                }
                 do { try recovery.check() } catch { relay.stop(); throw error }
                 engine.load(relay, for: token, resumeAt: plan.seconds)
             }
             recovery.remember(plan.seconds)
-            status = plan.direct ? "原文件播放" : "服务器兼容流"
+            status = plan.direct ? "原文件播放" : (plan.preferredStream ? "服务器播放流" : "服务器兼容流")
             while !Task.isCancelled {
                 try recovery.check()
                 if engine.problem != nil {
@@ -112,16 +120,17 @@ final class EmbySession {
     }
 
     private func failed(_ client: EmbyClient, _ plan: EmbyPlayback, source: EmbySource?) {
-        if plan.direct {
+        if plan.canRecover {
             original = plan
-            audio = source?.embeddedIndex(type: "Audio", selected: engine.audioIndex, count: engine.audio.count)
-            subtitle = source?.embeddedIndex(type: "Subtitle", selected: engine.subtitleIndex, count: engine.subtitles.count)
-            status = "原文件播放失败，可请求服务器转封装或转码。"
+            let embedded = plan.direct ? source : nil
+            audio = embedded?.embeddedIndex(type: "Audio", selected: engine.audioIndex, count: engine.audio.count)
+            subtitle = embedded?.embeddedIndex(type: "Subtitle", selected: engine.subtitleIndex, count: engine.subtitles.count)
+            status = "播放失败，可请求服务器兼容流。"
         } else {
             status = "兼容流播放失败，请关闭后更换版本或检查服务器权限。"
         }
         endAttempt()
-        if plan.direct && reportTask == nil {
+        if plan.canRecover && reportTask == nil {
             // A decoder may fail before the first playing tick. Release this server session too.
             let seconds = recovery.seconds
             reportTask = Task { [weak self] in

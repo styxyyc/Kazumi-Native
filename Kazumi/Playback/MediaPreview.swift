@@ -275,7 +275,7 @@ struct MediaPreview {
         // Signed progressive URLs can omit the extension. Avoid measuring
         // manifests and rely on the player's segment statistics for HLS.
         let ext = url.pathExtension.lowercased()
-        if ["mp4", "mov", "m4v"].contains(ext) || (event == nil && !["m3u8", "m3u"].contains(ext)) {
+        if PlaybackCapabilities.progressiveFile(ext) || (event == nil && !["m3u8", "m3u"].contains(ext)) {
             if media == nil, let track = try? await item.asset.loadTracks(withMediaType: .video).first,
                 let rate = try? await track.load(.estimatedDataRate), rate > 0
             {
@@ -299,7 +299,7 @@ enum ProgressiveStatistics {
     typealias Rates = (download: Double?, media: Double?)
 
     static func permitsSample(_ url: URL, recovering: Bool) -> Bool {
-        guard !recovering, ["mp4", "mov", "m4v"].contains(url.pathExtension.lowercased()),
+        guard !recovering, PlaybackCapabilities.progressiveFile(url.pathExtension.lowercased()),
             url.user == nil, url.password == nil, url.query == nil, url.fragment == nil
         else { return false }
         #if DEBUG && targetEnvironment(simulator)

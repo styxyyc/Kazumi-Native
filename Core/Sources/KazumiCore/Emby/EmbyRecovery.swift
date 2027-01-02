@@ -30,7 +30,7 @@ public final class EmbyRecovery {
     }
 
     public func offer(for plan: EmbyPlayback) {
-        guard phase == .initial, current, plan.direct, plan.snapshot.transportEpoch == epoch else { return }
+        guard phase == .initial, current, plan.canRecover, plan.snapshot.transportEpoch == epoch else { return }
         phase = .offered
     }
 
@@ -43,7 +43,7 @@ public final class EmbyRecovery {
 
     public func switchPlan(client: EmbyClient, previous: EmbyPlayback, item: EmbyItem,
                            audio: Int?, subtitle: Int?, after stop: Task<Void, Never>?) async throws -> EmbyPlayback {
-        guard phase == .requested, previous.direct, previous.item == item.id,
+        guard phase == .requested, previous.canRecover, previous.item == item.id,
               previous.snapshot.transportEpoch == epoch else { throw EmbyFailure.incompatible }
         phase = .consumed
         await stop?.value
