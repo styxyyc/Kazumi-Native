@@ -16,13 +16,14 @@ struct PlaybackPlan {
     let index: Int
     let rules: RuleStore?
     let automatic: Bool
+    let route: CatalogRoute
     let relay: Bool
     let url: URL?
 
     private var track: PlayTrack { queue.tracks[index] }
 
     private var eligible: Bool {
-        guard relay || CatalogRouting.shared.route == .system, automatic, !queue.isTest,
+        guard relay || route == .system, automatic, !queue.isTest,
             queue.show.id > 0, !queue.request.download, let rules, rules.automaticMatching,
             let rule = track.rule, !track.url.isFileURL, rules.enabled.contains(rule)
         else { return false }

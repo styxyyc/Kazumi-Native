@@ -5,7 +5,17 @@ import Observation
 /// Owns resolution, first-frame evidence and the fallback position until a timeline exists.
 @MainActor @Observable
 final class PlaybackPreparation {
-    private(set) var timeline = PlaybackOpening()
+    @ObservationIgnored private(set) var timeline = PlaybackOpening() {
+        didSet {
+            if oldValue.waitID != timeline.waitID { waitID = timeline.waitID }
+            if oldValue.position != timeline.position { position = timeline.position }
+        }
+    }
+    private(set) var waitID: UUID
+    private(set) var position = 0.0
+
+    init() { waitID = timeline.waitID }
+
     private(set) var url: URL?
     private(set) var performance: SourcePerformance?
     private(set) var failure: PlaybackFailure?
