@@ -19,7 +19,13 @@ struct ArtworkNetworkPreferences: DynamicProperty {
     var options: ArtworkOptions { ArtworkOptions(mode: mode, permitted: permitted && shown) }
 }
 
+extension EnvironmentValues {
+    @Entry var artworkRefresh: UInt = 0
+}
+
 struct Artwork: View {
+    @Environment(\.artworkRefresh) private var refresh
+    @State private var retry: UInt = 0
     let url: URL?
     var pixels = 540
     var alignment: Alignment = .center
@@ -29,10 +35,11 @@ struct Artwork: View {
     private struct LoadID: Equatable {
         let key: String
         let epoch: NetworkEpoch
+        let retry: UInt
     }
     @State private var bitmap: CGImage?
     @State private var displayedKey: String?
-    @State private var failed = false
+    @State private var failure: NetworkFailure?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var key: String {
@@ -54,7 +61,7 @@ struct Artwork: View {
                         .frame(width: proxy.size.width, height: proxy.size.height, alignment: alignment)
                         .clipped()
                         .transition(.opacity)
-                } else if url == nil || failed {
+                } else if url == nil || failure != nil {
                     Image(systemName: symbol)
                         .font(.system(size: min(proxy.size.width, proxy.size.height) * 0.25, weight: .light))
                         .foregroundStyle(.tertiary)
@@ -64,9 +71,12 @@ struct Artwork: View {
             .clipped()
         }
         .accessibilityHidden(true)
-        .task(id: LoadID(key: requested, epoch: version)) {
+        .onChange(of: refresh) {
+            if failure?.transient == true { retry &+= 1 }
+        }
+        .task(id: LoadID(key: requested, epoch: version, retry: retry)) {
             guard !Task.isCancelled, displayedKey != requested || bitmap == nil else { return }
-            failed = false
+            failure = nil
             bitmap = nil
             guard let url else { return }
             do {
@@ -80,7 +90,7 @@ struct Artwork: View {
                 }
             } catch {
                 if !Task.isCancelled, requested == key, version == CatalogRouting.shared.snapshot.epoch {
-                    failed = true
+                    failure = NetworkFailure.classify(error)
                 }
             }
         }

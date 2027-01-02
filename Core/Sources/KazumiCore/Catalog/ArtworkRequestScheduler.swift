@@ -24,6 +24,18 @@ public struct LoadedArtwork<Value: Sendable>: Sendable {
 public struct ArtworkRequestScheduler: Sendable {
     public static let shared = ArtworkRequestScheduler()
     static let downloads = RequestGate(slots: 6)
+    // Admit paired sources before taking a global slot. A stalled side
+    // must leave room for the other side within the same deadline.
+    private struct PairedGates: Sendable {
+        let origin, relay: RequestGate
+
+        init(_ global: RequestGate) {
+            origin = RequestGate(slots: 4, parent: global)
+            relay = RequestGate(slots: 4, parent: global)
+        }
+    }
+    private static let paired = PairedGates(downloads)
+    private let lanes: PairedGates
     private let http: HTTPClient
     private let gate: RequestGate
     private let clock: NetworkClock
@@ -40,6 +52,7 @@ public struct ArtworkRequestScheduler: Sendable {
     ) {
         self.http = http
         self.gate = gate
+        lanes = gate === Self.downloads ? Self.paired : PairedGates(gate)
         self.clock = clock
         self.now = now
     }
@@ -150,7 +163,8 @@ public struct ArtworkRequestScheduler: Sendable {
     ) -> [RequestCandidate<LoadedArtwork<Value>>] {
         let recognized = category == .artwork
         return sources.map { source in
-            RequestCandidate<LoadedArtwork<Value>>(host: source.host ?? "", gate: gate) { active, slice in
+            let admission = sources.count == 1 ? gate : (source == url ? lanes.origin : lanes.relay)
+            return RequestCandidate<LoadedArtwork<Value>>(host: source.host ?? "", gate: admission) { active, slice in
                 let start = now()
                 let request = Self.imageRequest(source)
                 let payload: HTTPPayload
