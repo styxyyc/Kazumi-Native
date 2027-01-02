@@ -4,13 +4,13 @@ public enum EmbyFailure: Error, Sendable {
     case address, authentication, denied, incompatible, network
 }
 
-public struct EmbyAccount: Codable, Sendable {
+public struct EmbyAccount: Codable, Sendable, Equatable {
     let root: URL
     let device: UUID
     let user: String
     let secret: String
     func authorize(_ request: inout URLRequest) throws {
-        guard let url = request.url, WebAddress.sameOrigin(root, url) else { throw EmbyFailure.address }
+        guard let url = request.url, EmbyEndpoint.matches(root, url) else { throw EmbyFailure.address }
         if !secret.isEmpty { request.setValue(secret, forHTTPHeaderField: "X-Emby-Token") }
     }
 
@@ -86,8 +86,8 @@ public struct EmbyClient: Sendable {
             let AccessToken: String
         }
         guard var root = URL(string: server.trimmed, encodingInvalidCharacters: false),
-            WebAddress.allowed(root), root.query == nil, root.fragment == nil,
-            !root.pathComponents.contains(".."), !username.trimmed.isEmpty
+            EmbyEndpoint.accepts(root), root.query == nil, root.fragment == nil,
+            !root.path(percentEncoded: false).split(separator: "/").contains(".."), !username.trimmed.isEmpty
         else { throw EmbyFailure.address }
         if root.lastPathComponent.lowercased() != "emby" { root.appendPathComponent("emby") }
         let device = UUID()
@@ -104,7 +104,7 @@ public struct EmbyClient: Sendable {
     func request(_ account: EmbyAccount, _ path: String, query: [String:String] = [:],
                  body: [String:Any]? = nil) async throws -> Data {
         let snapshot = routing.snapshot
-        guard snapshot.route != .invalid, WebAddress.allowed(account.root) else { throw EmbyFailure.network }
+        guard snapshot.route != .invalid, EmbyEndpoint.accepts(account.root) else { throw EmbyFailure.network }
         let url = try WebAddress.adding(query, to: account.root.appendingPathComponent(path))
         var request = URLRequest(url: url)
         request.setValue("Emby Client=\"Kazumi\", Device=\"Apple\", DeviceId=\"\(account.device)\", Version=\"1.0\"",

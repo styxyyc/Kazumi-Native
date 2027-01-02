@@ -4,22 +4,26 @@ import SwiftUI
 @MainActor @Observable
 final class EmbyAccess {
     let client: EmbyClient
-    private let vault: CredentialVault
+    private let credentials: EmbyCredentials
     private(set) var account: EmbyAccount?
     private(set) var busy = false
     var message: String?
     private var action: Task<Void, Never>?
 
-    init(client: EmbyClient = EmbyClient(), vault: CredentialVault = CredentialVault(service: "Kazumi.Emby")) {
+    init(client: EmbyClient = EmbyClient(), credentials: EmbyCredentials = .shared) {
         self.client = client
-        self.vault = vault
+        self.credentials = credentials
     }
 
     func restore() async {
         guard !busy else { return }
         busy = true
         defer { busy = false }
-        do { account = try await vault.read(EmbyAccount.self, for: .emby) }
+        do {
+            let saved = try await credentials.restore()
+            try Task.checkCancellation()
+            account = saved
+        } catch is CancellationError { return }
         catch { message = "无法读取本机钥匙串，请解锁后重试。" }
     }
 
@@ -27,28 +31,43 @@ final class EmbyAccess {
         guard !busy else { return }
         busy = true
         message = nil
-        action = Task {
-            defer { busy = false }
+        action = Task { [weak self, client, credentials] in
+            defer { self?.busy = false; self?.action = nil }
             do {
                 let value = try await client.login(server: server, username: name, password: password)
-                do { try await vault.save(value, for: .emby) }
+                do {
+                    guard try await credentials.current.installIfMissing(value) == value else {
+                        throw MediaError.unexpectedData
+                    }
+                    guard self != nil, !Task.isCancelled else { throw CancellationError() }
+                }
                 catch {
+                    try? await credentials.current.removeMatching(value)
+                    guard !Task.isCancelled else { return }
                     try? await client.logout(value)
-                    message = "无法保存到本机钥匙串，请解锁后再试。"
+                    guard !Task.isCancelled else { return }
+                    self?.message = "无法保存到本机钥匙串，请解锁后再试。"
                     return
                 }
-                account = value
-            } catch { message = Self.explain(error) }
+                self?.account = value
+            } catch { if !Task.isCancelled { self?.message = Self.explain(error) } }
         }
+    }
+
+    isolated deinit { action?.cancel() }
+
+    func close() {
+        action?.cancel()
     }
 
     func logout() {
         guard !busy, let current = account else { return }
         busy = true
         message = nil
-        action = Task {
+        // Once requested, local sign-out must finish even if the view closes.
+        Task {
             defer { busy = false }
-            do { try await vault.remove(.emby) }
+            do { try await credentials.clear(current) }
             catch { message = "钥匙串清除失败，请解锁后重试。"; return }
             account = nil
             do { try await client.logout(current) }
@@ -60,7 +79,7 @@ final class EmbyAccess {
         switch error {
         case EmbyFailure.authentication: "账号密码错误或登录已过期，请返回 Emby 首页重新登录。"
         case EmbyFailure.denied: "服务器拒绝访问，请检查账号权限。"
-        case EmbyFailure.address: "请输入有效的公开 HTTPS 服务器地址和用户名。"
+        case EmbyFailure.address: "请输入有效的 HTTPS 服务器地址和用户名。"
         case EmbyFailure.incompatible: "未取得可用的同站视频流，请检查服务器转码权限或更换版本。"
         default: "请求失败，请检查服务器地址、网络和代理设置。"
         }
@@ -96,7 +115,7 @@ struct EmbyHome: View {
                         password = ""
                     }.disabled(server.isEmpty || name.isEmpty)
                 }
-                Text("仅支持公开 HTTPS 域名，不支持局域网 IP、.local 或 Emby Connect。登录凭据仅存本机钥匙串。")
+                Text("支持系统信任的 HTTPS 域名、私网 IP 或 .local，可带端口和反代路径。连接家庭服务器时请允许访问本地网络。仅在本机钥匙串保存登录凭据，不保存密码。")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             if access.busy { ProgressView() }
@@ -105,5 +124,6 @@ struct EmbyHome: View {
         .disabled(access.busy)
         .navigationTitle("Emby 媒体库")
         .task { await access.restore() }
+        .onDisappear { password = ""; access.close() }
     }
 }

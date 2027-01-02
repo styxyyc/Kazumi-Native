@@ -48,9 +48,10 @@ public final class MP4RangeReader: Sendable {
 
     static func authenticated(media: URL, snapshot: NetworkSnapshot,
                               authorize: @escaping @Sendable (inout URLRequest) throws -> Void,
-                              token: PlaybackToken, routing: CatalogRouting) async throws -> MP4RangeReader {
+                              token: PlaybackToken, routing: CatalogRouting,
+                              transport: MP4Transport? = nil) async throws -> MP4RangeReader {
         let source = MP4Source(media: media, rule: nil, routing: routing, epoch: snapshot.transportEpoch,
-            transport: try MP4Transport.connect(snapshot.route), authorize: authorize)
+            transport: try transport ?? MP4Transport.connect(snapshot.route), authorize: authorize)
         let probe = try await source.part(0..<2, matching: nil)
         try source.check()
         return MP4RangeReader(token: token, source: source, probe: probe)

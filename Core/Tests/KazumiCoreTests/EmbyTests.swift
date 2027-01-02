@@ -3,12 +3,14 @@ import Testing
 @testable import KazumiCore
 
 private actor FixtureServer {
+    let endpoint: URL
+    init(_ endpoint: URL) { self.endpoint = endpoint }
     var events: [String] = []
     var methods: [String] = []
     var ticks: Int64 = 120000000
     func serve(_ req: URLRequest) throws -> HLSResponse {
         let url = try #require(req.url)
-        #expect(url.host() == "media.example.org")
+        #expect(url.host() == endpoint.host() && url.port == endpoint.port)
         #expect(url.path.hasPrefix("/proxy/emby/"))
         #expect(url.query?.contains("fixture") != true)
         let path = String(url.path.dropFirst("/proxy/emby/".count))
@@ -17,7 +19,7 @@ private actor FixtureServer {
             #expect(req.value(forHTTPHeaderField: "X-Emby-Token") == "fixture")
         }
         let item = """
-        {"Id":"v","Name":"片段","UserData":{"PlaybackPositionTicks":\(ticks)},"MediaSources":[{"Id":"a"},{"Id":"b"}]}
+        {"Id":"v","Name":"片段","Type":"Series","UserData":{"PlaybackPositionTicks":\(ticks)},"MediaSources":[{"Id":"a"},{"Id":"b"}]}
         """
         let json: String
         switch path {
@@ -45,19 +47,23 @@ private actor FixtureServer {
     }
 }
 
-@Test func embyJourney() async throws {
-    let server = FixtureServer()
+@Test(arguments: ["https://media.example.org", "https://192.168.2.8:8920", "https://nas.local:9443"])
+func embyJourney(endpoint: String) async throws {
+    let server = FixtureServer(try #require(URL(string: endpoint)))
     let client = EmbyClient(routing: CatalogRouting()) { request, _ in try await server.serve(request) }
-    let account = try await client.login(server: "https://media.example.org/proxy/", username: "demo", password: "")
+    let account = try await client.login(server: endpoint + "/proxy/", username: "demo", password: "")
+    let hits = try await client.list(account, search: "剧集 + &")
+    #expect(hits.items.first?.id == "v")
     let views = try await client.list(account)
     let rows = try await client.list(account, parent: views.items.first?.id)
     let item = try await client.detail(account, id: try #require(rows.items.first?.id))
     #expect(item.seconds == 12)
     let play = try await client.negotiate(account, item: item, source: "b", audio: nil, subtitle: nil, compatible: false)
     #expect(play.direct)
+    try await checkEmbyRange(play, routing: client.routing)
     let hls = try await client.negotiate(account, item: item, source: "b", audio: 2, subtitle: -1, compatible: true)
     #expect(!hls.direct)
-    #expect(hls.media.absoluteString == "https://media.example.org/proxy/emby/Videos/v/master.m3u8?AudioStreamIndex=2")
+    #expect(hls.media.absoluteString == endpoint + "/proxy/emby/Videos/v/master.m3u8?AudioStreamIndex=2")
     for bad in ["//other.example.org/x.m3u8","https://other.example.org/x.m3u8","http://media.example.org/a.m3u8"] {
         #expect(throws: EmbyFailure.self) { try EmbyClient.playlist(bad, root: account.root) }
     }
@@ -154,4 +160,52 @@ private actor FixtureServer {
     list.finish(latest, result: .failure(.network))
     #expect(list.pending == nil && list.failure == nil && list.term == nil)
     #expect(list.page?.nextOffset == 50)
+}
+
+@Test func embyPrivateGrant() throws {
+    for host in ["10.2.3.4", "172.31.0.1", "192.168.1.2", "box.local", "[fd12::1]"] {
+        let url = try #require(URL(string: "https://\(host):8920/proxy/emby"))
+        #expect(EmbyEndpoint.accepts(url))
+        #expect(!WebAddress.allowed(url))
+    }
+    for host in ["127.0.0.1", "169.254.1.1", "10.1", "[::1]", "box.local:0", "box.local:65536",
+                 "box.local:", "bad@box.local", "box.localhost", "box..local", "224.1.1.1"] {
+        if let url = URL(string: "https://\(host)") { #expect(!EmbyEndpoint.accepts(url)) }
+    }
+    let url = try #require(URL(string: "https://box.local:8920/proxy/emby/video.m3u8"))
+    let account = EmbyAccount(root: url, device: UUID(), user: "u", secret: "fixture")
+    let grant = HLSGrant(root: url, rule: nil, referer: nil, snapshot: CatalogRouting().snapshot,
+        token: PlaybackToken(showID: 1, episode: 1), resumeAt: nil, authorize: account.authorize,
+        authorizedOrigin: { EmbyEndpoint.matches(account.root, $0) })
+    func rewrite(_ reference: String) throws -> Data {
+        let body = "#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\n" + reference + "\n#EXT-X-ENDLIST\n"
+        return try HLSManifest.rewrite(Data(body.utf8), parent: HLSResource(url), base: url, grant: grant) { item in
+            var request = URLRequest(url: item.url)
+            try account.authorize(&request)
+            #expect(request.value(forHTTPHeaderField: "X-Emby-Token") == "fixture")
+            return "/local"
+        }
+    }
+    _ = try rewrite("segment.ts")
+    for bad in ["https://box.local/a.ts", "https://other.local:8920/a.ts", "http://box.local:8920/a.ts",
+                "https://name@box.local:8920/a.ts", "https://example.org/a.ts"] {
+        #expect(throws: PlaybackFailure.self) { try rewrite(bad) }
+    }
+}
+
+private func checkEmbyRange(_ play: EmbyPlayback, routing: CatalogRouting) async throws {
+    let transport = MP4Transport { request, limit in
+        #expect(request.url == play.media)
+        #expect(request.value(forHTTPHeaderField: "X-Emby-Token") == "fixture")
+        let span = limit == 2 ? "0-1" : "40000-40003"
+        #expect(request.value(forHTTPHeaderField: "Range") == "bytes=" + span)
+        let response = try #require(HTTPURLResponse(url: play.media, statusCode: 206, httpVersion: nil,
+            headerFields: ["Content-Range": "bytes " + span + "/900000", "ETag": #""first""#]))
+        return .init(http: response, data: Data(repeating: 0, count: limit), proxied: false)
+    } stop: {}
+    let reader = try await MP4RangeReader.authenticated(media: play.media, snapshot: play.snapshot,
+        authorize: play.account.authorize, token: PlaybackToken(showID: 1, episode: 1),
+        routing: routing, transport: transport)
+    defer { reader.stop() }
+    #expect(try await reader.read(40000..<40004).count == 4)
 }

@@ -60,7 +60,7 @@
 		</dict>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>连接你选择的本地代理、同步服务器或投屏设备，读取公开资料、同步播放或控制电视。</string>
+	<string>连接你选择的本地代理、Emby 媒体库、同步服务器或投屏设备，读取公开资料、同步播放或控制电视。</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSExceptionDomains</key>
