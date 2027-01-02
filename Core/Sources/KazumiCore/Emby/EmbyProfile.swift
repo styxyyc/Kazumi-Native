@@ -4,6 +4,7 @@ struct EmbyProfile {
     typealias Pair = PlaybackCapabilities.Pair
     let direct: [Pair]
     let preferred: Pair?
+    let audioIndex: Int?
     let preferTS: Bool
 
     init(_ capabilities: PlaybackCapabilities, source: EmbySource?, audio: Int?, subtitle: Int?, compatible: Bool) {
@@ -13,16 +14,25 @@ struct EmbyProfile {
         let sounds = streams.filter { $0.Type == "Audio" && $0.IsExternal != true }
         let track: EmbyTrack?
         if let audio { track = sounds.first { $0.Index == audio } }
-        else { track = sounds.first { $0.IsDefault == true } ?? (sounds.count == 1 ? sounds.first : nil) }
+        else {
+            track = sounds.first { $0.Index == source?.DefaultAudioStreamIndex }
+                ?? sounds.first { $0.IsDefault == true }
+                ?? sounds.first
+        }
+        // Keep explicit selections, even when only the server can resolve them.
+        audioIndex = audio ?? track?.Index
         let codec = track?.Codec?.lowercased()
         let matches = capabilities.progressive.filter {
             (video == nil || video == $0.video) && (codec == nil || codec == $0.audio)
         }
         let mayOpen = container.map { PlaybackCapabilities.progressiveFile($0, includeQuickTime: false) } ?? true
-        direct = !compatible && audio == nil && subtitle == nil && mayOpen && (track?.Channels ?? 2) <= 6
+        let withoutSubtitles = subtitle == nil || subtitle == -1
+        // An incomplete listing can negotiate direct play, but never implies stereo for copying.
+        let mayProbe = track?.Channels.map { (1...6).contains($0) } ?? true
+        direct = !compatible && audio == nil && withoutSubtitles && mayOpen && mayProbe
             ? matches : []
         // Copy is only a preference. The server may return a different rendition.
-        if !compatible, subtitle == nil || subtitle == -1, let video, let codec,
+        if !compatible, withoutSubtitles, let video, let codec,
            let channels = track?.Channels {
             preferred = capabilities.fragmentedPair(video: video, audio: codec, channels: channels)
             preferTS = preferred == nil && (1...2).contains(channels)

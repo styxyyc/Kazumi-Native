@@ -50,7 +50,8 @@ public final class EmbyRecovery {
         try check()
         // Keep the full HLS timeline. The local player applies the saved seek once.
         let plan = try await client.negotiate(previous.account, item: item, source: previous.source,
-            audio: previous.audio ?? audio, subtitle: previous.subtitle ?? subtitle,
+            audio: previous.direct ? (audio ?? previous.audio) : (previous.audio ?? audio),
+            subtitle: previous.subtitle ?? subtitle,
             compatible: true, resumeAt: seconds)
         try check()
         return plan

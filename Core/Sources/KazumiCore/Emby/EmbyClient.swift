@@ -36,6 +36,7 @@ public struct EmbySource: Decodable, Sendable, Identifiable {
     public let Id: String
     public let Name: String?
     public let Container: String?
+    public let DefaultAudioStreamIndex: Int?
     public let MediaStreams: [EmbyTrack]?
     let SupportsDirectPlay: Bool?
     let SupportsDirectStream: Bool?
