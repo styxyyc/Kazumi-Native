@@ -6,6 +6,12 @@
 
 正式发版先核对候选提交的主线三端结果。若托管机排队满 15 分钟仍未分配，按[同一提交的本机标准验收](CI.md#发版前最多排队-15-分钟)放行并记录未执行项。真实编译或测试失败须先修复。
 
+## 0.6.2 · 构建 46
+
+[Apple 统一发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.6.2) · [打包源码 87fd0816e075](https://github.com/styxyyc/Kazumi-Native/tree/87fd0816e0753dab7bc8db00e17ca1acfeddf9d3) · [附件校验清单](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.6.2/SHA256SUMS.txt)
+
+Emby 原文件打开后播放失败时，可点「切换到兼容流」尝试从提示位置继续播放，每次打开限一次。服务器需提供同源点播 HLS。仅用模拟服务验证，未实测真实 Emby 服务器、真实解码失败样本或移动真机。iPhone 和 iPad 共用未签名 IPA，Mac 提供临时签名的 DMG 与 ZIP。
+
 ## 0.6.1 · 构建 45
 
 [Apple 统一发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.6.1) · [打包源码 b5a34ee266c9](https://github.com/styxyyc/Kazumi-Native/tree/b5a34ee266c921b763ef644ed29848fcc0538f9d) · [附件校验清单](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.6.1/SHA256SUMS.txt)
