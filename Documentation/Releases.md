@@ -6,6 +6,12 @@
 
 正式发版先核对候选提交的主线三端结果。若托管机排队满 15 分钟仍未分配，按[同一提交的本机标准验收](CI.md#发版前最多排队-15-分钟)放行并记录未执行项。真实编译或测试失败须先修复。
 
+## 0.6.5 · 构建 49
+
+[Apple 统一发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.6.5) · [打包源码 9e484d0c24cc](https://github.com/styxyyc/Kazumi-Native/tree/9e484d0c24cc1a3a13485877ec63b6f2ffbfb5f3) · [附件校验清单](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.6.5/SHA256SUMS.txt)
+
+Emby 按媒体版本与设备能力协商播放，保留 H.264/AAC 兼容流。仅 Mac 已验证组合新增 fMP4 请求，5.1 限明确标为六声道的 AC-3 或 E-AC-3。未实测真实 NAS、硬件输出或移动真机，服务器可能转码。签发复核时托管 iPad 缺机，按同一提交的本机验收放行。iPhone 和 iPad 共用未签名 IPA，Mac 提供临时签名的 DMG 与 ZIP。
+
 ## 0.6.4 · 构建 48
 
 [Apple 统一发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.6.4) · [打包源码 e8459a138d7d](https://github.com/styxyyc/Kazumi-Native/tree/e8459a138d7dd24464583fde25bf7030929367ee) · [附件校验清单](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.6.4/SHA256SUMS.txt)
