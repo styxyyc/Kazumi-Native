@@ -7,30 +7,26 @@ public struct EmbyPlayback: Sendable {
     let media: URL
     let snapshot: NetworkSnapshot
     let method: String
+    public let preferredStream: Bool
+    public var canRecover: Bool { direct || preferredStream }
     public var direct: Bool { method != "Transcode" }
     public let seconds: Double
     public enum Event: String, Sendable { case start = "", progress = "/Progress", stop = "/Stopped" }
 }
 
 extension EmbyClient {
-    private static func profile(direct: Bool) -> [String:Any] {
-        let mp4 = ["Type":"Video", "Container":"mp4,m4v", "VideoCodec":"h264,hevc", "AudioCodec":"aac"]
-        let hls = ["Type":"Video", "Container":"ts", "Protocol":"hls", "VideoCodec":"h264",
-                   "AudioCodec":"aac", "Context":"Streaming", "ManifestSubtitles":"none"]
-        return ["Name":"Kazumi Apple", "DirectPlayProfiles":direct ? [mp4] : [],
-                "TranscodingProfiles":[hls], "SubtitleProfiles":["srt","ass","ssa","pgssub","dvdsub","subrip","webvtt"]
-                    .map { ["Format":$0, "Method":"Encode"] }]
-    }
-
     public func negotiate(_ account: EmbyAccount, item: EmbyItem, source: String, audio: Int?,
                           subtitle: Int?, compatible: Bool, resumeAt: Double? = nil) async throws -> EmbyPlayback {
         struct Result: Decodable { let PlaySessionId: String; let MediaSources: [EmbySource] }
         guard Self.validID(item.id), Self.validID(source) else { throw EmbyFailure.incompatible }
-        let direct = !compatible && audio == nil && subtitle == nil
+        let profile = EmbyProfile(capabilities, source: item.MediaSources?.first { $0.id == source },
+                                  audio: audio, subtitle: subtitle, compatible: compatible)
+        let direct = !profile.direct.isEmpty
         let snapshot = routing.snapshot
         var body: [String:Any] = ["UserId":account.user, "MediaSourceId":source,
-            "DeviceProfile":Self.profile(direct: direct), "EnableDirectPlay":direct,
-            "EnableDirectStream":true, "EnableTranscoding":true, "StartTimeTicks":0,
+            "DeviceProfile":profile.device, "EnableDirectPlay":direct,
+            "AllowAudioStreamCopy":profile.requestsCopy, "AllowVideoStreamCopy":profile.requestsCopy,
+            "EnableDirectStream":!compatible, "EnableTranscoding":true, "StartTimeTicks":0,
             "MaxStreamingBitrate":80_000_000, "IsPlayback":true]
         body["AudioStreamIndex"] = audio
         body["SubtitleStreamIndex"] = subtitle
@@ -39,7 +35,9 @@ extension EmbyClient {
         let result = try JSONDecoder().decode(Result.self, from: data)
         guard let selected = result.MediaSources.first(where: { $0.id == source }),
             !result.PlaySessionId.isEmpty else { throw EmbyFailure.incompatible }
-        let original = direct && ["mp4","m4v"].contains(selected.Container?.lowercased() ?? "")
+        let confirmed = EmbyProfile(capabilities, source: selected, audio: audio, subtitle: subtitle,
+                                    compatible: compatible)
+        let original = direct && selected.Container != nil && confirmed.direct.contains(where: profile.direct.contains)
             && (selected.SupportsDirectPlay == true || selected.SupportsDirectStream == true)
         let url: URL
         if original {
@@ -47,12 +45,19 @@ extension EmbyClient {
                 "PlaySessionId":result.PlaySessionId,"DeviceId":account.device.uuidString],
                 to: account.root.appendingPathComponent("Videos/\(item.id)/stream.mp4"))
         } else {
-            guard let raw = selected.TranscodingUrl else { throw EmbyFailure.incompatible }
+            guard let raw = selected.TranscodingUrl else {
+                guard profile.requestsCopy else { throw EmbyFailure.incompatible }
+                try Task.checkCancellation()
+                guard routing.snapshot.transportEpoch == snapshot.transportEpoch else { throw EmbyFailure.network }
+                return try await negotiate(account, item: item, source: source, audio: audio, subtitle: subtitle,
+                                           compatible: true, resumeAt: resumeAt)
+            }
             url = try Self.playlist(raw, root: account.root)
         }
         return EmbyPlayback(item: item.id, source: source, session: result.PlaySessionId, audio: audio,
             subtitle: subtitle, account: account, media: url, snapshot: snapshot, method: original
                 ? (selected.SupportsDirectPlay == true ? "DirectPlay" : "DirectStream") : "Transcode",
+            preferredStream: !original && profile.requestsCopy,
             seconds: resumeAt ?? item.seconds)
     }
 

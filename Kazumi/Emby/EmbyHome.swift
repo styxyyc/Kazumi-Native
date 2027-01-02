@@ -10,7 +10,7 @@ final class EmbyAccess {
     var message: String?
     private var action: Task<Void, Never>?
 
-    init(client: EmbyClient = EmbyClient(), credentials: EmbyCredentials = .shared) {
+    init(client: EmbyClient = EmbyClient(capabilities: .apple), credentials: EmbyCredentials = .shared) {
         self.client = client
         self.credentials = credentials
     }

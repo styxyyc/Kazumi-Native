@@ -49,6 +49,8 @@ public struct EmbyTrack: Decodable, Sendable, Identifiable {
     public let `Type`: String
     public let DisplayTitle: String?
     let IsExternal: Bool?
+    let Channels: Int?
+    let IsDefault: Bool?
     public let Language: String?
     public let Codec: String?
     public var id: Int { Index }
@@ -56,10 +58,12 @@ public struct EmbyTrack: Decodable, Sendable, Identifiable {
 }
 
 public struct EmbyClient: Sendable {
+    let capabilities: PlaybackCapabilities
     let routing: CatalogRouting
     let send: @Sendable (URLRequest, NetworkSnapshot) async throws -> HLSResponse
 
-    public init(routing: CatalogRouting = .shared) {
+    public init(routing: CatalogRouting = .shared, capabilities: PlaybackCapabilities = .baseline) {
+        self.capabilities = capabilities
         self.routing = routing
         send = { request, snapshot in
             let client = try HLSHTTPClient(route: snapshot.route)
@@ -68,7 +72,9 @@ public struct EmbyClient: Sendable {
         }
     }
 
-    init(routing: CatalogRouting, send: @escaping @Sendable (URLRequest, NetworkSnapshot) async throws -> HLSResponse) {
+    init(routing: CatalogRouting, capabilities: PlaybackCapabilities = .baseline,
+         send: @escaping @Sendable (URLRequest, NetworkSnapshot) async throws -> HLSResponse) {
+        self.capabilities = capabilities
         self.routing = routing
         self.send = send
     }

@@ -309,6 +309,9 @@ enum MatroskaRemux {
         }
         try Task.checkCancellation()
         let movie = try MatroskaMovie(file: file, skippingTracks: skippingTracks, expected: expected)
+        guard movie.audio.allSatisfy({
+            PlaybackCapabilities.apple.allowsLocalRemux(video: movie.video.codec, audio: $0.codec)
+        }) else { throw MatroskaIssue.audio }
         let volume = try? destination.deletingLastPathComponent().resourceValues(forKeys: [
             .volumeAvailableCapacityForImportantUsageKey
         ])
