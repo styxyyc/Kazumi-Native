@@ -9,8 +9,9 @@ struct EmbyCanvas: View {
 
     var body: some View {
         let engine = input.engine
-        MacVideoSurface(workspace: nil, session: input, player: engine.player, video: engine.surface,
-                        enhanceOnline: false, algorithm: .bicubic, sliderFocused: input.seeking != nil,
+        MacVideoSurface(workspace: nil, fill: input.fill, picture: input.picture, resolution: nil,
+                        player: engine.player, video: engine.surface,
+                        algorithm: .bicubic, keysBlocked: input.seeking != nil || input.picture.error != nil,
                         action: handle)
             .contentShape(Rectangle())
             .onTapGesture(count: 2) { handle(.fullScreen) }

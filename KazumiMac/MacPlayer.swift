@@ -49,10 +49,12 @@ private struct MacPlayer: View {
         GeometryReader { geo in
             ZStack {
                 MacVideoSurface(
-                    workspace: workspace, session: session, player: engine.player,
-                    video: engine.surface, enhanceOnline: !recovery && session.enhanceOnlineVideo,
+                    workspace: workspace, fill: session.fill, picture: session.picture,
+                    resolution: !recovery && session.enhanceOnlineVideo ? engine.resolution : nil,
+                    player: engine.player, video: engine.surface,
                     algorithm: engine.resolution.useAnime4K ? .anime4K : .bicubic,
-                    sliderFocused: focusedSlider != nil, action: handle
+                    keysBlocked: focusedSlider != nil || session.showingSheet || session.notice != nil
+                        || session.renderer.active, action: handle
                 )
                 .contentShape(Rectangle())
                 .onTapGesture(count: 2) { tapVideo(.fullScreen) }
@@ -309,7 +311,12 @@ private struct MacPlayer: View {
 
     private var speed: some View {
         Menu {
-            PlaybackSpeedChoices(session: session) { session.updateSystem() }
+            PlaybackSpeedChoices(speed: engine.speed) { speed in
+                session.fastForward(false)
+                engine.speed = speed
+                session.updateSystem()
+                session.armDismissal()
+            }
         } label: {
             Text(Double(engine.speed).formatted(.number.precision(.fractionLength(0...2))) + "×")
                 .font(.body.monospacedDigit().weight(.semibold)).frame(minWidth: 39, minHeight: 32)

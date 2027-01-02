@@ -120,7 +120,11 @@ private struct EmbyTransport: View {
             }.font(.caption.monospacedDigit()).frame(minHeight: 38)
             HStack(spacing: 6) {
                 Menu {
-                    PlaybackSpeedChoices(session: input)
+                    PlaybackSpeedChoices(speed: engine.speed) { speed in
+                        input.fastForward(false)
+                        engine.speed = speed
+                        input.armDismissal()
+                    }
                 } label: { Text(engine.speed.formatted() + "×").frame(minWidth: 40, minHeight: 44) }
                 .fixedSize().accessibilityLabel("播放速度")
                 Spacer(minLength: 1)

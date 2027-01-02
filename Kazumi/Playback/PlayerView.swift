@@ -412,7 +412,12 @@ private struct PlaybackDeck: View {
                             .accessibilityIdentifier("currentRoom")
                     } else {
                         Menu {
-                            PlaybackSpeedChoices(session: session) { session.updateSystem() }
+                            PlaybackSpeedChoices(speed: engine.speed) { speed in
+                                session.fastForward(false)
+                                engine.speed = speed
+                                session.updateSystem()
+                                session.armDismissal()
+                            }
                         } label: {
                             Text(engine.speed.formatted() + "×").font(.subheadline.weight(.semibold))
                                 .lineLimit(1).minimumScaleFactor(0.58)

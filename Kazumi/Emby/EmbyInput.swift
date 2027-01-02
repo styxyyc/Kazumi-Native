@@ -3,7 +3,7 @@ import KazumiCore
 import Observation
 
 @MainActor @Observable
-final class EmbyInput: PlaybackSurfaceTarget, PlaybackDisplayTarget {
+final class EmbyInput: PlaybackSeeking, PlaybackDisplayTarget {
     let engine: AppleEngine
     let picture = PictureInPicture()
     let drag = PlaybackDrag()
@@ -21,10 +21,7 @@ final class EmbyInput: PlaybackSurfaceTarget, PlaybackDisplayTarget {
     var locked = false
     var banner: String?
     var onClose: (() -> Void)?
-    var notice: String? { picture.error }
-    var issue: String? { engine.problem }
-    var showingSheet: Bool { false }
-    var casting: Bool { false }
+    var progress: PlaybackProgress { engine.timelineProgress }
     var seeking: Double? {
         get { drag.seeking }
         set { drag.seeking = newValue }

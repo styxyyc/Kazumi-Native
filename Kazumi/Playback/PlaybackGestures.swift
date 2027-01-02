@@ -2,8 +2,45 @@ import AVFoundation
 import KazumiCore
 import SwiftUI
 
+@MainActor protocol PlaybackGestureTarget: AnyObject {
+    var gestures: PlaybackGestureState { get }
+    var onClose: (() -> Void)? { get }
+    func toggle()
+    func jump(_ seconds: Double)
+    func showControls()
+    func fastForward(_ active: Bool)
+    func unlockGestures()
+    func setGestureFill(_ fill: Bool)
+}
+
+struct PlaybackGestureState {
+    let locked, sheet, notice, failed, playing, pictureActive, local: Bool
+    let volume: Binding<Float>
+
+    @MainActor init(engine: AppleEngine, locked: Bool, picture: PictureInPicture,
+                    sheet: Bool, notice: Bool, failed: Bool, casting: Bool) {
+        self.locked = locked
+        self.sheet = sheet
+        self.notice = notice
+        self.failed = failed
+        playing = engine.intendsPlayback
+        pictureActive = picture.active
+        local = !picture.active && !casting && !engine.output.externalPlayback
+        volume = Binding(get: { engine.output.volume }, set: { engine.output.volume = $0 })
+    }
+}
+
+extension PlaybackSession: PlaybackGestureTarget {
+    var gestures: PlaybackGestureState {
+        .init(engine: engine, locked: locked, picture: picture, sheet: showingSheet,
+              notice: notice != nil, failed: issue != nil, casting: renderer.active)
+    }
+    func unlockGestures() { locked = false; controls = true }
+    func setGestureFill(_ fill: Bool) { self.fill = fill; armDismissal() }
+}
+
 struct PlaybackGestures: View {
-    let session: any PlaybackSurfaceTarget
+    let session: any PlaybackGestureTarget & PlaybackSeeking
     let skip: Int
     let rotation: PlaybackRotation
     @Environment(\.scenePhase) private var phase
@@ -27,16 +64,15 @@ struct PlaybackGestures: View {
                     MagnifyGesture()
                         .updating($zooming) { _, state, _ in state = true }
                         .onEnded { value in
-                            guard !session.locked else { return }
-                            if value.magnification > 1.06 { session.fill = true }
-                            if value.magnification < 0.94 { session.fill = false }
-                            session.armDismissal()
+                            guard !session.gestures.locked else { return }
+                            if value.magnification > 1.06 { session.setGestureFill(true) }
+                            if value.magnification < 0.94 { session.setGestureFill(false) }
                         }
                 )
                 .onChange(of: pressing) { _, active in
                     if !active {
                         session.fastForward(false)
-                    } else if hold && !session.locked && !zooming && motion == nil {
+                    } else if hold && !session.gestures.locked && !zooming && motion == nil {
                         session.fastForward(true)
                     }
                 }
@@ -51,7 +87,7 @@ struct PlaybackGestures: View {
                         }
                     }
                 }
-                .onChange(of: session.showingSheet) { _, open in
+                .onChange(of: session.gestures.sheet) { _, open in
                     if open { cancel() }
                 }
                 .onChange(of: adjustLevels) { _, enabled in
@@ -60,8 +96,8 @@ struct PlaybackGestures: View {
                         brightness.restore()
                     }
                 }
-                .onChange(of: session.locked) { _, locked in if locked { cancel() } }
-                .onChange(of: session.picture.active) { _, active in
+                .onChange(of: session.gestures.locked) { _, locked in if locked { cancel() } }
+                .onChange(of: session.gestures.pictureActive) { _, active in
                     if active { cancel(); brightness.restore() }
                 }
                 .onChange(of: phase) { _, phase in
@@ -74,12 +110,12 @@ struct PlaybackGestures: View {
                 .accessibilityHint("轻点显示或隐藏控制")
                 .accessibilityAction { session.showControls() }
                 .accessibilityActions {
-                    if session.locked {
+                    if session.gestures.locked {
                         Button("解锁") {
-                            session.locked = false; session.controls = true
+                            session.unlockGestures()
                         }
                     } else {
-                        Button(session.engine.intendsPlayback ? "暂停" : "播放") { session.toggle() }
+                        Button(session.gestures.playing ? "暂停" : "播放") { session.toggle() }
                         Button("前进 \(skip) 秒") { session.jump(Double(skip)) }
                         Button("后退 \(skip) 秒") { session.jump(-Double(skip)) }
                     }
@@ -91,7 +127,7 @@ struct PlaybackGestures: View {
         SpatialTapGesture(count: 2).exclusively(before: SpatialTapGesture()).onEnded { gesture in
             switch gesture {
             case .first(let tap):
-                guard !session.locked, session.issue == nil else { return }
+                guard !session.gestures.locked, !session.gestures.failed else { return }
                 let ratio = tap.location.x / max(1, size.width)
                 if ratio < 0.37 {
                     session.jump(-Double(skip))
@@ -114,12 +150,12 @@ struct PlaybackGestures: View {
     }
 
     private var acceptsDrag: Bool {
-        phase == .active && !session.locked && !session.showingSheet && session.notice == nil
-            && !zooming && !pressing && !UIAccessibility.isVoiceOverRunning && session.issue == nil
+        phase == .active && !session.gestures.locked && !session.gestures.sheet && !session.gestures.notice
+            && !zooming && !pressing && !UIAccessibility.isVoiceOverRunning && !session.gestures.failed
     }
 
     private var localPlayback: Bool {
-        !session.picture.active && !session.casting && !session.engine.output.externalPlayback
+        session.gestures.local
     }
 
     private func swipe(_ size: CGSize) -> some Gesture {
@@ -134,10 +170,10 @@ struct PlaybackGestures: View {
                 let x = value.translation.width, y = value.translation.height
                 if motion == nil {
                     guard session.seeking == nil else { motion = .ignore; return }
-                    if swipeToSeek && abs(x) > 1.45 * abs(y) && session.engine.hasTimeline
-                        && session.engine.duration > 0
+                    if swipeToSeek && abs(x) > 1.45 * abs(y) && session.progress.available
+                        && session.progress.duration > 0
                     {
-                        motion = .skip(start: session.engine.position, anchor: value.startLocation)
+                        motion = .skip(start: session.progress.position, anchor: value.startLocation)
                         session.scrubbing(true)
                     } else if !adjustLevels {
                         motion = y > 1.7 * abs(x) ? .close : .ignore
@@ -146,7 +182,7 @@ struct PlaybackGestures: View {
                             from: value.startLocation, translation: value.translation, in: size,
                             brightness: localPlayback && value.startLocation.x < size.width / 2
                                 ? brightness.initial(in: rotation.scene) : nil,
-                            volume: CGFloat(session.engine.output.volume))
+                            volume: CGFloat(session.gestures.volume.wrappedValue))
                     }
                 }
                 if case let .level(control, start, _) = motion {
@@ -159,10 +195,10 @@ struct PlaybackGestures: View {
                             return
                         }
                     case .volume:
-                        session.engine.output.volume = Float(level)
+                        session.gestures.volume.wrappedValue = Float(level)
                     }
                     motion = .level(control, start: start, value: level)
-                } else if let time = motion?.preview(at: value.location, in: size, duration: session.engine.duration) {
+                } else if let time = motion?.preview(at: value.location, in: size, duration: session.progress.duration) {
                     session.seeking = time
                 }
             }

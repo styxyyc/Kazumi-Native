@@ -1,6 +1,15 @@
 #if os(iOS)
 import SwiftUI
 
+extension EmbyInput: PlaybackGestureTarget {
+    var gestures: PlaybackGestureState {
+        .init(engine: engine, locked: locked, picture: picture, sheet: false,
+              notice: picture.error != nil, failed: engine.problem != nil, casting: false)
+    }
+    func unlockGestures() { locked = false; controls = true }
+    func setGestureFill(_ fill: Bool) { self.fill = fill; armDismissal() }
+}
+
 struct EmbyCanvas: View {
     let input: EmbyInput
     let skip: Int
