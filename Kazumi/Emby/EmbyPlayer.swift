@@ -9,6 +9,10 @@ protocol EmbyEngine: VideoEngine {
     var ended: Bool { get }
     var ready: Bool { get }
     var isSeeking: Bool { get }
+    var audio: [String] { get }
+    var audioIndex: Int? { get }
+    var subtitles: [String] { get }
+    var subtitleIndex: Int? { get }
     func load(_ relay: PlaybackRelay, for token: PlaybackToken, resumeAt seconds: Double)
     func load(_ reader: MP4RangeReader, resumeAt seconds: Double, permits: @escaping (PlaybackToken) -> Bool)
 }
@@ -28,7 +32,11 @@ struct EmbyChoice: Identifiable {
 @MainActor @Observable
 final class EmbySession {
     private let engine: any EmbyEngine
-    private let routing: CatalogRouting
+    let recovery: EmbyRecovery
+    private var attempted = false
+    private var original: EmbyPlayback?
+    private var audio: Int?
+    private var subtitle: Int?
     private var reportTask: Task<Void, Never>?
     private var updates: AsyncStream<Sample>.Continuation?
     private var started = false
@@ -45,51 +53,88 @@ final class EmbySession {
 
     init(engine: any EmbyEngine = AppleEngine(), routing: CatalogRouting = .shared) {
         self.engine = engine
-        self.routing = routing
+        recovery = EmbyRecovery(routing: routing)
     }
 
     func run(_ client: EmbyClient, account: EmbyAccount, item: EmbyItem, choice: EmbyChoice) async {
-        let token = PlaybackToken(showID: 0, episode: 0)
-        let epoch = routing.snapshot.transportEpoch
+        guard !attempted || (recovery.requested && original != nil) else { return }
+        attempted = true
         do {
-            var plan = try await client.negotiate(account, item: item, source: choice.source,
-                audio: choice.audio, subtitle: choice.subtitle, compatible: choice.compatible)
+            try recovery.check()
+            let token = PlaybackToken(showID: 0, episode: 0)
+            var plan: EmbyPlayback
+            if let original {
+                status = "正在切换到兼容流…"
+                plan = try await recovery.switchPlan(client: client, previous: original, item: item,
+                    audio: audio, subtitle: subtitle, after: reportTask)
+                self.original = nil
+                reportTask = nil
+            } else {
+                plan = try await client.negotiate(account, item: item, source: choice.source,
+                    audio: choice.audio, subtitle: choice.subtitle, compatible: choice.compatible)
+            }
+            try recovery.check()
             if plan.direct {
                 do {
                     let reader = try await client.openMP4(plan, token: token)
-                    try Task.checkCancellation()
+                    do { try recovery.check() } catch { reader.stop(); throw error }
                     engine.load(reader, resumeAt: plan.seconds) { $0 == token }
                 } catch {
-                    try Task.checkCancellation()
-                    guard routing.snapshot.transportEpoch == epoch else { throw EmbyFailure.network }
+                    try recovery.check()
                     plan = try await client.negotiate(account, item: item, source: choice.source,
                         audio: choice.audio, subtitle: choice.subtitle, compatible: true)
                 }
             }
             if !plan.direct {
+                try recovery.check()
                 let relay = try await client.openHLS(plan, token: token)
-                guard !Task.isCancelled else { relay.stop(); return }
+                do { try recovery.check() } catch { relay.stop(); throw error }
                 engine.load(relay, for: token, resumeAt: plan.seconds)
             }
+            recovery.remember(plan.seconds)
             status = plan.direct ? "原文件播放" : "服务器兼容流"
             while !Task.isCancelled {
-                guard routing.snapshot.transportEpoch == epoch else {
-                    status = "网络已切换，请关闭后重新播放。"
-                    break
+                try recovery.check()
+                if engine.problem != nil {
+                    failed(client, plan, source: item.MediaSources?.first { $0.id == choice.source })
+                    return
                 }
-                if engine.problem != nil { status = "无法播放，请切换兼容流或更换版本。"; break }
                 if engine.ended { status = "已播完"; break }
                 if engine.ready && !engine.isSeeking { sample(client, plan) }
                 try await Task.sleep(for: .milliseconds(500))
             }
         } catch {
-            if !Task.isCancelled { status = EmbyAccess.explain(error) }
+            if !Task.isCancelled {
+                status = recovery.current ? EmbyAccess.explain(error) : "网络已切换，请关闭后重新播放。"
+            }
         }
-        finish()
+        endAttempt()
+    }
+
+    private func failed(_ client: EmbyClient, _ plan: EmbyPlayback, source: EmbySource?) {
+        if plan.direct {
+            original = plan
+            audio = source?.embeddedIndex(type: "Audio", selected: engine.audioIndex, count: engine.audio.count)
+            subtitle = source?.embeddedIndex(type: "Subtitle", selected: engine.subtitleIndex, count: engine.subtitles.count)
+            status = "原文件播放失败，可请求服务器转封装或转码。"
+        } else {
+            status = "兼容流播放失败，请关闭后更换版本或检查服务器权限。"
+        }
+        endAttempt()
+        if plan.direct && reportTask == nil {
+            // A decoder may fail before the first playing tick. Release this server session too.
+            let seconds = recovery.seconds
+            reportTask = Task { [weak self] in
+                do { try await client.report(plan, event: .stop, seconds: seconds, paused: true) }
+                catch { self?.syncError = true }
+            }
+        }
+        recovery.offer(for: plan)
     }
 
     private func sample(_ client: EmbyClient, _ plan: EmbyPlayback) {
-        let now = Sample(seconds: engine.position, paused: !engine.playing)
+        if (started && engine.playing) || engine.position > 0 { recovery.remember(engine.position) }
+        let now = Sample(seconds: recovery.seconds, paused: !engine.playing)
         if !started {
             guard engine.playing else { return }
             started = true
@@ -98,7 +143,7 @@ final class EmbySession {
             updates = continuation
             reportTask = Task { [weak self] in
                 var final = now
-                do { try await client.report(plan, event: .start, seconds: max(plan.seconds, now.seconds), paused: false) }
+                do { try await client.report(plan, event: .start, seconds: now.seconds, paused: false) }
                 catch { self?.syncError = true }
                 for await point in stream {
                     final = point
@@ -121,8 +166,19 @@ final class EmbySession {
     }
 
     func finish() {
+        endAttempt()
+        recovery.close()
+    }
+
+    private func endAttempt() {
+        if engine.ended && engine.duration > 0 {
+            recovery.remember(engine.duration)
+        } else if engine.ready && !engine.isSeeking && engine.position > 0 {
+            recovery.remember(engine.position)
+        }
+        started = false
         if let updates {
-            let time = engine.ended && engine.duration > 0 ? engine.duration : engine.position
+            let time = recovery.seconds
             updates.yield(Sample(seconds: time, paused: true, stopping: true))
             updates.finish()
             self.updates = nil
@@ -150,10 +206,16 @@ struct EmbyPlayer: View {
             }.padding(.horizontal)
             session.screen.frame(maxWidth: .infinity, maxHeight: .infinity)
             Text(session.status).font(.caption)
+            if session.recovery.offered {
+                Button("切换到兼容流 · 从 \(MediaTime.string(session.recovery.seconds)) 继续") {
+                    session.recovery.request()
+                }
+                .buttonStyle(.borderedProminent)
+            }
             if session.syncError { Text("部分播放进度未同步。") }
         }
         .padding(.vertical)
-        .task { await session.run(client, account: account, item: item, choice: choice) }
+        .task(id: session.recovery.requested) { await session.run(client, account: account, item: item, choice: choice) }
         .onDisappear { session.finish() }
     }
 }

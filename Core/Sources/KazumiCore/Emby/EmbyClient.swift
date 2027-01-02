@@ -48,6 +48,7 @@ public struct EmbyTrack: Decodable, Sendable, Identifiable {
     public let Index: Int
     public let `Type`: String
     public let DisplayTitle: String?
+    let IsExternal: Bool?
     public let Language: String?
     public let Codec: String?
     public var id: Int { Index }
