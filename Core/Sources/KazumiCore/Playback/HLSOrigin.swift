@@ -11,6 +11,15 @@ public struct HLSGrant: Sendable {
     let resumeAt: Double?
     var authorize: (@Sendable (inout URLRequest) throws -> Void)? = nil
 
+    var authorizedOrigin: (@Sendable (URL) -> Bool)? = nil
+
+    func sameOrigin(_ first: URL, _ second: URL) -> Bool {
+        if rule == nil, authorize != nil, let authorizedOrigin {
+            return authorizedOrigin(first) && authorizedOrigin(second)
+        }
+        return WebAddress.sameOrigin(first, second)
+    }
+
     public static func hasPlaylistExtension(_ media: URL) -> Bool {
         ["m3u8", "m3u"].contains(media.pathExtension.lowercased())
     }
@@ -67,7 +76,7 @@ public struct HLSGrant: Sendable {
     // authorizes an arbitrary redirect, a personal link or a new service port.
     func permits(_ url: URL) -> Bool {
         url.fragment == nil && url.absoluteString.utf8.count <= 16384
-            && (WebAddress.sameOrigin(root, url) || (rule != nil && Self.publicCDN(url)))
+            && (sameOrigin(root, url) || (rule != nil && Self.publicCDN(url)))
     }
 
     private static func publicCDN(_ url: URL) -> Bool {
@@ -137,12 +146,12 @@ struct HLSOrigin: Sendable {
         do {
             for _ in 0...2 {
                 try check()
-                guard grant.permits(item.url), WebAddress.sameOrigin(item.url, url),
+                guard grant.permits(item.url), grant.sameOrigin(item.url, url),
                     url.fragment == nil, visited.insert(url).inserted
                 else { throw NetworkFailure(.policy) }
                 var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData)
                 if let authorize = grant.authorize {
-                    guard grant.rule == nil, WebAddress.sameOrigin(grant.root, url) else { throw NetworkFailure(.policy) }
+                    guard grant.rule == nil, grant.sameOrigin(grant.root, url) else { throw NetworkFailure(.policy) }
                     try authorize(&request)
                 }
                 request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")

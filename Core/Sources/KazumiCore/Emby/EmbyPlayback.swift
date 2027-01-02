@@ -68,21 +68,22 @@ extension EmbyClient {
             }
         }
         parts.queryItems = parts.queryItems?.filter { !["api_key","x-emby-token"].contains($0.name.lowercased()) }
-        guard let url = parts.url(relativeTo: root)?.absoluteURL, WebAddress.sameOrigin(root, url),
+        guard let url = parts.url(relativeTo: root)?.absoluteURL, EmbyEndpoint.matches(root, url),
             HLSGrant.hasPlaylistExtension(url) else { throw EmbyFailure.incompatible }
         return url
     }
 
     public func openMP4(_ play: EmbyPlayback, token: PlaybackToken) async throws -> MP4RangeReader {
-        guard play.direct, WebAddress.sameOrigin(play.account.root, play.media) else { throw EmbyFailure.incompatible }
+        guard play.direct, EmbyEndpoint.matches(play.account.root, play.media) else { throw EmbyFailure.incompatible }
         return try await .authenticated(media: play.media, snapshot: play.snapshot,
             authorize: play.account.authorize, token: token, routing: routing)
     }
 
     public func openHLS(_ play: EmbyPlayback, token: PlaybackToken) async throws -> PlaybackRelay {
-        guard !play.direct, WebAddress.sameOrigin(play.account.root, play.media) else { throw EmbyFailure.incompatible }
+        guard !play.direct, EmbyEndpoint.matches(play.account.root, play.media) else { throw EmbyFailure.incompatible }
         let grant = HLSGrant(root: play.media, rule: nil, referer: nil, snapshot: play.snapshot, token: token,
-            resumeAt: play.seconds > 0 ? play.seconds : nil, authorize: play.account.authorize)
+            resumeAt: play.seconds > 0 ? play.seconds : nil, authorize: play.account.authorize,
+            authorizedOrigin: { EmbyEndpoint.matches(play.account.root, $0) })
         let origin = HLSOrigin(grant: grant, routing: routing, client: try HLSHTTPClient(route: play.snapshot.route))
         return try await PlaybackRelay.open(origin: origin)
     }

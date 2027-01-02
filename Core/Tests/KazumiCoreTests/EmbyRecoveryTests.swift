@@ -35,7 +35,7 @@ private actor HandoffServer {
     let server = HandoffServer()
     let route = CatalogRouting()
     let client = EmbyClient(routing: route) { request, _ in try await server.send(request) }
-    let account = EmbyAccount(root: try #require(URL(string: "https://media.example.org/emby")),
+    let account = EmbyAccount(root: try #require(URL(string: "https://media.local:8920/proxy/emby")),
                               device: UUID(), user: "u", secret: "fixture")
     let json = """
     {"Id":"v","Name":"片段","UserData":{"PlaybackPositionTicks":120000000},

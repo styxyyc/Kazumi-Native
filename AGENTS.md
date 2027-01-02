@@ -2,7 +2,7 @@
 
 ## 接手顺序
 
-1. 先读[开发入口](DEVELOPMENT.md)、[已知问题](KNOWN_ISSUES.md)、[验证记录](TEST_REPORT.md)和当前工作树变更。用户可见文案默认使用简体中文。
+1. 先读[开发入口](DEVELOPMENT.md)、[工程规范](ENGINEERING_STANDARDS.md)、[已知问题](KNOWN_ISSUES.md)、[验证记录](TEST_REPORT.md)和当前工作树变更。用户可见文案默认使用简体中文。
 2. 本工程支持 iOS / iPadOS 27+ 和搭载 Apple 芯片（arm64）的 macOS 26+ 设备。优先验证 iPhone 17 Pro Max 与 iPad Air 11 英寸 (M4)，常规字号。桌面专属窗口在 [KazumiMac](KazumiMac)。两个应用共用一份核心，参见[合并记录](Documentation/AppleIntegration.md)。
 3. 功能范围见[功能对照](FEATURE_PARITY.md)和[变更记录](CHANGELOG.md)。用户可见改动同步更新 README 与使用说明。下载区由[发布流程](Documentation/Releases.md)维护。
 4. 每个小阶段结束及提交前，如本地存在 `.local/review_feedback.md`，读取新增评审建议，按代码、实测和产品目标判断取舍。保留作者原文，不把意见箱纳入 Git。可在[测试记录](TEST_REPORT.md)中简记结论。
@@ -15,7 +15,7 @@
 
 ## 修改与检查
 
-- 共享业务逻辑在 [Core](Core)，系统框架和交互在 [Kazumi](Kazumi)。改动前阅读[架构](ARCHITECTURE.md)、[设计约定](DESIGN_SYSTEM.md)及对应专题文档。
+- 共享业务逻辑在 [Core](Core)，系统框架和交互在 [Kazumi](Kazumi)。改动前阅读[架构](ARCHITECTURE.md)、[工程规范](ENGINEERING_STANDARDS.md)、[设计约定](DESIGN_SYSTEM.md)及对应专题文档。
 - 首次构建应用前运行 `python3 Scripts/PrepareAssets.py`，然后按 [开发指南](DEVELOPMENT.md)运行受影响的测试和构建。核心包默认离线，联网、真实服务、外部设备、签名安装按条件单列。保留跳过原因，区分模拟器和真机结果。
 - 更新操作入口时同步[使用说明](使用说明.md)和界面索引。临时截图、对比图和构建产物放在 `.builds/`。选择可复现、无个人数据的截图后再更新文档。执行 `python3 Scripts/CheckDocumentation.py` 检查链接和遗漏图片。
 - 接手前查看 [项目声明](NOTICE.md) 与 [第三方归属](THIRD_PARTY_LICENSES.md)。沿用许可、版权和改动记录，避免把上游美术素材、站点数据或密钥装进应用。

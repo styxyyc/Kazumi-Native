@@ -86,7 +86,8 @@ struct HLSManifest {
         register: (HLSResource) throws -> String
     ) throws -> Data {
         guard parent.kind == .playlist, data.count <= parent.limit, parent.depth <= 3,
-            WebAddress.sameOrigin(parent.url, base), let text = String(data: data, encoding: .utf8)
+            grant?.sameOrigin(parent.url, base) ?? WebAddress.sameOrigin(parent.url, base),
+            let text = String(data: data, encoding: .utf8)
         else { throw invalid }
         let lines = text.replacingOccurrences(of: "\r\n", with: "\n").split(
             separator: "\n", omittingEmptySubsequences: false)
