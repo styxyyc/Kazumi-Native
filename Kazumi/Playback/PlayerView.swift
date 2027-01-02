@@ -372,11 +372,8 @@ private struct PlaybackDeck: View {
     }
 
     private var timeline: some View {
-        Slider(
-            value: Binding(get: { min(max(0, elapsed), max(1, engine.duration)) }, set: { session.seeking = $0 }),
-            in: 0...max(1, engine.duration), onEditingChanged: session.scrubbing
-        )
-        .tint(.white).disabled(engine.duration <= 0)
+        PlaybackTimeline(session: session)
+        .tint(.white)
         .accessibilityLabel("播放进度")
         .accessibilityValue(
             engine.duration > 0 ? "\(MediaTime.string(elapsed))，共 \(MediaTime.string(engine.duration))" : "直播"
@@ -415,14 +412,7 @@ private struct PlaybackDeck: View {
                             .accessibilityIdentifier("currentRoom")
                     } else {
                         Menu {
-                            ForEach(MediaPreferences.speeds, id: \.self) { speed in
-                                Button(
-                                    speed.formatted() + "×",
-                                    systemImage: Float(speed) == engine.speed ? "checkmark" : "speedometer"
-                                ) {
-                                    engine.speed = Float(speed); session.updateSystem(); session.armDismissal()
-                                }
-                            }
+                            PlaybackSpeedChoices(session: session) { session.updateSystem() }
                         } label: {
                             Text(engine.speed.formatted() + "×").font(.subheadline.weight(.semibold))
                                 .lineLimit(1).minimumScaleFactor(0.58)
@@ -505,7 +495,7 @@ private struct PlaybackDeck: View {
     }
 }
 
-private struct PlaybackLevelHUD: View {
+struct PlaybackLevelHUD: View {
     let control: PlaybackSwipe.Level
     let value: CGFloat
 

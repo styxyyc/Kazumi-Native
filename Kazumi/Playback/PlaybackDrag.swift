@@ -34,12 +34,12 @@ final class PlaybackDrag {
     }
 
     func jump(
-        _ seconds: Double, engine: AppleEngine, renderer: RendererSession,
+        _ seconds: Double, engine: AppleEngine, renderer: RendererSession?,
         seek: (Double) -> Void, flash: (String) -> Void
     ) {
         guard seconds.isFinite, seconds != 0, abs(seconds) < 1_000_000 else { return }
-        if renderer.active { renderer.seek(to: renderer.position + seconds); return }
-        guard engine.hasTimeline, renderer.stage != .loading else { return }
+        if let renderer, renderer.active { renderer.seek(to: renderer.position + seconds); return }
+        guard engine.hasTimeline, renderer?.stage != .loading else { return }
         let start = engine.position
         let duration = engine.duration
         if duration > 0, (seconds < 0 && start == 0) || (seconds > 0 && start >= duration) {

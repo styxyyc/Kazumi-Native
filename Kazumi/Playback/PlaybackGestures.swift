@@ -3,7 +3,7 @@ import KazumiCore
 import SwiftUI
 
 struct PlaybackGestures: View {
-    let session: PlaybackSession
+    let session: any PlaybackSurfaceTarget
     let skip: Int
     let rotation: PlaybackRotation
     @Environment(\.scenePhase) private var phase
@@ -119,7 +119,7 @@ struct PlaybackGestures: View {
     }
 
     private var localPlayback: Bool {
-        !session.picture.active && !session.renderer.active && !session.engine.output.externalPlayback
+        !session.picture.active && !session.casting && !session.engine.output.externalPlayback
     }
 
     private func swipe(_ size: CGSize) -> some Gesture {

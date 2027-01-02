@@ -1,15 +1,18 @@
 import KazumiCore
 import SwiftUI
 
-@MainActor protocol PlaybackTimerTarget: AnyObject {
+@MainActor protocol PlaybackDisplayTarget: AnyObject {
     var playbackToken: PlaybackToken { get }
     var banner: String? { get set }
     var canDismissControls: Bool { get }
     var controls: Bool { get set }
-    var sleepTime: Date? { get set }
-    var endOfEpisodeSleep: Bool { get set }
     func accepts(_ token: PlaybackToken) -> Bool
     func clearScrubReturn()
+}
+
+@MainActor protocol PlaybackTimerTarget: PlaybackDisplayTarget {
+    var sleepTime: Date? { get set }
+    var endOfEpisodeSleep: Bool { get set }
     func sleepTimerExpired()
 }
 
@@ -55,7 +58,7 @@ import SwiftUI
         scrub = nil
     }
 
-    func expireScrubReturn(in session: any PlaybackTimerTarget) {
+    func expireScrubReturn(in session: any PlaybackDisplayTarget) {
         let token = session.playbackToken
         let deadline = clock.now + .seconds(5)
         scrub = Task { [weak session, clock] in
@@ -65,7 +68,7 @@ import SwiftUI
         }
     }
 
-    func armDismissal(_ session: any PlaybackTimerTarget) {
+    func armDismissal(_ session: any PlaybackDisplayTarget) {
         hide?.cancel()
         #if os(iOS)
         guard !UIAccessibility.isVoiceOverRunning else { return }
@@ -81,7 +84,7 @@ import SwiftUI
         }
     }
 
-    func flash(_ text: String, in session: any PlaybackTimerTarget) {
+    func flash(_ text: String, in session: any PlaybackDisplayTarget) {
         note?.cancel()
         session.banner = text
         let token = session.playbackToken

@@ -24,8 +24,8 @@ extension NSWindow {
 /// Route keys only while this particular video window is key. A sheet,
 /// text editor, VoiceOver or any other app window keeps normal AppKit input.
 struct MacVideoSurface: NSViewRepresentable {
-    let workspace: MacWorkspace
-    let session: PlaybackSession
+    let workspace: MacWorkspace?
+    let session: any PlaybackSurfaceTarget
     let player: AVPlayer
     let video: AVPlayerLayer
     let enhanceOnline: Bool
@@ -53,9 +53,11 @@ struct MacVideoSurface: NSViewRepresentable {
             removeMonitor()
             guard let window else { return }
             workspace?.connectPlayerWindow(window)
-            window.titleVisibility = .hidden
-            window.titlebarAppearsTransparent = true
-            window.backgroundColor = .black
+            if workspace != nil {
+                window.titleVisibility = .hidden
+                window.titlebarAppearsTransparent = true
+                window.backgroundColor = .black
+            }
             // The local monitor does not require claiming first responder.
             // Preserve keyboard focus when the video view is reattached.
             DispatchQueue.main.async { [weak self] in
@@ -103,7 +105,7 @@ struct MacVideoSurface: NSViewRepresentable {
         view.enhancement.display(
             in: view, video: video, source: enhanceOnline ? .hls : nil, picture: session.picture.controller,
             algorithm: algorithm)
-        view.action = sliderFocused || session.showingSheet || session.notice != nil || session.renderer.active
+        view.action = sliderFocused || session.showingSheet || session.notice != nil || session.casting
             ? nil : action
     }
 

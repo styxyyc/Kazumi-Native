@@ -26,6 +26,7 @@ public struct EmbyItem: Decodable, Sendable, Identifiable {
     public let IndexNumber: Int?
     public let MediaSources: [EmbySource]?
     public let UserData: Progress?
+    let Chapters: [EmbyChapter]?
     public struct Progress: Decodable, Sendable { let PlaybackPositionTicks: Int64? }
     public var id: String { Id }
     public var seconds: Double { Double(max(0, UserData?.PlaybackPositionTicks ?? 0)) / 10_000_000 }
@@ -180,7 +181,7 @@ public struct EmbyClient: Sendable {
 
     public func detail(_ account: EmbyAccount, id: String) async throws -> EmbyItem {
         guard Self.validID(id) else { throw EmbyFailure.incompatible }
-        let data = try await request(account, "Users/\(account.user)/Items/" + id)
+        let data = try await request(account, "Users/\(account.user)/Items/" + id, query: ["Fields":"Chapters,MediaSources,MediaStreams,UserData"])
         return try JSONDecoder().decode(EmbyItem.self, from: data)
     }
 }

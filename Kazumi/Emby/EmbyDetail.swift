@@ -30,10 +30,13 @@ struct EmbyDetail: View {
                 tracks(source, type: "Audio", selection: $audio)
                 tracks(source, type: "Subtitle", selection: $subtitle)
                 Toggle("请求服务器兼容流", isOn: $compatible)
-                Text("指定音轨或字幕会请求服务器兼容流，可能需要转码权限。原文件播放时可用系统播放器切换内嵌轨道。")
+                Text("指定音轨或字幕会请求服务器兼容流，可能需要转码权限。播放时可在播放器内切换可用的内嵌轨道。")
                     .foregroundStyle(.secondary).font(.footnote)
                 Button(detail.seconds > 0 ? "从 \(MediaTime.string(detail.seconds)) 继续" : "播放") {
-                    session = EmbySession()
+                    let preferences = MediaPreferences()
+                    let selected = MediaPreferences(audio: preferences.audio,
+                        subtitles: subtitle == -1 ? .off : preferences.subtitles)
+                    session = EmbySession(engine: AppleEngine(preferences: selected))
                     choice = EmbyChoice(source: version, audio: audio, subtitle: subtitle, compatible: compatible)
                 }
             } else { ProgressView() }
@@ -52,11 +55,16 @@ struct EmbyDetail: View {
                 detail = value
             } catch { message = EmbyAccess.explain(error) }
         }
-        .sheet(item: $choice, onDismiss: { reload = UUID() }) { option in
-            if let detail, let session {
-                EmbyPlayer(client: client, account: account, item: detail, choice: option, session: session)
-                    .presentationSizing(.page)
-            }
+        #if os(iOS)
+        .fullScreenCover(item: $choice, onDismiss: { reload = UUID() }, content: player)
+        #else
+        .sheet(item: $choice, onDismiss: { reload = UUID() }, content: player)
+        #endif
+    }
+
+    @ViewBuilder private func player(_ option: EmbyChoice) -> some View {
+        if let detail, let session {
+            EmbyPlayer(client: client, account: account, item: detail, choice: option, session: session)
         }
     }
 

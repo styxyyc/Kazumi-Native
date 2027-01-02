@@ -309,17 +309,7 @@ private struct MacPlayer: View {
 
     private var speed: some View {
         Menu {
-            Picker(
-                "速度",
-                selection: Binding(
-                    get: { Double(engine.speed) },
-                    set: {
-                        engine.speed = Float($0)
-                        session.updateSystem()
-                    })
-            ) {
-                ForEach(MediaPreferences.speeds, id: \.self) { value in Text(value.formatted() + "×").tag(value) }
-            }
+            PlaybackSpeedChoices(session: session) { session.updateSystem() }
         } label: {
             Text(Double(engine.speed).formatted(.number.precision(.fractionLength(0...2))) + "×")
                 .font(.body.monospacedDigit().weight(.semibold)).frame(minWidth: 39, minHeight: 32)
@@ -333,22 +323,8 @@ private struct MacPlayer: View {
         let total = max(0, engine.duration)
         return HStack(spacing: 10) {
             Text(MediaTime.string(time)).accessibilityIdentifier("currentTime")
-            Slider(
-                value: Binding(
-                    get: { min(total, time) },
-                    set: { value in
-                        if session.seeking == nil { session.scrubbing(true) }
-                        session.seeking = value
-                    }), in: 0...max(1, total),
-                onEditingChanged: { editing in
-                    // macOS can set the value before delivering its begin-editing callback.
-                    if !editing || session.seeking == nil { session.scrubbing(editing) }
-                }
-            )
+            PlaybackTimeline(session: session)
             .focused($focusedSlider, equals: .progress)
-            .disabled(!engine.hasTimeline || total <= 0)
-            .accessibilityLabel("播放进度")
-            .accessibilityValue(MediaTime.string(time) + " / " + MediaTime.string(total))
             .accessibilityIdentifier("mediaProgress")
             .background(alignment: .top) { BulletDistribution(session: session).offset(y: -7) }
             Text(MediaTime.string(total)).accessibilityIdentifier("duration")
