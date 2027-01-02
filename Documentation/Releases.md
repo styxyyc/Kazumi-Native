@@ -6,6 +6,12 @@
 
 正式发版先核对候选提交的主线三端结果。若托管机排队满 15 分钟仍未分配，按[同一提交的本机标准验收](CI.md#发版前最多排队-15-分钟)放行并记录未执行项。真实编译或测试失败须先修复。
 
+## 0.6.4 · 构建 48
+
+[Apple 统一发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.6.4) · [打包源码 e8459a138d7d](https://github.com/styxyyc/Kazumi-Native/tree/e8459a138d7dd24464583fde25bf7030929367ee) · [附件校验清单](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.6.4/SHA256SUMS.txt)
+
+Emby 可手动指定家庭服务器，限系统信任且证书匹配的 HTTPS 地址，播放仍限同源。使用模拟服务和内存替身验证，未实测真实 NAS、系统钥匙串或移动真机。托管 Swift 缺机，按同一提交的本机验收放行。iPhone 和 iPad 共用未签名 IPA，Mac 提供临时签名的 DMG 与 ZIP。
+
 ## 0.6.3 · 构建 47
 
 [Apple 统一发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.6.3) · [打包源码 0f1c02e4ab04](https://github.com/styxyyc/Kazumi-Native/tree/0f1c02e4ab048bf729e9c8f2705f2c56daeaca0b) · [附件校验清单](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.6.3/SHA256SUMS.txt)
