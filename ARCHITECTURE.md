@@ -7,7 +7,7 @@
 1. SwiftUI 的 AppShell 持有独立的导航栈，AppModel 在 MainActor 上管理选项卡、模态页面、播放请求和本地媒体库。选源弹层关闭以后再打开全屏播放器。
 2. Discovery 更新可缓存的公开目录。Bangumi 与自定义站点使用独立的网络会话。搜索输入经过去抖、取消和查询匹配校验。Artwork 在显示前缩小海报，按内存和磁盘缓存策略复用。
 3. 视频源与番剧元数据分开。PlayRequest 指定作品、集号和可选的分集信息。Playlist 将实际媒体映射到分集，并维护线路和集号偏移。SourcePicker 展示命中结果、线路与分集，WebKit 只负责从需要网页的来源中提取媒体 URL。详见 [规则设计](RULE_ENGINE.md)。
-4. PlaybackSession 持有 AppleEngine、媒体控制、画中画、定时器、字幕与弹幕。更换视频时取消上一轮取址任务，并按播放代次忽略过期的观察回调。AVPlayerLayer 输出画面，SwiftUI 控件通过 PlaybackSession 操作 AVPlayer。
+4. PlaybackSession 持有 AppleEngine、媒体控制、画中画、定时器、字幕与弹幕。更换视频时取消上一轮取址任务，并按播放代次忽略过期的观察回调。AVPlayerLayer 输出画面，SwiftUI 控件通过 PlaybackSession 发出播放命令。
 5. LibraryDisk 作为独立 actor 串行写入按版本编码的 JSON，拒绝次序过旧的写入。播放进度以作品和集号为键。备份按单集时间合并，排除站点绑定、地址、文件、搜索记录。手动导入的媒体只在应用沙盒保留副本。
 
 ## 字幕排版
@@ -109,8 +109,8 @@ AppModel 保留媒体库、编辑版本与界面入口。[LibraryPersistence](Ka
 
 ## 播放会话边界
 
-- [PlaybackSession](Kazumi/Playback/PlaybackSession.swift) 实现投屏、一起看、系统命令、计时器与网络路径各自的接口。协作者通过弱引用或短期回调请求操作。一起看进入和退出时的速度切换、投屏前暂停及计时到期行为由会话执行。
-- [AppleEngine](Kazumi/Playback/VideoEngine.swift) 读取播放时钟、卡顿、缓冲、外部播放与中继续播状态。会话与恢复协调器不直接操作 AVPlayer。系统视图、画面预览及系统事件订阅仍按需接触播放器。启动异步任务和恢复监测仍需访问会话，拖动准备只接收是否保留备用播放器，选源计划接收播放代次与已解析地址。
+- [PlaybackSession](Kazumi/Playback/PlaybackSession.swift) 保留投屏、一起看和系统命令入口。会话负责装配、切集与关闭，协作者通过弱引用回报结果。
+- [AppleEngine](Kazumi/Playback/VideoEngine.swift) 读取播放时钟、卡顿、缓冲、外部播放与中继续播状态。会话与恢复协调器不直接操作 AVPlayer。系统视图、画面预览及系统事件订阅仍按需接触播放器。启动任务和恢复监测通过独立接口读取状态，拖动准备只接收是否保留备用播放器，选源计划接收播放代次与已解析地址。
 - 正常关闭必须调用 stop，保存进度并结束系统播放。遗漏关闭时，会话析构取消自有任务并拆除播放资源。RemotePlayback 析构只移除自己的命令注册，避免迟到的释放清空新会话的系统信息。画质处理失败通过已有回调上报。
 - iPhone 与 iPad 共用 Kazumi 应用目标。KazumiMac 通过同步目录复用 App 下的资料写入、播放路由及共享播放文件，手势与移动端播放器界面按工程排除列表区分。Core 的主机校验、单调时钟和播放阶段枚举在 Support，网络层无需导入目录和播放业务实现。
 
@@ -126,4 +126,11 @@ AppModel 与 PlaybackRouter 共用 PlaybackModels 中的值类型，路由通过
 
 [PlaybackSourceTransition](Kazumi/Playback/PlaybackSourceTransition.swift) 根据当前集重新构造选源请求。异步候选返回后，会话先复核播放代次与网络代次，再以最新快照核对剧集、规则和接管条件。深度恢复要求仍卡顿、位置差小于 0.2 秒且预览可接管。保存原进度后同步转移解码器，成功才提交新队列和代次。初次选源保留代次。
 
-PlaybackSession 仍超过存量阈值。后续按播放意图、拖动与系统事件逐步收窄职责，再将启动任务和恢复监测改为只消费所需事件与快照。
+### 播放器 P1 的职责与生命周期
+
+- [PlaybackEpisode](Kazumi/Playback/PlaybackEpisode.swift) 持有当前队列、索引、预查所有权、播放代次与进度检查点。关闭时撤销预查并结束写入。等待标识和续播位置分别通知观察者，内部解码变化不触发这两项刷新。
+- [PlaybackPipeline](Kazumi/Playback/PlaybackPipeline.swift) 接收[启动事件](Kazumi/Playback/PlaybackStartupEvents.swift)和[恢复事件](Kazumi/Playback/PlaybackRecoveryEvents.swift)。启动任务按预算解析媒体，恢复监测在等待后重新核对可接管状态。两者均弱引用事件接收方，不持有会话。组合入口注入路由，选源策略只读本次路由值。
+- [PlaybackControls](Kazumi/Playback/PlaybackControls.swift) 管理播放意图、音频中断、后台宽限、弹窗、临时倍速与定时暂停。各暂停原因独立解除。[PlaybackDrag](Kazumi/Playback/PlaybackDrag.swift) 保存预览、起点和返回位置，只在提交后使用实际跳转值判断能否返回。
+- [PlaybackLifecycle](Kazumi/Playback/PlaybackLifecycle.swift) 绑定解码器事件并监听网络变化。旧代次不能写回首帧、完成状态或自动切集。回调按代次验证，异步选源还会复核网络快照。
+
+PlaybackSession 仍超过存量文件和类型上限。后续可按投屏、同步观看和外部播放器交接继续分离职责，保留视图绑定和系统命令的既有入口。
