@@ -6,6 +6,12 @@
 
 正式发版先核对候选提交的主线三端结果。若托管机排队满 15 分钟仍未分配，按[同一提交的本机标准验收](CI.md#发版前最多排队-15-分钟)放行并记录未执行项。真实编译或测试失败须先修复。
 
+## 0.6.3 · 构建 47
+
+[Apple 统一发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.6.3) · [打包源码 0f1c02e4ab04](https://github.com/styxyyc/Kazumi-Native/tree/0f1c02e4ab048bf729e9c8f2705f2c56daeaca0b) · [附件校验清单](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.6.3/SHA256SUMS.txt)
+
+双来源图片分路限制并发，首页手动刷新可重试临时网络故障导致的加载失败，无图片地址仍显示占位图。Mac 详情页头图衔接原生侧栏，宽屏下集中展示播放操作。验证使用模拟故障、少量公开图片和隔离窗口样本，未覆盖全部网络环境或移动真机。iPhone 和 iPad 共用未签名 IPA，Mac 提供临时签名的 DMG 与 ZIP。
+
 ## 0.6.2 · 构建 46
 
 [Apple 统一发布页](https://github.com/styxyyc/Kazumi-Native/releases/tag/v0.6.2) · [打包源码 87fd0816e075](https://github.com/styxyyc/Kazumi-Native/tree/87fd0816e0753dab7bc8db00e17ca1acfeddf9d3) · [附件校验清单](https://github.com/styxyyc/Kazumi-Native/releases/download/v0.6.2/SHA256SUMS.txt)
