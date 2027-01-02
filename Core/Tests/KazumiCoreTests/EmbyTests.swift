@@ -101,3 +101,57 @@ private actor FixtureServer {
     #expect(last.nextOffset == nil)
     #expect(last.merging(into: first.merging(into: first.items)).map(\.id) == ["1", "100"])
 }
+
+@Test func embySubmittedSearchAndPaging() async throws {
+    let account = EmbyAccount(root: try #require(URL(string: "https://media.example.org/prefix/emby")),
+                              device: UUID(), user: "u", secret: "fixture")
+    let term = "中文 空格 &+?#/%=剧"
+    let client = EmbyClient(routing: CatalogRouting()) { request, _ in
+        let url = try #require(request.url)
+        #expect(url.host() == "media.example.org")
+        #expect(url.path == "/prefix/emby/Users/u/Items")
+        #expect(url.fragment == nil)
+        #expect(request.value(forHTTPHeaderField: "X-Emby-Token") == "fixture")
+        let fields = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)
+        let query = Dictionary(uniqueKeysWithValues: fields.map { ($0.name, $0.value ?? "") })
+        #expect(query["SearchTerm"] == term)
+        #expect(query["Recursive"] == "true")
+        #expect(query["IncludeItemTypes"] == "Movie,Series")
+        #expect(query["Limit"] == "50")
+        #expect(url.absoluteString.contains("%2B"))
+        let json: String
+        switch query["StartIndex"] {
+        case "0":
+            json = #"{"TotalRecordCount":4,"Items":[{"Id":"1","Name":"电影","Type":"Movie"},{"Id":"x","Name":"单集","Type":"Episode"}]}"#
+        case "2":
+            json = #"{"TotalRecordCount":4,"Items":[{"Id":"1","Name":"电影","Type":"Movie"},{"Id":"2","Name":"剧集","Type":"Series"}]}"#
+        default: throw EmbyFailure.network
+        }
+        return HLSResponse(data: Data(json.utf8), status: 200)
+    }
+    var list = EmbyListing()
+    let initial = try #require(list.pending)
+    let original = EmbyClient.Page(items: [], nextOffset: 50)
+    list.finish(initial, result: .success(original))
+    list.submit("  " + term + " ")
+    let first = try #require(list.pending)
+    let one = try await client.list(account, offset: first.offset, search: first.term)
+    list.finish(first, result: .success(one))
+    #expect(list.page?.items.map(\.id) == ["1"])
+    list.more()
+    let second = try #require(list.pending)
+    let two = try await client.list(account, offset: second.offset, search: second.term)
+    list.finish(second, result: .success(two))
+    #expect(list.page?.items.map(\.folder) == [false, true])
+    #expect(list.page?.nextOffset == nil)
+    list.submit("旧查询")
+    let stale = try #require(list.pending)
+    list.submit("新查询")
+    let latest = try #require(list.pending)
+    list.finish(stale, result: .success(two))
+    #expect(list.pending?.id == latest.id && list.page == nil)
+    list.clear()
+    list.finish(latest, result: .failure(.network))
+    #expect(list.pending == nil && list.failure == nil && list.term == nil)
+    #expect(list.page?.nextOffset == 50)
+}

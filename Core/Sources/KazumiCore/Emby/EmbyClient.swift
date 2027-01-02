@@ -142,22 +142,32 @@ public struct EmbyClient: Sendable {
     }
 
     public func list(_ account: EmbyAccount, parent: String? = nil, resume: Bool = false,
-                     offset: Int = 0) async throws -> Page {
+                     offset: Int = 0, search: String? = nil) async throws -> Page {
         struct Rows: Decodable {
             let Items: [EmbyItem]
             let TotalRecordCount: Int?
         }
         let limit = 50
-        let endpoint = resume ? "Items/Resume" : (parent == nil ? "Views" : "Items")
+        let term = search?.trimmed
+        guard term?.isEmpty != true, !(resume && term != nil) else { throw EmbyFailure.incompatible }
+        let endpoint = resume ? "Items/Resume" : (parent == nil && term == nil ? "Views" : "Items")
         var query = ["StartIndex": String(offset), "Limit":String(limit), "Fields":"UserData"]
         query["ParentId"] = parent
         if resume { query["MediaTypes"] = "Video" }
+        if let term {
+            query["SearchTerm"] = term
+            query["Recursive"] = "true"
+            query["IncludeItemTypes"] = "Movie,Series"
+        }
         let data = try await request(account, "Users/\(account.user)/" + endpoint, query: query)
         let rows = try JSONDecoder().decode(Rows.self, from: data)
         let end = offset + rows.Items.count
         let more = rows.TotalRecordCount.map { end < $0 } ?? (rows.Items.count == limit)
-        return Page(items: rows.Items.filter { !resume || $0.seconds > 0 },
-                    nextOffset: more && !rows.Items.isEmpty ? end : nil)
+        let visible = rows.Items.filter { item in
+            if term != nil { return item.Type == "Movie" || item.Type == "Series" }
+            return !resume || item.seconds > 0
+        }
+        return Page(items: visible, nextOffset: more && !rows.Items.isEmpty ? end : nil)
     }
 
     public func detail(_ account: EmbyAccount, id: String) async throws -> EmbyItem {
