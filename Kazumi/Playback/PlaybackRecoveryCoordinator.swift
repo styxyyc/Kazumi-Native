@@ -3,15 +3,6 @@ import Foundation
 import KazumiCore
 import Observation
 
-struct PlaybackPlan {
-    let seed: Playlist
-    let lookup: PlaybackLookup
-    let target: MediaPreview.Target
-    let race: SourceSelection
-    let token: PlaybackToken
-    let epoch: NetworkEpoch
-}
-
 /// Owns speculation and fault recovery, never the visible player's lifetime.
 @MainActor @Observable
 final class PlaybackRecoveryCoordinator {
@@ -22,9 +13,11 @@ final class PlaybackRecoveryCoordinator {
     @ObservationIgnored private var lastAttempt: PlaybackFailure?
     @ObservationIgnored private var watchdog: Task<Void, Never>?
     @ObservationIgnored private var recovery: Task<Void, Never>?
-    private let paths = PlaybackPathMonitor()
+    private let engine: AppleEngine
+    private let routing: CatalogRouting
+    private let paths: PlaybackPathMonitor
     @ObservationIgnored private var policy: PlaybackRecoveryPolicy
-    @ObservationIgnored private var work = PlaybackSourceWork()
+    @ObservationIgnored private var work: PlaybackSourceWork
     @ObservationIgnored private var blockedURLs = Set<URL>()
     @ObservationIgnored private var blockedRoutes = Set<SourceSelection.Route>()
     var didSwitch: Bool { !blockedURLs.isEmpty }
@@ -39,7 +32,11 @@ final class PlaybackRecoveryCoordinator {
     private let cadence: Duration = .milliseconds(500)
     #endif
 
-    init(clock: PlaybackClock) {
+    init(clock: PlaybackClock, engine: AppleEngine, routing: CatalogRouting) {
+        self.engine = engine
+        self.routing = routing
+        paths = PlaybackPathMonitor(routing: routing)
+        work = PlaybackSourceWork(snapshot: routing.snapshot)
         self.clock = clock
         #if os(macOS)
         policy = .init(mode: .sustained)
@@ -56,8 +53,8 @@ final class PlaybackRecoveryCoordinator {
         work.invalidate()
     }
 
-    func observeNetwork(_ session: any PlaybackPathObserver) {
-        paths.observe(session) { [weak self] snapshot in
+    func observeNetwork(_ target: any PlaybackPathObserver) {
+        paths.observe(target) { [weak self] snapshot in
             guard let self, work.epoch != snapshot.transportEpoch else { return nil }
             let changed = work.epoch.configurationVersion != snapshot.transportEpoch.configurationVersion
             cancel()
@@ -77,7 +74,7 @@ final class PlaybackRecoveryCoordinator {
             policy.reset()
             clearFault()
         }
-        renew(CatalogRouting.shared.snapshot)
+        renew(routing.snapshot)
     }
 
     private func clearFault() {
@@ -159,7 +156,7 @@ final class PlaybackRecoveryCoordinator {
 
     func accepts(_ plan: PlaybackPlan, isCurrent: (PlaybackToken) -> Bool) -> Bool {
         isCurrent(plan.token) && work.valid && work.epoch == plan.epoch
-            && CatalogRouting.shared.snapshot.transportEpoch == plan.epoch && !Task.isCancelled
+            && routing.snapshot.transportEpoch == plan.epoch && !Task.isCancelled
     }
 
     func retains(_ lookup: PlaybackLookup?) -> Bool {
@@ -173,68 +170,69 @@ final class PlaybackRecoveryCoordinator {
     }
 
     func adopted(
-        _ candidate: SourceSelection.Candidate, plan: PlaybackPlan, session: PlaybackSession,
-        recovering: Bool, keepStandby: Bool
+        _ candidate: SourceSelection.Candidate, plan: PlaybackPlan, previousURL: URL?, binding: RuleBinding?,
+        heightLimit: Int, speed: Double, recovering: Bool, keepStandby: Bool
     ) {
         if recovering {
             refreshedAddress = candidate.queue.id == plan.seed.id
-            if let url = session.resolvedURL { blockedURLs.insert(url) }
-            if !refreshedAddress, let route = SourceSelection.Route(session.queue.binding) {
+            if let url = previousURL { blockedURLs.insert(url) }
+            if !refreshedAddress, let route = SourceSelection.Route(binding) {
                 blockedRoutes.insert(route)
             }
             failure = nil
             lastAttempt = nil
             policy.adopted(switched: !refreshedAddress, at: clock.now)
             watchdog?.cancel()
-            renew(CatalogRouting.shared.snapshot)
+            renew(routing.snapshot)
         }
         guard let standby = reserve else { return }
         verifiedLookup = plan.lookup
         let preview = candidate.preview
         let duration = preview.duration
         let keep = !recovering && keepStandby && duration.isFinite && duration > preview.point + 6
-        let target = MediaPreview.Target(
+        let aim = MediaPreview.Target(
             position: preview.point, previousDuration: duration, intro: 0,
-            heightLimit: session.engine.heightLimit, speed: Double(session.engine.speed))
+            heightLimit: heightLimit, speed: speed)
         let spare = plan.race.runnerUp
         let finishing = plan.race.takeFinishing()
         if !keep || spare != nil || finishing != nil { plan.lookup.cancelPending() }
         standby.start()
         if keep, spare != nil || finishing != nil {
-            standby.accept(spare, finishing: finishing, target: target, lookup: plan.lookup)
+            standby.accept(spare, finishing: finishing, target: aim, lookup: plan.lookup)
         } else {
             finishing?.cancel()
         }
     }
 
-    func monitor(_ session: PlaybackSession) {
+    func monitor(_ target: any RecoveryTarget) {
         watchdog?.cancel()
-        guard session.allowsSelection(recovering: true), session.resolvedURL?.isFileURL == false else { return }
-        let token = session.playbackToken
-        watchdog = Task { [weak self, weak session, clock, cadence] in
+        guard target.recoveryWindow.monitor else { return }
+        let token = target.playbackToken
+        watchdog = Task { [weak self, weak target, clock, cadence] in
             while !Task.isCancelled {
                 do { try await clock.sleep(for: cadence) } catch { return }
-                guard let self, let session, session.accepts(token) else { return }
-                self.checkProgress(session)
+                guard let self, let target, target.accepts(token) else { return }
+                self.checkProgress(target)
             }
         }
     }
 
-    private func checkProgress(_ session: PlaybackSession) {
+    private func checkProgress(_ target: any RecoveryTarget) {
         let now = clock.now
-        guard work.epoch == CatalogRouting.shared.snapshot.transportEpoch else { return }
-        if session.seeking != nil || session.engine.isSeeking {
-            prepareForSeek(keepStandby: session.mayKeepStandbyForSeek)
+        guard work.epoch == routing.snapshot.transportEpoch else { return }
+        let window = target.recoveryWindow
+        if window.scrubbing || engine.isSeeking {
+            prepareForSeek(keepStandby: window.mayKeepStandbyForSeek)
             return
         }
-        guard session.mayRecover else {
-            cancel(keepReady: session.showingSheet && session.mayPrepareStandby && session.canAutoSelect)
+        guard window.mayRecover else {
+            cancel(keepReady: window.showingSheet && window.mayPrepareStandby && window.canAutoSelect)
             return
         }
-        let point = session.mediaPosition
-        let prepare = reserve != nil && session.mayPrepareStandby && session.canAutoSelect
+        let point = engine.output.mediaPosition
+        let prepare = reserve != nil && window.mayPrepareStandby && window.canAutoSelect
         if prepare {
-            reserve?.validate(now: now) { session.permitsRule($0) }
+            reserve?.validate(now: now) { target.permitsRule($0) }
         } else {
             reserve?.reset()
             verifiedLookup?.cancelPending()
@@ -243,71 +241,64 @@ final class PlaybackRecoveryCoordinator {
         let hadFault = policy.deadline != nil
         // A relay can fail ahead of the playhead. Do not restart it while
         // playback advances, or speculate on any other site or episode.
-        let relay = session.engine.usesRelay
-        let relayFailure = session.engine.relayFailure
+        let relay = engine.usesRelay
+        let relayFailure = engine.relayFailure
         let expired = relayFailure?.stage == .segment && relayFailure?.reason.status == 410
         let action = policy.observe(
-            position: point, stalled: session.stalled && (!relay || expired), failed: session.canSkipStallWindow,
+            position: point, stalled: engine.output.stalled && (!relay || expired), failed: window.canSkipStallWindow,
             prepared: prepared, now: now)
         if hadFault && policy.deadline == nil { clearFault() }
         if failure != nil {
-            if !session.stalled && session.engine.playing { failure = nil } else { return }
+            if !engine.output.stalled && engine.playing { failure = nil } else { return }
         }
         switch action {
         case .playing:
             if recovery != nil { cancelHandoff(); return }
-            if prepare { maintainStandby(session, at: point, now: now) }
+            if prepare { maintainStandby(target, at: point, now: now) }
         case .waiting: return
         case .exhausted:
             cancelHandoff()
-            exhausted(session)
+            exhausted(target)
         case .attempt(let deadline):
             if relay {
-                guard now >= deadline, expired, let relayFailure, session.canRefreshAddress else { return }
-                renewRelay(session, failure: relayFailure, at: now)
+                guard now >= deadline, expired, let relayFailure, window.canRefreshAddress else { return }
+                renewRelay(target, failure: relayFailure, at: now)
                 return
             }
-            guard recovery == nil, let plan = session.selectionPlan(recovering: true) else { return }
-            recover(session, plan: plan, notBefore: deadline)
+            guard recovery == nil, let plan = target.recoveryPlan(at: nil) else { return }
+            recover(target, plan: plan, notBefore: deadline)
         }
     }
 
-    private func renewRelay(_ session: PlaybackSession, failure: PlaybackFailure, at now: PlaybackClock.Instant) {
+    private func renewRelay(_ target: any RecoveryTarget, failure: PlaybackFailure, at now: PlaybackClock.Instant) {
         guard let end = policy.deadline else { return }
         guard policy.takeRefresh(at: now) else {
-            session.failOpening(failure, preserveCheckpoint: true)
+            target.receive(.expired(failure))
             return
         }
-        let resume = session.recoveryPosition
-        session.save(playbackPosition: resume)
-        session.open(
-            session.index, resume: resume, keepChoice: true,
-            continuing: RequestBudget(min(.seconds(15), end - now), timer: clock), renewingRelay: true)
+        target.receive(.renew(RequestBudget(min(.seconds(15), end - now), timer: clock)))
     }
 
-    // An HLS clock can advance across a missing fragment after a successful
-    // seek. Confirm playable data at the saved point before accepting frames.
-    private func exhausted(_ session: PlaybackSession) {
-        failure = lastAttempt ?? session.engine.failure ?? PlaybackFailure(.progress, .init(.stall))
-        session.observations?.fail(failure)
-        session.controls = true
-        session.flash("自动恢复已停止，请重试或手动选择来源")
+    private func exhausted(_ target: any RecoveryTarget) {
+        let reason = lastAttempt ?? engine.failure ?? PlaybackFailure(.progress, .init(.stall))
+        failure = reason
+        target.receive(.exhausted(reason))
     }
 
-    private func recover(_ session: PlaybackSession, plan: PlaybackPlan, notBefore: PlaybackClock.Instant) {
+    private func recover(_ target: any RecoveryTarget, plan: PlaybackPlan, notBefore: PlaybackClock.Instant) {
         let useStandby = reserve != nil
         let busy = reserve?.pending != nil
         let warm = reserve?.take()
         let retry = reserve?.takeRetry(now: clock.now)
         let attempted = triedRoutes
-        let refresh = session.canRefreshAddress && policy.takeRefresh(at: clock.now)
+        let refresh = target.recoveryWindow.canRefreshAddress && policy.takeRefresh(at: clock.now)
         recovering = true
-        recovery = Task { [weak self, weak session, clock] in
+        recovery = Task { [weak self, weak target, clock] in
             defer { warm?.cancel() }
             var alternative: SourceSelection.Candidate?
             if refresh { alternative = await plan.race.refresh(plan.seed) }
             if alternative == nil && plan.race.failure?.blocksAutomaticRetry != true
-                && self?.policy.allowsAttempt(at: clock.now) == true && session?.canAutoSelect == true
+                && self?.policy.allowsAttempt(at: clock.now) == true && target?.recoveryWindow.canAutoSelect == true
                 && !Task.isCancelled
             {
                 if useStandby {
@@ -319,59 +310,58 @@ final class PlaybackRecoveryCoordinator {
                 }
             }
             if useStandby, let alternative, !Task.isCancelled {
-                if let self, let session, self.accepts(plan, isCurrent: session.accepts), session.mayPrepareStandby,
-                    session.mayRecover
+                if let self, let target, self.accepts(plan, isCurrent: target.accepts), target.recoveryWindow.mayPrepareStandby,
+                    target.recoveryWindow.mayRecover
                 {
                     self.reserve?.keepForRetry(alternative)
                 }
                 do { try await clock.sleep(until: notBefore) } catch { return }
             }
-            guard let self, let session, self.accepts(plan, isCurrent: session.accepts) else { return }
+            guard let self, let target, self.accepts(plan, isCurrent: target.accepts) else { return }
             self.recovery = nil
             self.recovering = false
-            guard session.mayRecover, session.stalled, self.policy.allowsAttempt(at: clock.now) else { return }
-            if let alternative, session.usePreview(alternative, plan: plan, recovering: true) { return }
+            guard target.recoveryWindow.mayRecover, self.engine.output.stalled, self.policy.allowsAttempt(at: clock.now) else { return }
+            if let alternative, target.recover(with: alternative, plan: plan) { return }
             self.lastAttempt = plan.race.failure
             self.policy.failed(at: clock.now)
             if self.lastAttempt?.blocksAutomaticRetry == true || !self.policy.allowsAttempt(at: clock.now)
-                || !session.canAutoSelect
+                || !target.recoveryWindow.canAutoSelect
             {
-                self.exhausted(session)
+                self.exhausted(target)
             }
         }
     }
 
-    private func maintainStandby(_ session: PlaybackSession, at position: Double, now: ContinuousClock.Instant) {
-        let engine = session.engine
+    private func maintainStandby(_ target: any RecoveryTarget, at position: Double, now: ContinuousClock.Instant) {
         guard let standby = reserve, engine.playing, engine.duration > position + 6,
             let ahead = engine.output.bufferedSeconds(at: position) else { return }
         let speed = Double(engine.speed)
         let warning = standby.alignmentPoint(
             position: position, ahead: ahead, speed: speed, duration: engine.duration, now: now)
         if let point = warning, let ready = standby.ready {
-            let target = MediaPreview.Target(
+            let aim = MediaPreview.Target(
                 position: point, previousDuration: engine.duration, intro: 0,
                 heightLimit: engine.heightLimit, speed: speed)
             // If a seek exposes a stale address, allow a fresh provider
             // immediately instead of spending the remaining buffer on backoff.
             standby.prepare(inherited: true) {
                 // An expired spare may be discarded without interrupting playback.
-                guard let aligned = try? await ready.preview.aligned(to: target) else { return nil }
+                guard let aligned = try? await ready.preview.aligned(to: aim) else { return nil }
                 return .init(queue: ready.queue, preview: aligned)
             }
         } else if warning != nil || (standby.canPrepare(now: now) && ahead >= 2.5 * speed) {
             // Give the foreground player first use of the connection, then
             // decode just ahead of it. Never let a second stream play along.
             let aim = warning ?? min(position + min(6 * speed, ahead - 0.35), engine.duration - 3)
-            guard let plan = session.selectionPlan(recovering: true, at: aim) else { return }
+            guard let plan = target.recoveryPlan(at: aim) else { return }
             let attempted = triedRoutes
             let retry = standby.takeRetry(now: now)
             verifiedLookup = plan.lookup
-            standby.prepare { [weak self, weak session] in
+            standby.prepare { [weak self, weak target] in
                 defer { plan.lookup.cancelPending() }
                 let result = try? await plan.race.best(
                     seed: plan.seed, prefetch: true, avoiding: attempted, retry: retry)
-                guard let self, let session, self.accepts(plan, isCurrent: session.accepts) else { return nil }
+                guard let self, let target, self.accepts(plan, isCurrent: target.accepts) else { return nil }
                 if result == nil, let queue = plan.race.interruptedSeek,
                     let route = SourceSelection.Route(queue.binding), !attempted.contains(route)
                 {

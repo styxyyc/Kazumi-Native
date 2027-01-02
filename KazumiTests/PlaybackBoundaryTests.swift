@@ -1,4 +1,5 @@
 import AVFoundation
+import Synchronization
 import SwiftUI
 #if os(iOS)
 import UIKit
@@ -16,6 +17,25 @@ final class PlaybackBoundaryTests: XCTestCase {
         get throws { try XCTUnwrap(Bundle.main.url(forResource: "Dusk", withExtension: "mp4")) }
     }
     private let show = Show(id: -4567, title: "本地回归", episodeCount: 2)
+
+    func testOpeningObservationSeparatesWaitAndResumeFromDecoderState() throws {
+        let state = PlaybackPreparation()
+        let playlist = try XCTUnwrap(Playlist.diagnostic())
+        state.begin(track: playlist.tracks[playlist.initial], entry: nil, resume: 12, restore: true)
+        let waitChanged = Mutex(false)
+        let positionChanged = Mutex(false)
+        _ = withObservationTracking { state.waitID } onChange: { waitChanged.withLock { $0 = true } }
+        _ = withObservationTracking { state.position } onChange: { positionChanged.withLock { $0 = true } }
+        XCTAssertNil(state.ready(bound: true, opening: 0))
+        XCTAssertTrue(state.timeline.awaitingFrame)
+        XCTAssertFalse(waitChanged.withLock { $0 })
+        XCTAssertFalse(positionChanged.withLock { $0 })
+        state.checkpoint(14)
+        XCTAssertTrue(positionChanged.withLock { $0 })
+        XCTAssertFalse(waitChanged.withLock { $0 })
+        state.extendWait()
+        XCTAssertTrue(waitChanged.withLock { $0 })
+    }
 
     func testReservedLibraryWritesAndDeferredPlayback() async throws {
         defer { try? FileManager.default.removeItem(at: folder) }

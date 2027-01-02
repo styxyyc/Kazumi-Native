@@ -5,6 +5,7 @@ import KazumiCore
 /// A new episode or explicit retry starts over. A different provider does not.
 @MainActor final class PlaybackStartupCoordinator {
     typealias OpenRelay = @Sendable (HLSGrant) async throws -> PlaybackRelay
+    private let routing: CatalogRouting
     private let openRelay: OpenRelay
     private let clock: PlaybackClock
     private let limit: Duration
@@ -15,7 +16,8 @@ import KazumiCore
     private(set) var budget: RequestBudget?
     private(set) var automatic = false
 
-    init(clock: PlaybackClock, limit: Duration, openRelay: @escaping OpenRelay) {
+    init(clock: PlaybackClock, limit: Duration, openRelay: @escaping OpenRelay, routing: CatalogRouting) {
+        self.routing = routing
         self.openRelay = openRelay
         self.clock = clock
         self.limit = limit
@@ -35,82 +37,82 @@ import KazumiCore
         budget = nil
     }
 
-    func extend(_ session: PlaybackSession) {
+    func extend(_ target: any StartupTarget) {
         budget = RequestBudget(limit, timer: clock)
-        arm(session)
+        arm(target)
     }
 
-    private func arm(_ session: PlaybackSession) {
+    private func arm(_ target: any StartupTarget) {
         alarm?.cancel()
         guard let budget else { return }
-        let token = session.playbackToken
-        alarm = Task { [weak self, weak session] in
+        let token = target.playbackToken
+        alarm = Task { [weak self, weak target] in
             do { try await budget.waitUntilExpired() } catch { return }
-            guard let self, let session, session.accepts(token) else { return }
-            self.expire(session)
+            guard let self, let target, target.accepts(token) else { return }
+            self.expire(target)
         }
     }
 
-    private func expire(_ session: PlaybackSession) {
+    private func expire(_ target: any StartupTarget) {
         let phase = race?.currentStage ?? stage
         // During a resume seek AVFoundation can keep waiting after the
         // current relay has already received the definitive HTTP failure.
-        if let failure = session.engine.relayFailure {
-            session.failOpening(failure, preserveCheckpoint: true)
+        if let failure = target.startupState.relayFailure {
+            target.receive(.relayFailure(failure))
         } else {
-            session.failOpening(PlaybackFailure(phase, error: URLError(.timedOut)))
+            target.receive(.failure(PlaybackFailure(phase, error: URLError(.timedOut))))
         }
     }
 
-    private func valid(_ session: PlaybackSession, _ token: PlaybackToken, epoch: NetworkEpoch) -> Bool {
-        guard !Task.isCancelled, session.accepts(token), let budget,
-            session.track.url.isFileURL || CatalogRouting.shared.snapshot.transportEpoch == epoch
+    private func valid(_ target: any StartupTarget, _ token: PlaybackToken, epoch: NetworkEpoch) -> Bool {
+        guard !Task.isCancelled, target.accepts(token), let budget,
+            target.startupState.track.url.isFileURL || routing.snapshot.transportEpoch == epoch
         else { return false }
-        if budget.remaining == .zero { expire(session); return false }
+        if budget.remaining == .zero { expire(target); return false }
         return true
     }
 
     func start(
-        _ session: PlaybackSession, continuing: RequestBudget?, automatic: Bool,
+        _ target: any StartupTarget, continuing: RequestBudget?, automatic: Bool,
         plan: PlaybackPlan?, renewingRelay: Bool = false,
         resolve: (@MainActor (PlayTrack) async throws -> URL)?
     ) {
         cancel()
-        self.automatic = automatic || continuing != nil && session.queue.lookup?.startupBudget != nil
+        self.automatic = automatic || continuing != nil && target.startupState.queue.lookup?.startupBudget != nil
         let duration = self.automatic ? min(.seconds(25), limit) : limit
         budget = continuing?.limited(to: duration) ?? RequestBudget(duration, timer: clock)
-        let token = session.playbackToken
-        let snapshot = CatalogRouting.shared.snapshot
+        let token = target.playbackToken
+        let snapshot = routing.snapshot
         let epoch = snapshot.transportEpoch
-        let openRelay = self.openRelay
-        let track = session.track
-        let resume = renewingRelay ? session.recoveryPosition : nil
+        let attempt = StartupAttempt(owner: self, target: target, token: token, snapshot: snapshot, track: target.startupState.track)
+        let track = target.startupState.track
+        let resume = renewingRelay ? target.startupState.position : nil
         stage = .page
         race = plan?.race
-        arm(session)
+        arm(target)
         #if os(iOS)
-        let keepSpare = session.canKeepSpare
+        let keepSpare = target.startupState.keepSpare
         #else
         let keepSpare = false
         #endif
-        operation = Task { [weak self, weak session] in
+        operation = Task { [weak self, weak target] in
             do {
                 try Task.checkCancellation()
-                if session?.requiresMP4Proxy == true {
-                    guard case .proxy = snapshot.route, let rule = track.rule, session?.permitsRule(rule) == true
+                if target?.startupState.proxyRequired == true {
+                    guard case .proxy = snapshot.route, let rule = track.rule, target?.permitsRule(rule) == true
                     else { throw PlaybackFailure(.preparing, .init(.policy, proxy: true)) }
                 }
                 if let plan {
                     let result = try await plan.race.best(seed: plan.seed, keepRunnerUp: keepSpare)
-                    guard let self, let session, self.valid(session, token, epoch: epoch) else { return }
+                    guard let self, let target, self.valid(target, token, epoch: epoch) else { return }
                     self.race = nil
-                    guard !session.compared(plan, result: result) else { return }
+                    guard !target.compared(plan, result: result) else { return }
                     if let failure = plan.race.failure, failure.blocksAutomaticRetry { throw failure }
                     if !plan.race.resolvedSeed && track.rule?.useWebView == true && !PageResolver.direct(track.url)
                     {
                         throw plan.race.failure ?? PlaybackFailure(.page, .init(.pageTimeout))
                     }
-                    guard let rule = track.rule, session.permitsRule(rule) else {
+                    guard let rule = track.rule, target.permitsRule(rule) else {
                         throw NetworkFailure(.policy)
                     }
                 }
@@ -126,107 +128,123 @@ import KazumiCore
                     url = try await track.resolve()
                 }
                 try Task.checkCancellation()
-                guard session?.accepts(token) == true,
-                    track.url.isFileURL || snapshot.transportEpoch == CatalogRouting.shared.snapshot.transportEpoch
+                guard target?.accepts(token) == true,
+                    track.url.isFileURL || snapshot.transportEpoch == self?.routing.snapshot.transportEpoch
                 else { return }
                 if track.rule?.useWebView == true && !PageResolver.direct(track.url) {
-                    session?.observations?.reached(.page)
+                    target?.receive(.page)
                 }
-                if renewingRelay {
-                    guard let rule = track.rule, session?.permitsRule(rule) == true else {
-                        throw NetworkFailure(.policy)
-                    }
-                }
-                if !renewingRelay, let rule = track.rule,
-                    try HLSGrant.canSkipProxyMP4(page: track.url, media: url, rule: rule, snapshot: snapshot)
-                {
-                    if automatic || session?.queue.manualRuleSelection == false {
-                        guard let self, let session, self.valid(session, token, epoch: epoch) else { return }
-                        // The original search and its HLS alternatives belong to the opening episode only.
-                        if automatic, session.queue.request.number == track.number {
-                            self.skipProgressiveMP4(in: session, rule: rule, epoch: epoch)
-                        } else {
-                            session.requestMP4Selection(rule: rule, epoch: epoch)
-                        }
-                        return
-                    }
-                    self?.stage = .preparing
-                    guard url.scheme?.lowercased() == "https", session?.beginProxyMP4(rule: rule) == true else {
-                        throw PlaybackFailure(.preparing, .init(.policy, proxy: true))
-                    }
-                    let reader = try await MP4RangeReader.open(
-                        page: track.url, media: url, rule: rule, snapshot: snapshot, token: token)
-                    guard let self, let session, self.valid(session, token, epoch: epoch) else {
-                        reader.stop()
-                        return
-                    }
-                    session.resolved(reader, rule: rule)
-                    return
-                }
-                var relay: PlaybackRelay?
-                if let grant = try HLSGrant.selected(
-                    page: track.url, media: url, rule: track.rule,
-                    snapshot: snapshot, token: token, resumeAt: resume)
-                {
-                    self?.stage = .manifest
-                    relay = try await openRelay(grant)
-                } else if renewingRelay {
-                    // A refreshed URL must not escape to a direct asset.
-                    throw NetworkFailure(.policy, proxy: snapshot.route != .system)
-                }
-                guard let self, let session, self.valid(session, token, epoch: epoch) else {
-                    relay?.stop()
-                    return
-                }
-                if renewingRelay, let rule = track.rule, !session.permitsRule(rule) {
-                    relay?.stop()
+                try await attempt.open(url, resume: resume, automatic: automatic)
+            } catch {
+                guard let self, let target, self.valid(target, token, epoch: epoch) else { return }
+                let failure = PlaybackFailure(self.stage, error: error)
+                target.receive(.retry(failure))
+            }
+        }
+    }
+
+    /// No strong owner or target survives a suspended transport open.
+    @MainActor private struct StartupAttempt {
+        weak var owner: PlaybackStartupCoordinator?
+        weak var target: (any StartupTarget)?
+        let token: PlaybackToken
+        let snapshot: NetworkSnapshot
+        let track: PlayTrack
+
+        func open(_ url: URL, resume: Double?, automatic: Bool) async throws {
+            guard let openRelay = owner?.openRelay else { return }
+            let renewingRelay = resume != nil
+            let epoch = snapshot.transportEpoch
+            if renewingRelay {
+                guard let rule = track.rule, target?.permitsRule(rule) == true else {
                     throw NetworkFailure(.policy)
                 }
-                self.stage = .preparing
-                session.resolved(url, relay: relay)
-            } catch {
-                guard let self, let session, self.valid(session, token, epoch: epoch) else { return }
-                let failure = PlaybackFailure(self.stage, error: error)
-                if !session.tryNextSource(after: failure) { session.failOpening(failure) }
             }
+            if !renewingRelay, let rule = track.rule,
+                try HLSGrant.canSkipProxyMP4(page: track.url, media: url, rule: rule, snapshot: snapshot)
+            {
+                if automatic || target?.startupState.queue.manualRuleSelection == false {
+                    guard let owner, let target, owner.valid(target, token, epoch: epoch) else { return }
+                    // The original search and its HLS alternatives belong to the opening episode only.
+                    if automatic, target.startupState.queue.request.number == track.number {
+                        owner.skipProgressiveMP4(in: target, rule: rule, epoch: epoch)
+                    } else {
+                        target.receive(.confirm(rule, epoch))
+                    }
+                    return
+                }
+                owner?.stage = .preparing
+                guard url.scheme?.lowercased() == "https", target?.beginProxyMP4(rule: rule) == true else {
+                    throw PlaybackFailure(.preparing, .init(.policy, proxy: true))
+                }
+                let reader = try await MP4RangeReader.open(
+                    page: track.url, media: url, rule: rule, snapshot: snapshot, token: token)
+                guard let owner, let target, owner.valid(target, token, epoch: epoch) else {
+                    reader.stop()
+                    return
+                }
+                target.receive(.reader(reader, rule))
+                return
+            }
+            var relay: PlaybackRelay?
+            if let grant = try HLSGrant.selected(
+                page: track.url, media: url, rule: track.rule,
+                snapshot: snapshot, token: token, resumeAt: resume)
+            {
+                owner?.stage = .manifest
+                relay = try await openRelay(grant)
+            } else if renewingRelay {
+                // A refreshed URL must not escape to a direct asset.
+                throw NetworkFailure(.policy, proxy: snapshot.route != .system)
+            }
+            guard let owner, let target, owner.valid(target, token, epoch: epoch) else {
+                relay?.stop()
+                return
+            }
+            if renewingRelay, let rule = track.rule, !target.permitsRule(rule) {
+                relay?.stop()
+                throw NetworkFailure(.policy)
+            }
+            owner.stage = .preparing
+            target.receive(.media(url, relay))
         }
     }
 
     /// Nothing was sent for this media URL. Prefer an already listed HLS road
     /// for the exact episode, without previewing it or resolving extra pages.
-    private func skipProgressiveMP4(in session: PlaybackSession, rule: SourceRule, epoch: NetworkEpoch) {
+    private func skipProgressiveMP4(in target: any StartupTarget, rule: SourceRule, epoch: NetworkEpoch) {
         let unavailable = PlaybackFailure(.preparing, .init(.policy, proxy: true))
-        let seed = session.queue
-        guard !session.showingSheet, !session.engine.ready, !seed.isTest, !seed.request.download,
+        let seed = target.startupState.queue
+        guard target.startupState.canAdvance, !seed.isTest, !seed.request.download,
             seed.show.id > 0, let lookup = seed.lookup, lookup.permits(rule), let budget
-        else { session.failOpening(unavailable); return }
+        else { target.receive(.failure(unavailable)); return }
         if var other = SourceSelection.alternatives(seed).first(where: {
             HLSGrant.hasPlaylistExtension($0.tracks[$0.initial].url)
         }) {
             other.lookup = lookup
-            session.replace(other, continuing: budget)
+            target.receive(.replace(other, budget))
         } else if lookup.hasNext {
             // Only the existing lookup may advance. This message is for exhaustion.
-            next(lookup, in: session, after: unavailable)
+            next(lookup, in: target, after: unavailable)
         } else {
-            session.requestMP4Selection(rule: rule, epoch: epoch)
+            target.receive(.confirm(rule, epoch))
         }
     }
 
-    func next(_ search: PlaybackLookup, in session: PlaybackSession, after failure: PlaybackFailure) {
+    func next(_ search: PlaybackLookup, in target: any StartupTarget, after failure: PlaybackFailure) {
         operation?.cancel()
         race = nil
         stage = .matching
-        let token = session.playbackToken
-        let epoch = CatalogRouting.shared.snapshot.transportEpoch
-        arm(session)
-        operation = Task { [weak self, weak session] in
+        let token = target.playbackToken
+        let epoch = routing.snapshot.transportEpoch
+        arm(target)
+        operation = Task { [weak self, weak target] in
             let next = try? await search.next()
-            guard let self, let session, self.valid(session, token, epoch: epoch) else { return }
+            guard let self, let target, self.valid(target, token, epoch: epoch) else { return }
             if let next {
-                session.replace(next, continuing: self.budget)
+                target.receive(.replace(next, self.budget))
             } else {
-                session.failOpening(search.lastFailure ?? failure)
+                target.receive(.failure(search.lastFailure ?? failure))
             }
         }
     }
