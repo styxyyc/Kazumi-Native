@@ -62,6 +62,10 @@ final class PlaybackTracks {
     func refreshSelection() {
         guard let item = player?.currentItem else { return }
         audioIndex = groups[.audible]?.selectedIndex(in: item)
+        if externalCaptions, preferences.subtitles == .off, let group = groups[.legible], group.allowsOff,
+           group.selectedIndex(in: item) != nil {
+            group.select(nil, in: item)
+        }
         subtitleIndex = groups[.legible]?.selectedIndex(in: item)
     }
 

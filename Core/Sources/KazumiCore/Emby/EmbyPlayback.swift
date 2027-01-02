@@ -28,7 +28,7 @@ extension EmbyClient {
             "AllowAudioStreamCopy":profile.requestsCopy, "AllowVideoStreamCopy":profile.requestsCopy,
             "EnableDirectStream":!compatible, "EnableTranscoding":true, "StartTimeTicks":0,
             "MaxStreamingBitrate":80_000_000, "IsPlayback":true]
-        body["AudioStreamIndex"] = audio
+        body["AudioStreamIndex"] = profile.audioIndex
         body["SubtitleStreamIndex"] = subtitle
         let data = try await request(account, "Items/\(item.id)/PlaybackInfo",
             query: ["UserId":account.user,"MediaSourceId":source], body: body)
@@ -54,7 +54,7 @@ extension EmbyClient {
             }
             url = try Self.playlist(raw, root: account.root)
         }
-        return EmbyPlayback(item: item.id, source: source, session: result.PlaySessionId, audio: audio,
+        return EmbyPlayback(item: item.id, source: source, session: result.PlaySessionId, audio: profile.audioIndex,
             subtitle: subtitle, account: account, media: url, snapshot: snapshot, method: original
                 ? (selected.SupportsDirectPlay == true ? "DirectPlay" : "DirectStream") : "Transcode",
             preferredStream: !original && profile.requestsCopy,

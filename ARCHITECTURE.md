@@ -109,6 +109,8 @@ AppModel 保留媒体库、编辑版本与界面入口。[LibraryPersistence](Ka
 
 ## 播放会话边界
 
+Emby 和规则、本地播放共用进度条、倍速选择和平台视频图层。控件按进度、手势和渲染职责分别接收依赖，倍速选择只接收当前值和回调。[EmbyInput](Kazumi/Emby/EmbyInput.swift) 处理本机交互，[EmbySession](Kazumi/Emby/EmbyPlayer.swift) 管理服务器播放计划、兼容流切换和进度回报。
+
 - [PlaybackSession](Kazumi/Playback/PlaybackSession.swift) 保留投屏、一起看和系统命令入口。会话负责装配、切集与关闭，协作者通过弱引用回报结果。
 - [AppleEngine](Kazumi/Playback/VideoEngine.swift) 读取播放时钟、卡顿、缓冲、外部播放与中继续播状态。会话与恢复协调器不直接操作 AVPlayer。系统视图、画面预览及系统事件订阅仍按需接触播放器。启动任务和恢复监测通过独立接口读取状态，拖动准备只接收是否保留备用播放器，选源计划接收播放代次与已解析地址。
 - 正常关闭必须调用 stop，保存进度并结束系统播放。遗漏关闭时，会话析构取消自有任务并拆除播放资源。RemotePlayback 析构只移除自己的命令注册，避免迟到的释放清空新会话的系统信息。画质处理失败通过已有回调上报。

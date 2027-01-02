@@ -49,10 +49,12 @@ private struct MacPlayer: View {
         GeometryReader { geo in
             ZStack {
                 MacVideoSurface(
-                    workspace: workspace, session: session, player: engine.player,
-                    video: engine.surface, enhanceOnline: !recovery && session.enhanceOnlineVideo,
+                    workspace: workspace, fill: session.fill, picture: session.picture,
+                    resolution: !recovery && session.enhanceOnlineVideo ? engine.resolution : nil,
+                    player: engine.player, video: engine.surface,
                     algorithm: engine.resolution.useAnime4K ? .anime4K : .bicubic,
-                    sliderFocused: focusedSlider != nil, action: handle
+                    keysBlocked: focusedSlider != nil || session.showingSheet || session.notice != nil
+                        || session.renderer.active, action: handle
                 )
                 .contentShape(Rectangle())
                 .onTapGesture(count: 2) { tapVideo(.fullScreen) }
@@ -309,16 +311,11 @@ private struct MacPlayer: View {
 
     private var speed: some View {
         Menu {
-            Picker(
-                "速度",
-                selection: Binding(
-                    get: { Double(engine.speed) },
-                    set: {
-                        engine.speed = Float($0)
-                        session.updateSystem()
-                    })
-            ) {
-                ForEach(MediaPreferences.speeds, id: \.self) { value in Text(value.formatted() + "×").tag(value) }
+            PlaybackSpeedChoices(speed: engine.speed) { speed in
+                session.fastForward(false)
+                engine.speed = speed
+                session.updateSystem()
+                session.armDismissal()
             }
         } label: {
             Text(Double(engine.speed).formatted(.number.precision(.fractionLength(0...2))) + "×")
@@ -333,22 +330,8 @@ private struct MacPlayer: View {
         let total = max(0, engine.duration)
         return HStack(spacing: 10) {
             Text(MediaTime.string(time)).accessibilityIdentifier("currentTime")
-            Slider(
-                value: Binding(
-                    get: { min(total, time) },
-                    set: { value in
-                        if session.seeking == nil { session.scrubbing(true) }
-                        session.seeking = value
-                    }), in: 0...max(1, total),
-                onEditingChanged: { editing in
-                    // macOS can set the value before delivering its begin-editing callback.
-                    if !editing || session.seeking == nil { session.scrubbing(editing) }
-                }
-            )
+            PlaybackTimeline(session: session)
             .focused($focusedSlider, equals: .progress)
-            .disabled(!engine.hasTimeline || total <= 0)
-            .accessibilityLabel("播放进度")
-            .accessibilityValue(MediaTime.string(time) + " / " + MediaTime.string(total))
             .accessibilityIdentifier("mediaProgress")
             .background(alignment: .top) { BulletDistribution(session: session).offset(y: -7) }
             Text(MediaTime.string(total)).accessibilityIdentifier("duration")

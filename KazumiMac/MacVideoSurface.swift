@@ -24,13 +24,14 @@ extension NSWindow {
 /// Route keys only while this particular video window is key. A sheet,
 /// text editor, VoiceOver or any other app window keeps normal AppKit input.
 struct MacVideoSurface: NSViewRepresentable {
-    let workspace: MacWorkspace
-    let session: PlaybackSession
+    let workspace: MacWorkspace?
+    let fill: Bool
+    let picture: PictureInPicture
+    let resolution: ResolutionControl?
     let player: AVPlayer
     let video: AVPlayerLayer
-    let enhanceOnline: Bool
     let algorithm: SDRVideoOverlay.Algorithm
-    let sliderFocused: Bool
+    let keysBlocked: Bool
     let action: (Key) -> Void
 
     typealias Key = MacPlayerKey
@@ -53,9 +54,11 @@ struct MacVideoSurface: NSViewRepresentable {
             removeMonitor()
             guard let window else { return }
             workspace?.connectPlayerWindow(window)
-            window.titleVisibility = .hidden
-            window.titlebarAppearsTransparent = true
-            window.backgroundColor = .black
+            if workspace != nil {
+                window.titleVisibility = .hidden
+                window.titlebarAppearsTransparent = true
+                window.backgroundColor = .black
+            }
             // The local monitor does not require claiming first responder.
             // Preserve keyboard focus when the video view is reattached.
             DispatchQueue.main.async { [weak self] in
@@ -96,14 +99,14 @@ struct MacVideoSurface: NSViewRepresentable {
     }
 
     func updateNSView(_ view: Surface, context: Context) {
-        if let layer = view.layer, view.layers.display(video, player: player, in: layer, fill: session.fill) {
-            session.picture.bind(to: video)
+        if let layer = view.layer, view.layers.display(video, player: player, in: layer, fill: fill) {
+            picture.bind(to: video)
         }
-        if enhanceOnline { session.engine.resolution.observeDisplay(of: view.enhancement) }
+        resolution?.observeDisplay(of: view.enhancement)
         view.enhancement.display(
-            in: view, video: video, source: enhanceOnline ? .hls : nil, picture: session.picture.controller,
+            in: view, video: video, source: resolution != nil ? .hls : nil, picture: picture.controller,
             algorithm: algorithm)
-        view.action = sliderFocused || session.showingSheet || session.notice != nil || session.renderer.active
+        view.action = keysBlocked
             ? nil : action
     }
 
